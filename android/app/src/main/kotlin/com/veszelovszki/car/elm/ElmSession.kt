@@ -35,6 +35,8 @@ data class ElmTimeouts(
     /** Generous: the first request makes the adapter search through the protocols. */
     val obdMs: Long = 15_000,
     val resyncMs: Long = 2_000,
+    /** How long to wait for the real answer after a stray prompt, and for a listening adapter to stop. */
+    val strayMs: Long = 700,
 )
 
 /**
@@ -148,10 +150,16 @@ class ElmSession(
             stopped = readUntilPrompt(millis, pending, onLine)
             if (!stopped) {
                 stopped = true
+                // David's adapter ignores the space, which any ELM327 should stop at. It takes a CR. An idle adapter would
+                // repeat ATMA at a bare CR, hence the space first and the few tries.
                 write(" ")
-                if (!readUntilPrompt(timeouts.resyncMs, pending, onLine)) {
-                    throw IOException("the adapter didn't stop listening")
+                var quiet = readUntilPrompt(timeouts.strayMs, pending, onLine)
+                var tries = 0
+                while (!quiet && tries++ < MAX_STOP_TRIES) {
+                    write("\r")
+                    quiet = readUntilPrompt(timeouts.strayMs, pending, onLine)
                 }
+                if (!quiet) throw IOException("the adapter didn't stop listening")
             }
             onLine(pending.toString())
         } catch (e: Exception) { // Including an interrupt: no prompt seen, so it may still be listening.
@@ -192,7 +200,16 @@ class ElmSession(
         onEvent(ElmEvent.Request(command))
         val start = System.nanoTime()
         write(command + "\r")
-        val (text, complete) = readUntilPrompt(if (isAt) timeouts.atMs else timeouts.obdMs)
+        var (text, complete) = readUntilPrompt(if (isAt) timeouts.atMs else timeouts.obdMs)
+        // David's adapter sometimes sends a second prompt late. Every real answer has text, so a bare prompt belongs to the
+        // command before. Taken as an answer, it would shift every later answer by one.
+        var strays = 0
+        while (complete && text.isBlank() && strays++ < MAX_STRAY_PROMPTS) {
+            val next = readUntilPrompt(timeouts.strayMs)
+            if (!next.second && next.first.isBlank()) break
+            text = next.first
+            complete = next.second
+        }
         val reply = ElmReply(command, parse(command, text), !complete, (System.nanoTime() - start) / 1_000_000)
         onEvent(ElmEvent.Response(reply))
 
@@ -269,6 +286,8 @@ class ElmSession(
         const val END = -1
         const val MONITOR = "ATMA"
         const val MAX_LISTEN_MS = 30_000L
+        const val MAX_STRAY_PROMPTS = 3
+        const val MAX_STOP_TRIES = 3
         val CAN_ID = Regex("[0-9A-Fa-f]{3}")
         val questions = setOf("ATI", "AT@1", "ATRV", "ATDP", "ATDPN")
         val resets = setOf("ATZ", "ATWS", "ATD")

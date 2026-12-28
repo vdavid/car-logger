@@ -53,7 +53,7 @@ private class FakeAdapter(private val script: Map<String, String?> = emptyMap(),
 }
 
 class ElmSessionTest {
-    private val quick = ElmTimeouts(atMs = 300, obdMs = 300, resyncMs = 300)
+    private val quick = ElmTimeouts(atMs = 300, obdMs = 300, resyncMs = 300, strayMs = 100)
 
     private fun session(adapter: FakeAdapter, events: MutableList<ElmEvent> = mutableListOf()) =
         ElmSession(adapter.input, adapter.output, quick) { synchronized(events) { events += it } }
@@ -211,8 +211,35 @@ class ElmSessionTest {
         assertTrue(session.isClosed)
     }
 
+    /** What David's adapter did on 2026-12-28. */
+    @Test fun `an adapter that ignores the space stops at a CR`() {
+        val adapter = listener("6201080400000000\r", onSpace = null, more = mapOf("" to "STOPPED\r\r>"))
+        val session = session(adapter)
+        assertEquals(listOf("6201080400000000", "STOPPED"), session.listen("620", 50).lines.map { it.text })
+        assertEquals(listOf("ATCSM1", "ATCRA620", "ATMA", " ", "", "ATAR"), adapter.sent)
+        assertFalse(session.isClosed)
+    }
+
+    /** David's adapter, 2026-12-28: `ATSP0 answered []`, and polling that lost every answer until it paused. */
+    @Test fun `a late second prompt doesn't shift the answers after it`() {
+        val adapter = FakeAdapter(
+            mapOf("010D" to ">7E803410D00\r\r>", "010C" to "\r\r>7E804410C0000\r\r>", "2128" to ">\r>7E805612805CDCF\r\r>"),
+        )
+        val session = ready(adapter)
+        assertEquals(listOf("7E803410D00"), session.send("010D").lines)
+        assertEquals(listOf("7E804410C0000"), session.send("010C").lines)
+        assertEquals(listOf("7E805612805CDCF"), session.send("2128").lines)
+        assertEquals(listOf("OK"), session.send("ATRV").lines)
+    }
+
+    @Test fun `an adapter that only prompts gives an empty answer soon, and the session goes on`() {
+        val session = ready(FakeAdapter(mapOf("010D" to ">")))
+        assertEquals(emptyList<String>(), session.send("010D").lines)
+        assertFalse(session.isClosed)
+    }
+
     @Test fun `an adapter that won't stop listening ends the session`() {
-        val adapter = listener("", onSpace = null)
+        val adapter = listener("", onSpace = null, more = mapOf("" to null))
         val session = session(adapter)
         assertThrows(IOException::class.java) { session.listen("620", 50) }
         assertTrue(session.isClosed)
