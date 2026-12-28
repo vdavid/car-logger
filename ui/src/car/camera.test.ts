@@ -1,6 +1,15 @@
 import { expect, it } from 'vitest';
 import { openness } from '../logic/doors';
-import { distance, drivingView, ease, nearestTurn, parkedView, turned, viewOf } from './camera';
+import {
+	distance,
+	drivingView,
+	ease,
+	energyView,
+	nearestTurn,
+	parkedView,
+	turned,
+	viewOf
+} from './camera';
 
 it('lands exactly, so drawing stops', () => {
 	let value = 0;
@@ -33,4 +42,12 @@ it('never goes under the ground', () => {
 });
 it('stands further back in a narrow box', () => {
 	expect(distance(parkedView, 300, 400)).toBeGreaterThan(distance(parkedView, 600, 400));
+});
+it('fits what an energy view asks for, across and up', () => {
+	const view = { ...energyView(false, false), span: [4, 4] as const };
+	expect(distance(view, 400, 400)).toBe(distance(view, 800, 400));
+	expect(distance(view, 200, 400)).toBeCloseTo(2 * distance(view, 400, 400));
+	expect(distance(energyView(true, false), 400, 500)).toBeLessThan(
+		distance(energyView(false, false), 400, 500)
+	);
 });

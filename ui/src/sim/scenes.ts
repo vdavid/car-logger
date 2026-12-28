@@ -1,4 +1,4 @@
-import type { CarState, Phase, Signal, Tier } from '../bridge';
+import type { CarState, Phase, Signal, Tier, TripSummary } from '../bridge';
 import { openings } from '../logic/doors';
 
 type Values = Record<string, number | string>;
@@ -20,7 +20,20 @@ const tiers: Record<string, Tier> = {
 	hv_block_count: 'medium',
 	since_codes_cleared_km: 'slow',
 	mil: 'slow',
-	fault_count: 'slow'
+	fault_count: 'slow',
+	fault_codes: 'slow',
+	hv_battery_c: 'slow',
+	inverter_c: 'slow',
+	mg1_c: 'slow',
+	mg2_c: 'slow',
+	cabin_c: 'slow',
+	lights: 'slow',
+	belt_driver: 'slow',
+	belt_passenger: 'slow',
+	tire_fl_bar: 'slow',
+	tire_fr_bar: 'slow',
+	tire_rl_bar: 'slow',
+	tire_rr_bar: 'slow'
 };
 const minute = 60_000;
 const hour = 60 * minute;
@@ -75,8 +88,23 @@ const real: Values = {
 /** The same with everything the contract knows, as if we'd found it all. */
 const ready: Values = { ...real, gear: 'P', fuel_pct: 64 };
 const kmOnly: Values = { odometer_km: 380_123 };
-/** Not verified on the car yet, so the app doesn't ask for them on the road. */
-const parkedOnly = ['hv_current_a', 'hv_block_min_v', 'hv_block_max_v', 'hv_block_count'];
+/** What we may learn to read one day. */
+const everything: Values = {
+	...ready,
+	cabin_c: 21,
+	hv_battery_c: 24,
+	inverter_c: 41,
+	mg2_c: 52,
+	mg1_c: 47,
+	lights: 'low',
+	belt_driver: 'on',
+	belt_passenger: 'off',
+	tire_fl_bar: 2.4,
+	tire_fr_bar: 2.4,
+	tire_rl_bar: 2.3,
+	tire_rr_bar: 2.1,
+	parking_brake: 'off'
+};
 const without = (values: Values, keys: string[]): Values =>
 	Object.fromEntries(Object.entries(values).filter(([key]) => !keys.includes(key)));
 const closed: Values = Object.fromEntries(openings.map(({ key }) => [key, 'closed']));
@@ -94,6 +122,76 @@ function city(t: number): Values {
 	if (at < 24) return { speed_kmh: 50, rpm: 0, hv_current_a: 28, gear: 'D' };
 	if (at < 31) return { speed_kmh: 50 - (at - 24) * 7, rpm: 0, hv_current_a: -72, gear: 'D' };
 	return { speed_kmh: 0, rpm: 0, hv_current_a: 4, gear: 'D' };
+}
+
+/** One for each state of the energy view, held for as long as the scene runs. */
+const energies: Record<string, Values> = {
+	standing: { speed_kmh: 0, rpm: 0, hv_current_a: 2.1 },
+	electric: { speed_kmh: 38, rpm: 0, hv_current_a: 44 },
+	engine: { speed_kmh: 82, rpm: 1650, hv_current_a: 0.6 },
+	'engine-charging': { speed_kmh: 64, rpm: 1900, hv_current_a: -34 },
+	both: { speed_kmh: 96, rpm: 3400, hv_current_a: 88 },
+	braking: { speed_kmh: 47, rpm: 0, hv_current_a: -78 },
+	coasting: { speed_kmh: 55, rpm: 0, hv_current_a: 0.4 },
+	'warming-up': { speed_kmh: 0, rpm: 1290, hv_current_a: 0.8 },
+	'standing-charging': { speed_kmh: 0, rpm: 1290, hv_current_a: -18 }
+};
+const wobble = (t: number, values: Values): Values =>
+	Object.fromEntries(
+		Object.entries(values).map(([key, value], i) => [
+			key,
+			typeof value === 'number' ? value * (1 + 0.03 * Math.sin(t / 2 + i)) : value
+		])
+	);
+
+/** Two weeks of driving, the same every time. Newest first, and the first one runs when the scene does. */
+export function simTrips(now: number, running: boolean): TripSummary[] {
+	const past: [hoursAgo: number, minutes: number, km: number, electric: number][] = [
+		[3.2, 14, 6, 0.71],
+		[5.5, 38, 31, 0.44],
+		[26, 9, 3, 0.86],
+		[27.5, 11, 0, 0.92],
+		[50, 74, 92, 0.31],
+		[74, 17, 9, 0.63],
+		[122, 21, 12, 0.58],
+		[170, 145, 211, 0.24],
+		[218, 16, 8, 0.66],
+		[290, 25, 14, 0.52]
+	];
+	let endKm = 380_123 - 6;
+	const trips = past.map(([hours, minutes, km, electric], i): TripSummary => {
+		const startedAt = now - hours * hour;
+		const movingMs = minutes * minute * 0.82;
+		const trip = {
+			id: `past-${i}`,
+			startedAt,
+			endedAt: startedAt + minutes * minute,
+			startKm: endKm - km,
+			endKm,
+			maxKmh: Math.min(118, 42 + km),
+			movingMs,
+			electricMs: movingMs * electric,
+			socStart: 52 - i,
+			socEnd: 47 + i
+		};
+		endKm -= km;
+		return trip;
+	});
+	if (!running) return trips;
+	return [
+		{
+			id: 'sim',
+			startedAt: now - 12 * minute,
+			startKm: 380_117,
+			endKm: 380_123,
+			maxKmh: 58,
+			movingMs: 9 * minute,
+			electricMs: 6 * minute,
+			socStart: 51,
+			socEnd: 45
+		},
+		...trips
+	];
 }
 
 export type SceneMaker = (t: number, now: number) => CarState | null;
@@ -116,7 +214,7 @@ export const scenes: Record<string, SceneMaker> = {
 		make(now, 'stopped', kmOnly, { age: 3 * 24 * hour, detail: 'The car isn’t nearby.' }),
 	'real-parked': (t, now) => make(now, 'live', real, { trip: trip(now, t, 23) }),
 	'real-driving': (t, now) =>
-		make(now, 'live', without({ ...real, ...city(t) }, ['gear', ...parkedOnly]), {
+		make(now, 'live', without({ ...real, ...city(t) }, ['gear']), {
 			trip: trip(now, t, 6)
 		}),
 	/** Everything the settings screen can complain about. */
@@ -145,6 +243,33 @@ export const scenes: Record<string, SceneMaker> = {
 			},
 			{ trip: { id: 'sim', startedAt: now - t * 1000, startKm: 380_123 } }
 		),
+	...Object.fromEntries(
+		Object.entries(energies).map(([state, values]): [string, SceneMaker] => [
+			`energy-${state}`,
+			(t, now) => make(now, 'live', { ...real, ...wobble(t, values) }, { trip: trip(now, t, 6) })
+		])
+	),
+	/** All of them, eight seconds each. */
+	'energy-tour': (t, now) => {
+		const all = Object.values(energies);
+		const values = all[Math.floor(t / 8) % all.length];
+		return make(now, 'live', { ...ready, ...wobble(t, values) }, { trip: trip(now, t, 6) });
+	},
+	/** The current sits right at the edge of resting. It must not flicker. */
+	'energy-hovering': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...real, speed_kmh: 50, rpm: 1500, hv_current_a: 2 + 2.2 * Math.sin(Math.floor(t) * 1.7) },
+			{ trip: trip(now, t, 6) }
+		),
+	'energy-stale': (t, now) => {
+		const state = make(now, 'live', { ...real, ...energies.electric }, { trip: trip(now, t, 6) });
+		state.signals.hv_current_a.ts -= 20_000;
+		return state;
+	},
+	everything: (t, now) =>
+		make(now, 'live', { ...everything, ...closed }, { trip: trip(now, t, 23) }),
 	parked: (t, now) => make(now, 'live', { ...ready, ...closed }, { trip: trip(now, t, 23) }),
 	city: (t, now) => make(now, 'live', { ...ready, ...city(t) }, { trip: trip(now, t, 6) }),
 	motorway: (t, now) =>
@@ -167,7 +292,15 @@ export const scenes: Record<string, SceneMaker> = {
 		make(
 			now,
 			'live',
-			{ ...ready, ...city(t), mil: 'on', fault_count: 2, coolant_c: 112 },
+			{
+				...ready,
+				...city(t),
+				mil: 'on',
+				fault_count: 2,
+				fault_codes: 'P0A80,P0401',
+				coolant_c: 112,
+				hv_block_max_v: 25.98
+			},
 			{ trip: trip(now, t, 6) }
 		),
 	'link-lost': (t, now) =>

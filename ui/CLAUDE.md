@@ -1,28 +1,38 @@
-# The car screen
+# The five screens
 
 Svelte, TypeScript, three.js, built to `dist/` with relative URLs for the APK's WebView. The contract is [docs/architecture.md](../docs/architecture.md), "UI bridge". The 3D model has [its own docs](model/CLAUDE.md).
 
 ```
-pnpm dev                  # http://127.0.0.1:21873/?scene=city, the simulator; &t=8 holds it still at 8 s
+pnpm dev                  # http://127.0.0.1:21873/?scene=city, the simulator; &t=8 holds it still at 8 s, &screen=energy opens a screen
 pnpm check && pnpm test && pnpm build && pnpm check-build
-pnpm shots <dir> [scene]  # still screenshots, both ways up, with `pnpm dev` running; `real-parked+settings` opens the settings
+pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` running; `real-driving@energy+tap`, `real-parked+settings`
 ```
 
-- `src/logic/`: all decisions, pure and tested: what's live (`reading.ts`), driving or parked (`mode.ts`), words per phase (`screen.ts`), power flow, doors, formats.
-- `src/App.svelte`: the layout, one grid per mode and orientation. `src/car/`: the 3D car. `src/sim/`: the scripted scenes, dev only.
+- `src/logic/`: all decisions, pure and tested: what's live (`reading.ts`), driving or parked (`mode.ts`), which screen opens by itself (`navigate.ts`), who drives and who charges (`energy.ts`), trips, troubles, fault names, words per phase (`screen.ts`), doors, formats.
+- `src/live.svelte.ts`: the last state from the phone, run through `logic/`. Every screen reads it.
+- `src/App.svelte`: header, navigation, and the one 3D car. `src/screens/`: one file per screen, one grid per orientation. `src/ui/`: small shared pieces.
+- `src/car/`: `scene.ts` (both looks of the car), `hybrid.ts` (the parts and flows inside the glass one), `CarView.svelte` (canvas, touch, names of the parts). `src/sim/`: the scripted scenes, dev only. `energy-tour` plays every energy state, `energy-hovering` must not flicker.
 
 ## Decisions
 
-- **Three kinds of nothing**: a signal the car never sent leaves no gap (gear, fuel, doors today). One that stopped coming gets a dash. An old one dims (`--old`) and says its age. New signals follow the same rule.
+- **What the car doesn't tell leaves no gap**: no dash, no empty tile. An old value dims (`--old`) and says its age, until `shownFor` runs out and it goes too. Only the speed gets a dash, on the road.
 - **Only live values make claims**: power direction, driving mode, and doors ignore old ones. An old "closed" is unknown.
 - **Values age by the page's own clock** too, so a silent app can't leave a frozen speed on screen.
+- **A screen opens by itself, but never against a fresh choice** (`navigate.ts`). Setting off opens Drive, half a minute late if David just picked something, so the speed never takes a tap. Energy picked just before stays. Parking opens Car, unless he picked something since the car stopped.
+- **One energy state feeds the words and the picture**, so they can't disagree. Two edges per threshold, and a new state counts from its second reading. Braking shows at once. Any of speed, rpm, and current missing or old means unknown, with nothing lit. What the state can't tell is in [hybrid-view.md](../docs/research/hybrid-view.md).
+- **Colors mean one thing each**: amber is fuel, blue leaves the battery, green goes in, coral is trouble. On Drive the light under the car has the same colors.
+- **A trip's details count as open for `settingsOpen`**, so Android's Back closes them.
+- **Keys the contract doesn't have yet**: `tire_fl_bar` (`fr`, `rl`, `rr`), `belt_driver` and `belt_passenger` (`on`, `off`), `lights` (`off`, `position`, `low`, `high`). The screens show them once they arrive.
 - **On the road nothing asks for a tap**: the settings lose their buttons and keep their switches, and they close by themselves when the car sets off. Also, doors move without easing. A lost link keeps the driving screen for five minutes. Without a gear signal, standing still for 90 s is parked, so a red light doesn't swap the screen.
 - **`connect()` is also the "Allow access" button**: the bridge has no call of its own for the permission.
 - **Kilowatts** are current times the blocks' voltage, or the nominal 201.6 V until those arrive.
 
 ## Traps
 
-- **The 3D car draws only on change**: whatever changes the picture must call `invalidate()`. A loop would drain the phone.
+- **The 3D car draws only on change**: whatever changes the picture must call `invalidate()`. The one loop is Energy's flows, at 30 frames a second, and `pnpm check-build` counts the frames.
+- **One canvas moves between the screens** (`{@attach host}`), which keeps its WebGL context. A second `CarView` would be a second context.
+- **The glass car needs its draw order**: parts, flows, the skin's depth, the skin. Without the depth pass, dozens of sheets add up to fog.
+- **Hide a door's skin by material**: `visible = false` takes its children along.
 - **Leaving frees the WebGL context**, after removing the `webglcontextlost` listener, or leaving counts as a loss. A lost canvas can't be reused, hence `{#key attempt}`.
 - **A black car is drawn by its reflections**: change its looks in `createStudio`, not in the paint. The panels below the horizon are what lights its flanks.
 - **The lamps are never lit**: no signal tells us whether they're on.

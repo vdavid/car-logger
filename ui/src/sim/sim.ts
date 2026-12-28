@@ -1,6 +1,9 @@
-/** Dev only: plays the Android half. `?scene=city`, and `&t=8` to hold it still at eight seconds in. */
+/**
+ * Dev only: plays the Android half. `?scene=city`, `&t=8` to hold it still at eight seconds in, `&screen=energy` to open a
+ * screen and stay there, and `&trips=none` for a phone without any.
+ */
 import type { CarState } from '../bridge';
-import { scenes } from './scenes';
+import { scenes, simTrips } from './scenes';
 
 export function install() {
 	const query = new URLSearchParams(location.search);
@@ -22,6 +25,8 @@ export function install() {
 	window.CarNative = {
 		ready() {
 			send();
+			const running = scene(0, Date.now())?.trip !== undefined;
+			window.car?.receiveTrips(query.get('trips') === 'none' ? [] : simTrips(Date.now(), running));
 			setInterval(send, held === undefined ? 200 : 1000);
 		},
 		connect: log('connect'),
@@ -42,6 +47,9 @@ export function install() {
 	const picker = document.createElement('select');
 	picker.append(...Object.keys(scenes).map((key) => new Option(key, key, false, key === name)));
 	picker.style.cssText = 'position:fixed;top:12px;left:50%;translate:-50%;z-index:1;opacity:.6';
-	picker.onchange = () => (location.search = `?scene=${picker.value}`);
+	picker.onchange = () => {
+		query.set('scene', picker.value);
+		location.search = query.toString();
+	};
 	document.body.append(picker);
 }

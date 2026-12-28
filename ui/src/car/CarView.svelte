@@ -1,15 +1,25 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import { openings, type Openness, type OpeningNode } from '../logic/doors';
-	import { drivingView, viewOf } from './camera';
+	import { drivingView, energyView, viewOf } from './camera';
+	import type { EnergyPicture } from './hybrid';
+	import { placeLabels, type Anchor, type Label } from './labels';
 	import type { CarScene, ModelCredit } from './scene';
 
+	export type Pose = 'drive' | 'car' | 'energy';
+
 	interface Props {
+		pose: Pose;
+		/** Off the road only, a button may show. */
 		driving: boolean;
 		doors: Record<OpeningNode, Openness>;
+		energy: EnergyPicture;
+		/** The light on the floor. */
+		floor?: string;
 		credit: ModelCredit | null;
 	}
-	let { driving, doors, credit = $bindable() }: Props = $props();
+	let { pose, driving, doors, energy, floor, credit = $bindable() }: Props = $props();
 
 	let box: HTMLDivElement;
 	let scene = $state.raw<CarScene | null>(null);
@@ -17,6 +27,12 @@
 	/** A lost canvas can't be used again, so each attempt gets a new one. */
 	let attempt = $state(0);
 	let losses = 0;
+	/** Energy: a tap moves the camera to the front, and back. */
+	let near = $state(false);
+	let wide = $state(false);
+	let labels = $state.raw<Label[]>([]);
+	/** In no screen right now, so there's nothing to draw. */
+	let away = true;
 
 	/** From `ui/.env.local`. The dev server needs `&plate` too, so screenshots stay blank unless asked. */
 	const plate =
@@ -24,10 +40,37 @@
 			? ''
 			: (import.meta.env.VITE_PLATE ?? '');
 
-	const calm = () => driving || matchMedia('(prefers-reduced-motion: reduce)').matches;
-	const home = $derived(driving ? drivingView : viewOf(doors));
+	const reduced = () => prefersReducedMotion.current;
+	const calm = () => driving || reduced();
+	const home = $derived(
+		pose === 'drive' ? drivingView : pose === 'car' ? viewOf(doors) : energyView(near, wide)
+	);
+	const name = (anchors: Anchor[]) =>
+		(labels = placeLabels(anchors, box.clientWidth, box.clientHeight));
 
-	function show(canvas: HTMLCanvasElement) {
+	/** For the screens: `{@attach host}` puts the one car there. Moving the canvas keeps its WebGL context. */
+	export function host(slot: HTMLElement) {
+		slot.append(box);
+		away = false;
+		untrack(measure);
+		untrack(show);
+		if (!untrack(reduced)) box.animate({ opacity: [0, 1] }, { duration: 260, easing: 'ease-out' });
+		return () => {
+			// The next screen may have taken it already.
+			if (box.parentNode !== slot) return;
+			box.remove();
+			away = true;
+			untrack(show);
+		};
+	}
+	const show = () => scene?.setVisible(!document.hidden && !away);
+	function measure() {
+		if (!box.clientWidth) return;
+		wide = box.clientWidth > box.clientHeight * 1.15;
+		scene?.setSize(box.clientWidth, box.clientHeight);
+	}
+
+	function start(canvas: HTMLCanvasElement) {
 		const abort = new AbortController();
 		let made: CarScene | null = null;
 		const lost = (event: Event) => {
@@ -49,12 +92,14 @@
 					view: home,
 					width: box.clientWidth,
 					height: box.clientHeight,
-					signal: abort.signal
+					signal: abort.signal,
+					onmove: name
 				});
 				if (abort.signal.aborted) return made.dispose();
-				made.setVisible(!document.hidden);
 				credit = made.credit;
 				scene = made;
+				measure();
+				show();
 			} catch (error) {
 				if (abort.signal.aborted) return;
 				console.error(error);
@@ -70,8 +115,10 @@
 		};
 	}
 
-	// A key, not the objects: a new state comes five times a second, and most change nothing here.
+	// Keys, not the objects: a new state comes five times a second, and most change nothing here.
 	const doorsKey = $derived(openings.map(({ node }) => doors[node]).join());
+	const homeKey = $derived(JSON.stringify(home));
+	const energyKey = $derived(JSON.stringify(energy));
 	$effect(() => {
 		void doorsKey;
 		scene?.setDoors(
@@ -80,79 +127,108 @@
 		);
 	});
 	$effect(() => {
-		void doorsKey;
-		void driving;
+		scene?.setLook(pose === 'energy' ? 'glass' : 'painted');
+		if (pose !== 'energy') near = false;
+	});
+	$effect(() => {
+		void homeKey;
+		void pose;
 		scene?.setView(
 			untrack(() => home),
-			matchMedia('(prefers-reduced-motion: reduce)').matches
+			reduced()
 		);
 	});
+	$effect(() => {
+		void energyKey;
+		scene?.setEnergy(
+			untrack(() => energy),
+			reduced()
+		);
+	});
+	$effect(() => scene?.setFloor(floor));
 
 	onMount(() => {
-		const resize = new ResizeObserver(() => scene?.setSize(box.clientWidth, box.clientHeight));
+		const resize = new ResizeObserver(measure);
 		resize.observe(box);
-		const visible = () => scene?.setVisible(!document.hidden);
-		document.addEventListener('visibilitychange', visible);
+		document.addEventListener('visibilitychange', show);
 		return () => {
 			resize.disconnect();
-			document.removeEventListener('visibilitychange', visible);
+			document.removeEventListener('visibilitychange', show);
 		};
 	});
 
-	let finger: { id: number; x: number; y: number } | null = null;
+	let finger: { id: number; x: number; y: number; moved: number } | null = null;
 	function down(event: PointerEvent) {
 		if (finger) return;
-		finger = { id: event.pointerId, x: event.clientX, y: event.clientY };
+		finger = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: 0 };
 		box.setPointerCapture(event.pointerId);
 	}
 	function move(event: PointerEvent) {
 		if (finger?.id !== event.pointerId) return;
-		scene?.turn(event.clientX - finger.x, event.clientY - finger.y);
-		finger = { id: event.pointerId, x: event.clientX, y: event.clientY };
+		const [dx, dy] = [event.clientX - finger.x, event.clientY - finger.y];
+		const moved = finger.moved + Math.hypot(dx, dy);
+		finger = { id: event.pointerId, x: event.clientX, y: event.clientY, moved };
+		// A finger on a shaking phone never holds quite still.
+		if (moved > 10) scene?.turn(dx, dy);
 	}
 	function up(event: PointerEvent) {
-		if (finger?.id === event.pointerId) finger = null;
+		if (finger?.id !== event.pointerId) return;
+		if (event.type === 'pointerup' && finger.moved <= 10 && pose === 'energy') near = !near;
+		finger = null;
 	}
 </script>
 
-<div
-	class="car"
-	bind:this={box}
-	data-ready={scene !== null}
-	role="img"
-	aria-label="David’s Prius Plus"
-	onpointerdown={down}
-	onpointermove={move}
-	onpointerup={up}
-	onpointercancel={up}
->
-	{#if failed}
-		<div class="failed">
-			<p>The 3D car didn’t load. The numbers still work.</p>
-			{#if !driving}
-				<button
-					onclick={() => {
-						failed = false;
-						losses = 0;
-						attempt++;
-					}}
-				>
-					Try again
-				</button>
+<!-- Its place in the page until a screen takes it. -->
+<div hidden>
+	<div
+		class={['car', pose]}
+		bind:this={box}
+		data-ready={scene !== null}
+		role="img"
+		aria-label="David’s Prius Plus"
+		onpointerdown={down}
+		onpointermove={move}
+		onpointerup={up}
+		onpointercancel={up}
+	>
+		{#if failed}
+			<div class="failed">
+				<p>The 3D car didn’t load. The numbers still work.</p>
+				{#if !driving}
+					<button
+						onclick={() => {
+							failed = false;
+							losses = 0;
+							attempt++;
+						}}
+					>
+						Try again
+					</button>
+				{/if}
+			</div>
+		{:else}
+			{#key attempt}
+				<canvas {@attach start}></canvas>
+			{/key}
+			{#if pose === 'energy'}
+				<svg class="lines" aria-hidden="true">
+					{#each labels as { text, x, y, atX, atY } (text)}
+						<line x1={x} y1={y} x2={atX} y2={atY + (y > atY ? 11 : -11)} />
+						<circle cx={x} cy={y} r="2" />
+						<text x={atX} y={atY}>{text}</text>
+					{/each}
+				</svg>
 			{/if}
-		</div>
-	{:else}
-		{#key attempt}
-			<canvas {@attach show}></canvas>
-		{/key}
-	{/if}
+		{/if}
+	</div>
 </div>
 
 <style>
 	.car {
 		position: relative;
+		width: 100%;
+		height: 100%;
 		overflow: hidden;
-		min-height: 0;
 		touch-action: none;
 	}
 	canvas {
@@ -166,6 +242,35 @@
 			linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
 		mask-composite: intersect;
 	}
+	.energy canvas {
+		mask-image:
+			linear-gradient(transparent, #000 6%, #000 90%, transparent),
+			linear-gradient(90deg, #000 90%, transparent);
+	}
+	.lines {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
+	}
+	line {
+		stroke: var(--quiet);
+		stroke-opacity: 0.7;
+	}
+	circle {
+		fill: var(--ink);
+	}
+	text {
+		fill: var(--ink);
+		font-size: 15px;
+		text-anchor: middle;
+		dominant-baseline: central;
+		paint-order: stroke;
+		stroke: var(--page);
+		stroke-width: 4px;
+		stroke-linejoin: round;
+	}
 	.failed {
 		position: absolute;
 		inset: 0;
@@ -174,5 +279,6 @@
 		justify-items: center;
 		gap: 12px;
 		color: var(--quiet);
+		text-align: center;
 	}
 </style>

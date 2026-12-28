@@ -1,0 +1,63 @@
+import type { CarState, TripSummary } from './bridge';
+import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/energy';
+import { nextMode, parked, type Mode } from './logic/mode';
+import { choose, firstScreen, navigate, type Navigation, type ScreenName } from './logic/navigate';
+import { packVolts } from './logic/power';
+import { clock, liveNum, read } from './logic/reading';
+import { screenFor } from './logic/screen';
+import { tripsOf } from './logic/trips';
+import { troublesOf } from './logic/troubles';
+
+/** Everything the screens show, from the last state the phone sent. Decisions live in `logic/`. */
+export class Live {
+	car = $state.raw<CarState | null>(null);
+	/** Null until the phone has sent them. */
+	summaries = $state.raw<TripSummary[] | null>(null);
+	now = $state(0);
+	mode = $state.raw<Mode>(parked);
+	nav = $state.raw<Navigation>(firstScreen);
+	energy = $state.raw<Energy>(noEnergy);
+	#receivedAt = 0;
+
+	get = (key: string) => read(this.car, key, this.now);
+	has = (key: string) => this.get(key).kind !== 'missing';
+
+	driving = $derived(this.mode.driving);
+	phase = $derived(this.car?.link.phase);
+	words = $derived(screenFor(this.phase, this.driving));
+	troubles = $derived(troublesOf(this.car, this.now));
+	/** The live current; an old one says nothing about now. */
+	amps = $derived(liveNum(this.get('hv_current_a')));
+	power = $derived(
+		describe(
+			this.energy,
+			this.amps,
+			packVolts(this.get('hv_block_min_v'), this.get('hv_block_max_v'), this.get('hv_block_count'))
+		)
+	);
+	trips = $derived.by(() => {
+		const odometer = this.get('odometer_km');
+		const km = odometer.kind === 'missing' ? undefined : odometer.num;
+		return tripsOf(this.summaries ?? [], this.car?.trip, km);
+	});
+
+	receive(car: CarState) {
+		this.car = car;
+		this.#receivedAt = Date.now();
+		this.tick();
+	}
+
+	/** Every second too: values age even when the app sends nothing. */
+	tick() {
+		if (!this.car) return;
+		this.now = clock(this.car, this.#receivedAt, Date.now());
+		const mode = nextMode(this.mode, this.car, this.now);
+		this.nav = navigate(this.nav, this.mode, mode, this.now);
+		this.mode = mode;
+		this.energy = nextEnergy(this.energy, inputsOf(this.car, this.now));
+	}
+
+	choose(screen: ScreenName) {
+		this.nav = choose(screen, this.now);
+	}
+}
