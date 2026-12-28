@@ -1,5 +1,11 @@
 [
 	{
+		"version": "0.7.1",
+		"notes": [
+			"The app has an icon of its own: the Toyota emblem over the Prius v badge. With themed icons, it takes your wallpaper’s colors."
+		]
+	},
+	{
 		"version": "0.7.0",
 		"notes": [
 			"Service shows what’s due on the car, with the days or km left, and the service log with its costs and comments.",

@@ -25,6 +25,7 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction"
+        android:icon="@mipmap/ic_launcher"
         android:label="Prius"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 

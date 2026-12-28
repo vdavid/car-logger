@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Toyota emblem, and the tailgate's Prius v badge with its blue wing. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.146628" android:scaleY="0.146628" android:translateX="22.2550" android:translateY="23.9451">
+        <path android:fillColor="#F3F5F6" android:fillType="evenOdd" android:pathData="M43.0,167a173.5,113 0 1,0 347.0,0a173.5,113 0 1,0 -347.0,0ZM67.0,164a149.5,103 0 1,0 299.0,0a149.5,103 0 1,0 -299.0,0Z" />
+        <path android:fillColor="#F3F5F6" android:fillType="evenOdd" android:pathData="M89.0,114a127.5,54 0 1,0 255.0,0a127.5,54 0 1,0 -255.0,0ZM116.0,105a100.5,36 0 1,0 201.0,0a100.5,36 0 1,0 -201.0,0Z" />
+        <path android:fillColor="#F3F5F6" android:fillType="evenOdd" android:pathData="M173.0,172a43.5,98.5 0 1,0 87.0,0a43.5,98.5 0 1,0 -87.0,0ZM190.0,165a26.5,67 0 1,0 53.0,0a26.5,67 0 1,0 -53.0,0Z" />
+    </group>
+    <group android:scaleX="0.060142" android:scaleY="0.060142" android:translateX="27.8383" android:translateY="66.5935">
+        <path android:fillColor="#F3F5F6" android:fillAlpha="0.55" android:pathData="M140 101.500H182V110H140Z" />
+        <path android:fillColor="#F3F5F6" android:fillAlpha="0.55" android:pathData="M296 125H336V136H296Z" />
+        <path android:fillColor="#F3F5F6" android:fillAlpha="0.55" android:pathData="M358 125H396V133Q392 136 388 136H358Z" />
+        <path android:fillColor="#F3F5F6" android:fillAlpha="0.55" android:pathData="M500 125H536V136H506Q500 134 500 131Z" />
+        <path android:fillColor="#F3F5F6" android:fillType="evenOdd" android:pathData="M613 57H674Q689 58 698 74L720 107Q725 113 731 107L782 48H851Q859 49 853 57L776 141Q767 151 754 151H699Q683 151 677 138L669 122L663 104L658 86Q652 74 640 74H604ZM614.5,61.3L673.2,61.3L676.4,61.8L679.4,62.6L682.3,63.7L685.0,65.3L687.5,67.2L689.8,69.4L691.9,72.0L693.8,74.8L722.7,117.1L705.6,138.5L703.2,140.9L700.6,142.6L697.9,143.7L695.1,144.0L692.4,143.4L689.8,142.0L687.4,140.0L685.1,137.2L669.0,100.9L666.1,93.7L662.9,87.6L659.3,82.5L655.5,78.4L651.4,75.2L647.0,73.0L642.2,71.7L636.9,71.2L610.9,71.2Z" />
+        <path android:fillColor="#F3F5F6" android:pathData="M23 79H142Q161 79 161 94.500Q161 110 140 110H62L60 136H19L24.500 101H112Q118 101 118 95Q118 88.500 112 88.500H15Z" />
+        <path android:fillColor="#F3F5F6" android:pathData="M179 80H290Q309 80 309 94Q309 106 288 109C300 113 306 123 313 136H273C266 118 256 109 237 109H213L211 136H173L176.500 101H262Q268 101 268 95Q268 88.500 262 88.500H172Z" />
+        <path android:fillColor="#F3F5F6" android:pathData="M330 80H366L364 136H328Z" />
+        <path android:fillColor="#F3F5F6" android:pathData="M384 80H421V113Q421.500 125 434 125H462Q472.500 125 473 113V80H511V112Q510 136 478 136H416Q384 136 383 112Z" />
+        <path android:fillColor="#F3F5F6" android:pathData="M660 82H555Q529 83 529 111H620Q628 111 628 117.500Q628 124 620 124H530L525 136H638Q667 136 667 120Q667 102 642 102H572Q566 102 566 96Q566 90 572 90H657Z" />
+        <path android:fillColor="#1BA3E6" android:pathData="M616 63.500H673Q685 64.500 692 76L720 117L704 137Q695 147 687 136L671 100Q660 69 637 69H614Z" />
+    </group>
+</vector>

@@ -7,6 +7,7 @@ Licenses checked at their source on 2026-12-28.
 - **The code**: proprietary, all rights reserved. No reuse without David Veszelovszki's explicit permission: [LICENSE](LICENSE).
 - **`catalog/`**, except the Go code in `catalog/validate/`: [CC BY-SA 4.0](catalog/LICENSE), because parts come from OBDb. The research notes in `docs/research/`, and the few recorded answers in the Android tests (`DecoderTest.kt`), are CC BY-SA 4.0 for the same reason.
 - **The 3D car**, `ui/model/prius-plus.glb`: CC BY 4.0, see below. Pictures of the app show it too.
+- **The app's icon**: redrawn after Toyota's emblem and the Prius v badge. Both are Toyota's trademarks, and our license doesn't cover them.
 
 So if you share a changed catalog, share it under CC BY-SA 4.0, and keep the credits.
 
