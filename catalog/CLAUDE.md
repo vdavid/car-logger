@@ -66,10 +66,10 @@ No published request reads the door switches on this platform. OBDb, vincent1449
 - 0x127, byte 5, high four bits: gear, 0 P, 1 R, 2 N, 3 D, 4 B. From opendbc's 2010 Prius file.
 - 0x611, bytes 4–7: odometer. Byte 3 bits 0x06 are the unit: 1 km, 2 miles. The odometer comes from opendbc's newer Toyota file, the Alphard, and the Highlander, and isn't in the 2010 Prius file, which only has the unit.
 
-It takes `ATCRA620` and `ATMA`. The adapter only listens, and any character stops it. The debug server's `LISTEN <id> <ms>` does it, and the catalog has a `listen` request kind for it.
+It takes `ATCRA620` and `ATMA`. The adapter only listens, and David's stops at a CR only. The debug server's `LISTEN <id> <ms>` does it, and the catalog has a `listen` request kind for it.
 
 
-**The other route is the body ECU**, at 750 with sub-address 40. opendbc lists a body control module there on newer Toyotas, answering the older protocol that service 21 belongs to. Which service 21 request holds the doors is unknown. It needs `ATCEA40`, which the gate refuses too, and the clone may not know it. ❌ The same address takes service 30, which moves the locks and windows.
+**The other route is the body ECU**, at 750 with sub-address 40. opendbc lists a body control module there on newer Toyotas, answering the older protocol that service 21 belongs to. Which service 21 request holds the doors is unknown. The debug server's `REQX 40 <hex>` asks it (and `REQX 2A` the tire pressure ECU). The clone may not know `ATCEA`. ❌ The same address takes service 30, which moves the locks and windows.
 
 **Gear by request**: 7E2 `2141` holds four shift sensor voltages (bytes 0–3, raw * 4.98 / 255). There's no public table from voltage to P, R, N, D, B. The lever springs back, so it shows the lever and not the selected gear. The broadcast frame is better.
 
