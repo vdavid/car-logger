@@ -232,6 +232,14 @@ class ElmSessionTest {
         assertEquals(listOf("OK"), session.send("ATRV").lines)
     }
 
+    @Test fun `a late second prompt doesn't end the listening`() {
+        val adapter = listener(">6201080400000000\r>62010805>00000000\r")
+        val reply = session(adapter).listen("620", 80)
+        assertTrue(reply.millis >= 80)
+        assertEquals(listOf("6201080400000000", "6201080500000000", "STOPPED"), reply.lines.map { it.text })
+        assertEquals(listOf("ATCSM1", "ATCRA620", "ATMA", " ", "ATAR"), adapter.sent)
+    }
+
     @Test fun `an adapter that only prompts gives an empty answer soon, and the session goes on`() {
         val session = ready(FakeAdapter(mapOf("010D" to ">")))
         assertEquals(emptyList<String>(), session.send("010D").lines)

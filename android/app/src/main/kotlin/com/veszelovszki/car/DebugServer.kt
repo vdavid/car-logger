@@ -23,7 +23,11 @@ import kotlin.concurrent.thread
  * Line protocol on loopback. Data lines start with `< ` (`STATUS` sends bare JSON), and every answer ends with a
  * line that is `OK` or starts with `ERR `. Any app on the phone can reach loopback, hence the token.
  */
-class DebugServer(private val token: String, private val port: Int = 27418) : Closeable {
+class DebugServer(
+    private val token: String,
+    private val journal: Journal,
+    private val port: Int = 27418,
+) : Closeable {
     private val server = ServerSocket()
     private var rawHeader = FUNCTIONAL
     private val slots = Semaphore(4)
@@ -78,6 +82,7 @@ class DebugServer(private val token: String, private val port: Int = 27418) : Cl
                 "STATUS" -> answer(status(), "OK")
                 "STATE" -> answer(AppState.toJson(System.currentTimeMillis()), "OK")
                 "LOG" -> answer(*AppState.lastLines(200).map { "< $it" }.toTypedArray(), "OK")
+                "JOURNAL" -> answer(*journal(argument))
                 "RAW" -> answer(*ask { raw(it, argument) })
                 "REQ" -> answer(*ask { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "LISTEN" -> answer(*listen(argument))
@@ -104,6 +109,17 @@ class DebugServer(private val token: String, private val port: Int = 27418) : Cl
             (reply.lines.map { "< $it" } + if (reply.timedOut) "ERR timeout" else "OK").toTypedArray()
         } catch (e: CommandRefused) {
             arrayOf("ERR ${e.message}")
+        } catch (e: IOException) {
+            arrayOf("ERR ${e.message}")
+        }
+    }
+
+    /** Everything said to and by the adapter, the poller's traffic included. */
+    private fun journal(argument: String): Array<String> {
+        val count = argument.trim().toIntOrNull()?.takeIf { it in 1..MAX_JOURNAL_LINES }
+            ?: return arrayOf("ERR usage: JOURNAL <1 to $MAX_JOURNAL_LINES>")
+        return try {
+            (journal.tail(count).map { "< $it" } + "OK").toTypedArray()
         } catch (e: IOException) {
             arrayOf("ERR ${e.message}")
         }
@@ -145,6 +161,8 @@ class DebugServer(private val token: String, private val port: Int = 27418) : Cl
     }
 
     private companion object {
+        const val MAX_JOURNAL_LINES = 2_000
+
         /** Every ECU listens to it. */
         const val FUNCTIONAL = "7DF"
     }

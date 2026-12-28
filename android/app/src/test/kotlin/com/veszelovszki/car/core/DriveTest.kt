@@ -72,6 +72,7 @@ class DriveTest {
     // The phone
     private lateinit var file: File
     private lateinit var store: Store
+    private var davids: DavidsAdapter? = null
     private var trouble: (String) -> Trouble? = { null }
     private lateinit var elm: FakeElm
     private lateinit var session: ElmSession
@@ -92,9 +93,9 @@ class DriveTest {
     }
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
-        elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, { command -> trouble(command) })
+        elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, { command -> trouble(command) }, davids)
         val motion = MotionRule(catalog, clock)
-        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000), motion::refusal)
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), motion::refusal)
         try {
             session.initialize()
             onSession()
@@ -167,7 +168,54 @@ class DriveTest {
         assertTrue("${seconds - before} s", seconds - before in 655..700)
         val quiet = elm.sent.filter { !it.second.startsWith("AT") }.takeLast(40)
         assertTrue("only the speed", quiet.all { it.second == "010D" })
-        assertTrue("${asked("010D")}", asked("010D") < 60 + 3 + 24 + 25 + 5)
+        assertTrue("${asked("010D")}", asked("010D") < 60 + 20 + 24 + 25 + 5)
+    }
+
+    @Test fun `David's adapter stays live for a whole drive, and candidates still wait until parked`() {
+        for (seed in 1..5) {
+            file = File(folder.root, "steady$seed.db")
+            open()
+            ignition = true
+            live.clear()
+            stored.clear()
+            log.clear()
+            davids = DavidsAdapter(Random(seed))
+            val start = clock.mono()
+            var stoppedAt = 0L
+            var tooSoon = 0
+            var looked = 0
+            connect {
+                // A minute of driving, half a minute at a red light.
+                val moving = (clock.mono() - start) / 1_000 % 90 < 60
+                if (moving) speed = 47 else if (speed > 0) { speed = 0; stoppedAt = clock.mono() }
+                for (i in looked until elm.sent.size) {
+                    val candidate = elm.sent[i].second in setOf("2128", "ATMA")
+                    if (candidate && (speed > 0 || clock.mono() - stoppedAt < 10_000)) tooSoon++
+                }
+                looked = elm.sent.size
+                clock.mono() - start >= 600_000
+            }
+            assertEquals("seed $seed: $log", listOf(false, true), live)
+            assertEquals(0, tooSoon)
+            assertTrue("speed ${asked("010D")}", asked("010D") >= 550)
+            assertTrue("odometer", stored.any { it.second == "odometer_km" })
+            assertTrue("coolant ${asked("0105")}: a false NO DATA must not slow it down", asked("0105") >= 50)
+            assertTrue("refused, so rarer", asked("2129") in 3..7)
+            store.close()
+        }
+    }
+
+    @Test fun `David's adapter still notices when the car goes off`() {
+        open()
+        davids = DavidsAdapter(Random(1))
+        var offAt = 0L
+        var noticedAfter = 0L
+        connect {
+            if (seconds >= 60 && offAt == 0L) { ignition = false; offAt = clock.mono() }
+            if (offAt > 0 && live.last() == false) noticedAfter = clock.mono() - offAt
+            noticedAfter > 0
+        }
+        assertTrue("$noticedAfter ms", noticedAfter in 7_000..13_000)
     }
 
     @Test fun `an unsupported request doesn't stay backed off after the next start`() {

@@ -12,6 +12,7 @@ import com.google.android.gms.location.ActivityTransitionResult
 import com.google.android.gms.location.DetectedActivity
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Tier
+import com.veszelovszki.car.elm.ElmEvent
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -121,6 +122,16 @@ class LifecycleTest {
             .flatMap { Regex("""setLink\([^\n]*""").findAll(it.readText()) }.map { it.value }.toList()
         assertTrue(shown.size > 5)
         for (call in shown) assertFalse(call, "message" in call || "$" in call)
+    }
+
+    @Test fun `the journal hands out its last lines, whole`() {
+        val file = File.createTempFile("elm", ".jsonl").also { it.deleteOnExit() }
+        val journal = Journal(file)
+        assertEquals(emptyList<String>(), journal.tail(5))
+        file.writeText("x".repeat(5_000_000) + "\n")
+        repeat(50) { journal.append(ElmEvent.Request("01%02X".format(it))) }
+        assertEquals(50, journal.tail(2_000).size)
+        assertEquals(listOf("0130", "0131"), journal.tail(2).map { JSONObject(it).getString("command") })
     }
 
     @Test fun `without the permission it says so and doesn't start`() {

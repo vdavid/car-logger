@@ -147,7 +147,12 @@ class ElmSession(
                 }
             }
             val pending = StringBuilder()
-            stopped = readUntilPrompt(millis, pending, onLine)
+            // It stops by itself only with a word, like BUFFER FULL. A prompt without one belongs to the command before.
+            while (!stopped) {
+                if (!readUntilPrompt(millis - (System.nanoTime() - start) / 1_000_000, pending, onLine)) break
+                // [pending] stays: the prompt may have landed in the middle of a frame.
+                stopped = (lines.map { it.text } + pending.trim()).any { it.isNotEmpty() && !HEX.matches(it) }
+            }
             if (!stopped) {
                 stopped = true
                 // David's adapter ignores the space, which any ELM327 should stop at. It takes a CR. An idle adapter would
@@ -288,6 +293,7 @@ class ElmSession(
         const val MAX_LISTEN_MS = 30_000L
         const val MAX_STRAY_PROMPTS = 3
         const val MAX_STOP_TRIES = 3
+        val HEX = Regex("[0-9A-F ]+")
         val CAN_ID = Regex("[0-9A-Fa-f]{3}")
         val questions = setOf("ATI", "AT@1", "ATRV", "ATDP", "ATDPN")
         val resets = setOf("ATZ", "ATWS", "ATD")

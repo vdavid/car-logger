@@ -30,6 +30,9 @@ class Poller(
         var lastRun: Long? = null
         var failures = 0
 
+        /** The car knows this request, so a `NO DATA` is the adapter's fault. */
+        var hasAnswered = false
+
         /** One failure can be a hiccup. Two in a row mean the car doesn't know the request. */
         val seemsUnsupported get() = failures >= 2
     }
@@ -39,7 +42,11 @@ class Poller(
     /** Whether the car answers. Until it does, only the speed gets asked, and rarely: the adapter outlives the ignition. */
     private var live = false
     private var silentSince = clock.mono()
+    private var lastHeard = 0L
     private var misses = 0
+
+    /** Whose misses count as failures if the car speaks up soon. In a longer silence they say nothing about the request. */
+    private val suspects = mutableListOf<Schedule>()
     private var refusedSetups = 0
     private var moved = false
 
@@ -145,41 +152,45 @@ class Poller(
             refusedSetups = 0
         } catch (_: CommandRefused) {
             // The car started moving, or the adapter was reset by hand. The next round sorts it out.
-            if (request.isSpeed) missed()
+            if (request.isSpeed) missed(schedule)
         } catch (e: IOException) {
             // The adapter answered a setup command with nonsense. A few in a row call for a fresh connection.
             if (session.isClosed || ++refusedSetups >= MAX_REFUSED_SETUPS) throw e
             events.log("$request: ${e.message}")
-            if (request.isSpeed) missed()
+            if (request.isSpeed) missed(schedule)
         }
     }
 
     private fun query(request: Request, ask: Ask.Query, schedule: Schedule) {
-        val reply = session.request(ask.header, ask.command)
+        var reply = session.request(ask.header, ask.command)
+        // David's adapter gives up on about 6% of the answers, too early. Asking again nearly always gets it.
+        if (live && schedule.hasAnswered && Decoder.answer(ask, reply.lines) == Answer.Silence && !reply.timedOut) {
+            reply = session.request(ask.header, ask.command)
+        }
         val ts = clock.wall()
         if (reply.timedOut) {
             events.log("$request timed out")
-            schedule.failures++
             if (request.isSpeed) motion.speedLost()
-            return missed()
+            return missed(schedule)
         }
-        if (Decoder.carSpoke(reply.lines)) heard(ts) else missed()
+        if (Decoder.carSpoke(reply.lines)) heard(ts) else missed(schedule)
 
         val answer = Decoder.answer(ask, reply.lines)
         if (request.isSpeed && answer !is Answer.Data) motion.speedLost()
         when (answer) {
             is Answer.Data -> {
                 schedule.failures = 0
+                schedule.hasAnswered = true
                 val readings = decode(request, answer.bytes)
                 if (request.isSpeed) speed(readings.singleOrNull()?.num)
                 events.readings(ts, request.tier, readings)
             }
             is Answer.Broken -> events.log("$request: ${answer.why}")
-            // While the car is off, silence says nothing about the request.
-            Answer.Silence, is Answer.Refused -> if (live) {
+            is Answer.Refused -> {
                 schedule.failures++
-                if (schedule.failures == 2) events.log("$request isn't answered ($answer), asking less often")
+                if (schedule.failures == 2) events.log("$request is refused ($answer), asking less often")
             }
+            Answer.Silence -> Unit // missed() took care of it.
         }
     }
 
@@ -213,7 +224,10 @@ class Poller(
     }
 
     private fun heard(ts: Long) {
+        if (misses < MISSES_UNTIL_SILENT) suspects.forEach { it.failures++ }
+        suspects.clear()
         misses = 0
+        lastHeard = clock.mono()
         if (!live) {
             live = true
             for ((request, schedule) in schedules) {
@@ -225,10 +239,13 @@ class Poller(
         events.answered(ts)
     }
 
-    private fun missed() {
+    private fun missed(schedule: Schedule) {
         if (!live) return
-        if (++misses < MISSES_UNTIL_SILENT) return
+        misses++
+        suspects += schedule
+        if (misses < MISSES_UNTIL_SILENT || clock.mono() - lastHeard < SILENT_AFTER_MS) return
         live = false
+        suspects.clear()
         silentSince = clock.mono()
         motion.speedLost()
         events.live(false)
@@ -241,7 +258,9 @@ class Poller(
         const val EAGER_PROBE_MS = 5_000L
         const val EAGER_FOR_MS = 120_000L
         const val LAZY_PROBE_MS = 20_000L
+        /** The car counts as off after this many misses in a row, over at least this long. */
         const val MISSES_UNTIL_SILENT = 3
+        const val SILENT_AFTER_MS = 8_000L
         /** Then the adapter gets let go, for the sake of both batteries. */
         const val ASLEEP_AFTER_MS = 600_000L
         const val MAX_BACKOFF_MS = 600_000L

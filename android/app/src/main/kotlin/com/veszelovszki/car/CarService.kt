@@ -24,6 +24,7 @@ import android.os.PowerManager
 import com.veszelovszki.car.core.MotionRule
 import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Poller
+import com.veszelovszki.car.core.RetryPace
 import com.veszelovszki.car.core.UploadLoop
 import com.veszelovszki.car.elm.ElmEvent
 import com.veszelovszki.car.elm.ElmSession
@@ -142,7 +143,7 @@ class CarService : Service() {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "car:polling").also { it.acquire() }
         }
-        if (debugServer == null) debugServer = DebugServer(BuildConfig.DEBUG_TOKEN).also { it.start() }
+        if (debugServer == null) debugServer = DebugServer(BuildConfig.DEBUG_TOKEN, journal).also { it.start() }
         worker = thread(name = "adapter") {
             val ending = try {
                 val car = Car.get(this)
@@ -169,10 +170,11 @@ class CarService : Service() {
 
     /** Returns why it ended, in words for the user. */
     private fun connectLoop(car: Car): String {
-        var backoffSeconds = MIN_BACKOFF_SECONDS
+        val pace = RetryPace()
         while (true) {
+            var badSetup = false
             try {
-                when (runSession(car) { backoffSeconds = MIN_BACKOFF_SECONDS }) {
+                when (runSession(car, pace::ready)) {
                     Poller.End.STOPPED -> return DISCONNECTED
                     Poller.End.CAR_ASLEEP -> return "The car is off."
                     Poller.End.ADAPTER_GONE -> AppState.setLink(Phase.CONNECTING, "The adapter stopped answering.")
@@ -181,6 +183,7 @@ class CarService : Service() {
                 AppState.log(e.message.orEmpty())
                 AppState.setLink(e.phase, e.detail)
             } catch (e: IOException) {
+                badSetup = true
                 AppState.setLink(Phase.CONNECTING, "The adapter answered something odd.")
                 AppState.log("Setup failed: ${e.message}")
             } catch (e: RuntimeException) {
@@ -191,9 +194,8 @@ class CarService : Service() {
             // Our own attempt also raises ACL_CONNECTED. Forget those, or a failing adapter gets hammered.
             retryNow.drainPermits()
             val hopeMs = if (MainActivity.isVisible) Long.MAX_VALUE else maxOf(0, hopeUntil - PhoneClock.mono())
-            retryNow.tryAcquire(minOf(backoffSeconds * 1_000, hopeMs), TimeUnit.MILLISECONDS)
+            retryNow.tryAcquire(minOf(if (badSetup) pace.afterBadSetup() else pace.afterNoConnection(), hopeMs), TimeUnit.MILLISECONDS)
             if (stopAsked) return DISCONNECTED
-            backoffSeconds = (backoffSeconds * 2).coerceAtMost(MAX_BACKOFF_SECONDS)
             if (PhoneClock.mono() >= hopeUntil && !MainActivity.isVisible) {
                 // Keep a reason the user can act on. Otherwise the car is simply away.
                 return when (AppState.link.phase) {
@@ -267,8 +269,6 @@ class CarService : Service() {
     companion object {
         private const val DISCONNECTED = "You stopped it."
         private const val STOP = "com.veszelovszki.car.STOP"
-        private const val MIN_BACKOFF_SECONDS = 5L
-        private const val MAX_BACKOFF_SECONDS = 60L
         private const val HOPE_MS = 5 * 60_000L
 
         @Volatile var isRunning = false

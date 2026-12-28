@@ -10,6 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPInputStream
+import kotlin.random.Random
 
 /** Time passes only when someone sleeps or the adapter works, so a whole drive takes a second. */
 class FakeClock(start: Long = 1_798_473_600_000) : Clock {
@@ -39,6 +40,20 @@ fun frames(header: String, payload: String): List<String> {
 enum class Trouble { DROPS_MID_ANSWER, GARBAGE, SILENT, SLOW, CUT_SHORT }
 
 /**
+ * How David's adapter differs from an ELM327, measured on the moving car on 2026-12-28: answers take 119 to 210 ms, about
+ * 6% are a false `NO DATA` after 110 ms, some prompts come twice with the second one late, and a space doesn't stop it.
+ */
+class DavidsAdapter(private val random: Random) {
+    private var falseRun = 0
+    fun isFalseNoData(): Boolean {
+        if (falseRun == 0 && random.nextInt(100) < 3) falseRun = random.nextInt(1, 4)
+        return falseRun > 0 && falseRun-- > 0
+    }
+    fun answerMs() = random.nextLong(119, 211)
+    fun promptsTwice() = random.nextInt(20) == 0
+}
+
+/**
  * An ELM327 on streams. [car] returns the payload, echo included, or null for NO DATA. Refuses to run anything the gate
  * should have stopped.
  */
@@ -47,11 +62,14 @@ class FakeElm(
     private val car: (header: String, command: String) -> String?,
     private val broadcasts: (canId: String) -> List<String> = { emptyList() },
     private val trouble: (command: String) -> Trouble? = { null },
+    private val davids: DavidsAdapter? = null,
 ) {
     val sent = CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile var filter = ""
     @Volatile var isListening = false
     private var header = "7DF"
+    private var last = ""
+    private var owesPrompt = false
     private val bytes = LinkedBlockingQueue<Int>()
     private val typed = StringBuilder()
 
@@ -71,18 +89,25 @@ class FakeElm(
 
     val output = object : OutputStream() {
         override fun write(b: Int) = when (b.toChar()) {
-            ' ' -> {
-                isListening = false
-                say("STOPPED\r\r>")
-            }
+            ' ' -> if (davids == null) stopListening() else Unit
             '\r' -> run(typed.toString().also { typed.clear() })
             else -> typed.append(b.toChar()).let { }
         }
     }
 
+    private fun stopListening() {
+        isListening = false
+        say("STOPPED\r\r>")
+    }
+
     private fun run(command: String) {
+        if (command.isEmpty()) return if (isListening) stopListening() else run(last)
+        last = command
+        // After the next command is out, so it looks like that one's answer.
+        if (owesPrompt) say(">")
+        owesPrompt = davids?.promptsTwice() == true
         check(!isListening) { "$command while listening" }
-        clock.pass(if (command.startsWith("AT")) 30 else 70)
+        clock.pass(if (command.startsWith("AT")) 30 else davids?.answerMs() ?: 70)
         sent += header to command
         when {
             command == "ATZ" -> {
@@ -103,7 +128,8 @@ class FakeElm(
             }
             else -> {
                 check(command.take(2) in setOf("01", "02", "03", "07", "09", "0A", "21", "22")) { "not read-only: $command" }
-                val lines = if (filter.isEmpty()) car(header, command)?.let { frames(header, it) } else null
+                val isFalse = davids?.isFalseNoData() == true
+                val lines = if (filter.isEmpty() && !isFalse) car(header, command)?.let { frames(header, it) } else null
                 val whole = (lines ?: listOf("NO DATA")).joinToString("\r")
                 when (trouble(command)) {
                     null -> say("$whole\r\r>")

@@ -6,7 +6,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - Gitignored inputs: `debug-token.txt` (required), `upload-token.txt` (missing: uploads are off and the state says so), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
-- Talk to a running app with `scripts/car.sh`: `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`. It answers only while the service runs. The text log is also behind a long press on the app's icon.
+- Talk to a running app with `scripts/car.sh`: `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, and `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out). It answers only while the service runs. The text log is also behind a long press on the app's icon.
 
 ## Safety
 
@@ -18,6 +18,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 ## Traps
 
 - **The adapter outlives the ignition.** With the car off it stays connected and says `NO DATA`. The poller then asks for the speed only, every 5 s, later 20 s, and after 10 minutes the service lets go and stops.
+- **David's adapter lies now and then** (measured on the road, `DavidsAdapter` in the tests plays it): about 6% false `NO DATA`, a second prompt that comes late, and it ignores the space that should stop it. So a known request is asked twice, a bare prompt is never an answer, and the car counts as off only after 8 silent seconds. No timing setting helps.
 - **A classic Bluetooth adapter never announces itself**, and Android has no passive way to notice one: "presence" for a classic device means someone connected to it. No Bluetooth audio in the car is paired with the phone either.
 - **So `VehicleWatch` starts the search**, on Play services' "entered a vehicle" transition. A search that finds nothing silences it for 30 minutes, and it never extends a running one, or a train ride would keep the service alive. Refusing the permission costs only this.
 - Reboots, updates, and force stops drop that registration (Android cancels a stopped app's PendingIntents), so every app start, `BOOT_COMPLETED`, and `MY_PACKAGE_REPLACED` registers again. The PendingIntent has to be mutable, and explicit.
