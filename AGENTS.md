@@ -11,6 +11,8 @@ keeps the history on the NAS, where PersonalCRM and others read it on demand.
 
 ## Rules
 
+- **One car, one adapter, one phone.** This is David's own tool: his 2019 Prius Plus, his adapter named `OBDII`, his Pixel. Hardcode what's
+  true for them. No settings, profiles, other cars, other adapters, or plug-in points.
 - **The car is read-only.** Every command to the adapter passes the one safety gate in `android/`: OBD services 01, 02, 03, 07, 09,
   0A, 21, and 22, plus an allowlist of AT commands. Service 04 clears fault codes and must never be reachable.
 - **Unverified commands run only while parked.** In motion, the app sends only signals marked `verified`, and standard service 01 ones.

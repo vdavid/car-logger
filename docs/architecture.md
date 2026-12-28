@@ -26,7 +26,7 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 
 `{ "seq": 123, "ts": 1798473600123, "trip": "<uuid>", "key": "odometer_km", "num": 380123 }`
 
-- `seq` rises by one per device and never repeats. `ts` is Unix milliseconds. Exactly one of `num` and `text`.
+- `seq` rises by one per install and never repeats. `device` in the upload is a UUID made at install, since a reinstall starts `seq` over. `ts` is Unix milliseconds. Exactly one of `num` and `text`.
 - A trip starts at the first answer from the car and ends after five minutes without one.
 - The phone stores a value when it changes, and at least once a minute while it keeps arriving.
 
@@ -35,7 +35,7 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 Base: `https://car.example.com:<port>`. JSON, UTF-8, `Authorization: Bearer`. Two tokens: `write` can only post samples;
 `read` can only read. Each is refused on the other's routes.
 
-- `POST /v1/samples` (write): `{ "device": "pixel", "samples": [...] }`, at most 5,000, gzip accepted. All or nothing, idempotent on
+- `POST /v1/samples` (write): `{ "device": "<install uuid>", "samples": [...] }`, at most 5,000, gzip accepted. All or nothing, idempotent on
   `(device, seq)`. Answers `{ "acked_through": <the highest seq below which nothing is missing>, "stored": n, "duplicates": n }`.
   The same `(device, seq)` with different content is a 409 that names the seq.
 - `GET /v1/state` (read): the latest value of every signal: `{ "signals": { "<key>": { "num"|"text", "ts" } }, "last_seen": ts }`.
