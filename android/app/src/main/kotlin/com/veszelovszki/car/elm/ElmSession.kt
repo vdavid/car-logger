@@ -1,0 +1,272 @@
+package com.veszelovszki.car.elm
+
+import java.io.Closeable
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
+
+class CommandRefused(val command: String, reason: String) : Exception("refused: $reason")
+
+/** [lines] are the adapter's lines as received, minus the echo, the prompt, and `SEARCHING...`. */
+data class ElmReply(val command: String, val lines: List<String>, val timedOut: Boolean, val millis: Long) {
+    val isOk get() = !timedOut && lines.lastOrNull() == "OK"
+}
+
+/** [offsetMs] counts from the start of listening. A line that isn't [whole] may have been cut short by the stop. */
+data class HeardLine(val offsetMs: Long, val text: String, val whole: Boolean)
+
+/** With [bufferFull], the adapter gave up early and frames are missing. */
+data class ListenReply(val lines: List<HeardLine>, val bufferFull: Boolean, val millis: Long)
+
+sealed interface ElmEvent {
+    data class Request(val command: String) : ElmEvent
+    data class Response(val reply: ElmReply) : ElmEvent
+    data class Refused(val command: String, val reason: String) : ElmEvent
+}
+
+data class ElmTimeouts(
+    val atMs: Long = 5_000,
+    /** Generous: the first request makes the adapter search through the protocols. */
+    val obdMs: Long = 15_000,
+    val resyncMs: Long = 2_000,
+)
+
+/**
+ * One conversation with an ELM327 over any pair of streams. Callers on any thread queue up on one fair lock, so
+ * exactly one request is in flight. Closing the streams' owner (the socket) is the caller's job.
+ */
+class ElmSession(
+    private val input: InputStream,
+    private val output: OutputStream,
+    private val timeouts: ElmTimeouts = ElmTimeouts(),
+    private val onEvent: (ElmEvent) -> Unit = {},
+) : Closeable {
+    private val lock = ReentrantLock(true)
+    private val received = LinkedBlockingQueue<Int>()
+    private val closed = CountDownLatch(1)
+
+    /** Hex is refused until the adapter confirms `ATCAF1`. [CommandGate] says why. */
+    private var formattingConfirmed = false
+
+    val isClosed get() = closed.count == 0L
+
+    init {
+        // Bluetooth streams have no read timeout, so a thread does the blocking reads.
+        thread(name = "elm-reader", isDaemon = true) { readLoop() }
+    }
+
+    /** Returns the adapter's identification, for example `ELM327 v1.5`. */
+    fun initialize(): String = lock.withLock {
+        // If the adapter was busy, the first ATZ only interrupts it, hence the second try.
+        var reset = send("ATZ")
+        if (reset.lines.none { "ELM" in it }) reset = send("ATZ")
+        for (command in listOf("ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0")) {
+            val reply = send(command)
+            if (!reply.isOk) throw IOException("$command answered ${reply.lines}, timed out: ${reply.timedOut}")
+        }
+        reset.lines.lastOrNull() ?: "unknown"
+    }
+
+    /** Sends one command after the gate allows it. Throws [CommandRefused] or [IOException]. */
+    fun send(raw: String): ElmReply {
+        val command = gate(raw)
+        return lock.withLock { exchange(command) }
+    }
+
+    /** Sets the header, then sends, with no other caller in between. The header stays set afterwards. */
+    fun request(header: String, hex: String): ElmReply {
+        val setHeader = gate("ATSH$header")
+        val command = gate(hex)
+        return lock.withLock {
+            val reply = exchange(setHeader)
+            if (!reply.isOk) throw IOException("$setHeader answered ${reply.lines}")
+            exchange(command)
+        }
+    }
+
+    /**
+     * Collects what the bus says under [canId] for [millis], sending nothing to the car. Holds the lock throughout, and
+     * the adapter never stays listening or filtered: if that can't be confirmed, the session ends.
+     */
+    fun listen(canId: String, millis: Long): ListenReply {
+        val label = "LISTEN $canId"
+        if (!CAN_ID.matches(canId)) refuse(label, "the CAN ID must be three hex digits")
+        if (millis !in 1..MAX_LISTEN_MS) refuse(label, "the time must be 1 to $MAX_LISTEN_MS ms")
+        val silent = gate("ATCSM1")
+        val filter = gate("ATCRA$canId")
+        val restore = gate("ATAR")
+        return lock.withLock {
+            try {
+                val reply = exchange(silent)
+                // Some clones don't know the command. Silent is the ELM327's default anyway.
+                if (!reply.isOk && (reply.timedOut || reply.lines != listOf("?"))) {
+                    throw IOException("$silent answered ${reply.lines}")
+                }
+                exchange(filter).let { if (!it.isOk) throw IOException("$filter answered ${it.lines}") }
+                monitor(millis)
+            } finally {
+                if (!isClosed) {
+                    val restored = try { exchange(restore).isOk } catch (_: IOException) { false }
+                    if (!restored) close()
+                }
+            }
+        }
+    }
+
+    private fun monitor(millis: Long): ListenReply {
+        if (isClosed) throw IOException("adapter disconnected")
+        received.clear()
+        onEvent(ElmEvent.Request(MONITOR))
+        val start = System.nanoTime()
+        val lines = mutableListOf<HeardLine>()
+        var stopped = false
+        try {
+            write(MONITOR + "\r")
+            val onLine = { text: String ->
+                val clean = text.replace("SEARCHING...", "").trim()
+                if (clean.isNotEmpty() && clean != MONITOR) {
+                    lines += HeardLine((System.nanoTime() - start) / 1_000_000, clean, whole = !stopped)
+                }
+            }
+            val pending = StringBuilder()
+            stopped = readUntilPrompt(millis, pending, onLine)
+            if (!stopped) {
+                stopped = true
+                write(" ")
+                if (!readUntilPrompt(timeouts.resyncMs, pending, onLine)) {
+                    throw IOException("the adapter didn't stop listening")
+                }
+            }
+            onLine(pending.toString())
+        } catch (e: Exception) { // Including an interrupt: no prompt seen, so it may still be listening.
+            close()
+            throw e
+        }
+        val took = (System.nanoTime() - start) / 1_000_000
+        onEvent(ElmEvent.Response(ElmReply(MONITOR, lines.map { it.text }, timedOut = false, took)))
+        return ListenReply(lines, lines.any { "BUFFER FULL" in it.text }, took)
+    }
+
+    fun awaitClosed() = closed.await()
+
+    override fun close() {
+        closed.countDown()
+        received.offer(END)
+    }
+
+    private fun gate(raw: String): String = when (val result = CommandGate.check(raw)) {
+        is GateResult.Allowed ->
+            if (result.command == MONITOR) refuse(raw, "only listen() may use it") else result.command
+        is GateResult.Refused -> refuse(raw, result.reason)
+    }
+
+    private fun refuse(command: String, reason: String): Nothing {
+        onEvent(ElmEvent.Refused(command, reason))
+        throw CommandRefused(command, reason)
+    }
+
+    private fun exchange(command: String): ElmReply {
+        if (isClosed) throw IOException("adapter disconnected")
+        val isAt = command.startsWith("AT")
+        if (!isAt && !formattingConfirmed) refuse(command, "send ATCAF1 first, the adapter was reset")
+        if (command in resets) formattingConfirmed = false
+
+        received.clear()
+        onEvent(ElmEvent.Request(command))
+        val start = System.nanoTime()
+        write(command + "\r")
+        val (text, complete) = readUntilPrompt(if (isAt) timeouts.atMs else timeouts.obdMs)
+        val reply = ElmReply(command, parse(command, text), !complete, (System.nanoTime() - start) / 1_000_000)
+        onEvent(ElmEvent.Response(reply))
+
+        if (command == "ATCAF1" && reply.isOk) formattingConfirmed = true
+        if (!complete) resync()
+        return reply
+    }
+
+    /**
+     * A busy adapter treats the next character as an interrupt and swallows it, so `2101` could arrive as `101`:
+     * a different command that never passed the gate. A lone space interrupts it harmlessly (idle adapters ignore
+     * spaces). No prompt after that means its state is unknown, so the session ends.
+     */
+    private fun resync() {
+        if (isClosed) return
+        write(" ")
+        if (!readUntilPrompt(timeouts.resyncMs).second) close()
+    }
+
+    private fun write(text: String) {
+        try {
+            output.write(text.toByteArray(Charsets.US_ASCII))
+            output.flush()
+        } catch (e: IOException) {
+            close()
+            throw e
+        }
+    }
+
+    /** Returns the text and whether the prompt arrived. Throws if the connection drops. */
+    private fun readUntilPrompt(timeoutMs: Long): Pair<String, Boolean> {
+        val text = StringBuilder()
+        val complete = readUntilPrompt(timeoutMs, text, onLine = null)
+        return text.toString() to complete
+    }
+
+    /** Gathers into [pending], which [onLine] empties at every line end. Returns whether the prompt arrived. */
+    private fun readUntilPrompt(timeoutMs: Long, pending: StringBuilder, onLine: ((String) -> Unit)?): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (true) {
+            // Checked here too, since poll() ignores the deadline while a busy bus keeps the queue full.
+            val left = deadline - System.nanoTime()
+            if (onLine != null && left <= 0) return false
+            val byte = received.poll(left, TimeUnit.NANOSECONDS) ?: return false
+            when {
+                byte == END -> throw IOException("adapter disconnected")
+                byte == '>'.code -> return true
+                byte == 0 -> Unit // The ELM327 datasheet says to ignore stray NULs.
+                onLine != null && (byte == '\r'.code || byte == '\n'.code) -> {
+                    onLine(pending.toString())
+                    pending.clear()
+                }
+                else -> pending.append(byte.toChar())
+            }
+        }
+    }
+
+    private fun readLoop() {
+        val buffer = ByteArray(1024)
+        try {
+            while (!isClosed) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                for (i in 0 until count) received.put(buffer[i].toInt() and 0xFF)
+            }
+        } catch (_: IOException) {
+            // Same as end of stream: the adapter is gone.
+        } finally {
+            close()
+        }
+    }
+
+    private companion object {
+        const val END = -1
+        const val MONITOR = "ATMA"
+        const val MAX_LISTEN_MS = 30_000L
+        val CAN_ID = Regex("[0-9A-Fa-f]{3}")
+        val resets = setOf("ATZ", "ATWS", "ATD")
+
+        fun parse(command: String, text: String): List<String> {
+            val lines = text.split('\r', '\n')
+                .map { it.replace("SEARCHING...", "").trim() }
+                .filter { it.isNotEmpty() }
+            val echoed = lines.firstOrNull()?.replace(" ", "").equals(command, ignoreCase = true)
+            return if (echoed) lines.drop(1) else lines
+        }
+    }
+}

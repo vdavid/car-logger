@@ -1,0 +1,24 @@
+package com.veszelovszki.car
+
+/** Enough JSON writing for the journal and the debug server, with no Android dependency. */
+object Json {
+    fun obj(vararg fields: Pair<String, Any?>): String =
+        fields.joinToString(",", "{", "}") { (key, value) -> "${string(key)}:${value(value)}" }
+
+    private fun value(value: Any?): String = when (value) {
+        null -> "null"
+        is Number, is Boolean -> value.toString()
+        is Iterable<*> -> value.joinToString(",", "[", "]") { value(it) }
+        else -> string(value.toString())
+    }
+
+    private fun string(text: String) = buildString {
+        append('"')
+        for (c in text) when {
+            c == '"' || c == '\\' -> append('\\').append(c)
+            c < ' ' || c > '~' -> append("\\u%04x".format(c.code))
+            else -> append(c)
+        }
+        append('"')
+    }
+}

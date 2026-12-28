@@ -1,0 +1,129 @@
+package com.veszelovszki.car
+
+import com.veszelovszki.car.elm.CommandRefused
+import com.veszelovszki.car.elm.ElmReply
+import com.veszelovszki.car.elm.ElmSession
+import java.io.Closeable
+import java.io.IOException
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import java.util.concurrent.Semaphore
+import kotlin.concurrent.thread
+
+/**
+ * Line protocol on loopback. Data lines start with `< ` (`STATUS` sends bare JSON), and every answer ends with a
+ * line that is `OK` or starts with `ERR `. Any app on the phone can reach loopback, hence the token.
+ */
+class DebugServer(private val token: String, private val port: Int = 27418) : Closeable {
+    private val server = ServerSocket()
+    private val slots = Semaphore(4)
+
+    fun start() {
+        thread(name = "debug-server", isDaemon = true) {
+            try {
+                server.reuseAddress = true
+                server.bind(InetSocketAddress(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), port))
+                AppState.log("Debug server on 127.0.0.1:$port")
+                while (true) accept(server.accept())
+            } catch (e: IOException) {
+                if (!server.isClosed) AppState.log("Debug server stopped: ${e.message}")
+            }
+        }
+    }
+
+    override fun close() = server.close()
+
+    private fun accept(client: Socket) {
+        if (!slots.tryAcquire()) return client.close()
+        thread(name = "debug-client", isDaemon = true) {
+            try {
+                client.use(::serve)
+            } catch (_: IOException) {
+                // The client left.
+            } finally {
+                slots.release()
+            }
+        }
+    }
+
+    private fun serve(client: Socket) {
+        val input = client.getInputStream().buffered()
+        val output = client.getOutputStream()
+        fun answer(vararg lines: String) {
+            output.write(lines.joinToString("") { it + "\n" }.toByteArray())
+            output.flush()
+        }
+
+        client.soTimeout = 10_000
+        val auth = readLine(input) ?: return
+        if (!MessageDigest.isEqual(auth.toByteArray(), "AUTH $token".toByteArray())) return answer("ERR auth")
+        client.soTimeout = 0
+        answer("OK")
+
+        while (true) {
+            val line = readLine(input) ?: return
+            val command = line.substringBefore(' ').uppercase()
+            val argument = line.substringAfter(' ', "")
+            when (command) {
+                "STATUS" -> answer(status(), "OK")
+                "LOG" -> answer(*AppState.lastLines(200).map { "< $it" }.toTypedArray(), "OK")
+                "RAW" -> answer(*ask { it.send(argument) })
+                "REQ" -> answer(*ask { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
+                "LISTEN" -> answer(*listen(argument))
+                "QUIT" -> return answer("OK")
+                else -> answer("ERR unknown command")
+            }
+        }
+    }
+
+    private fun ask(block: (ElmSession) -> ElmReply): Array<String> {
+        val session = AppState.session ?: return arrayOf("ERR not connected: ${AppState.status}")
+        return try {
+            val reply = block(session)
+            (reply.lines.map { "< $it" } + if (reply.timedOut) "ERR timeout" else "OK").toTypedArray()
+        } catch (e: CommandRefused) {
+            arrayOf("ERR ${e.message}")
+        } catch (e: IOException) {
+            arrayOf("ERR ${e.message}")
+        }
+    }
+
+    /** Each line is `< <ms since the start> <what the adapter printed>`. */
+    private fun listen(argument: String): Array<String> {
+        val session = AppState.session ?: return arrayOf("ERR not connected: ${AppState.status}")
+        val millis = argument.substringAfter(' ', "").toLongOrNull()
+            ?: return arrayOf("ERR usage: LISTEN <3 hex digits> <ms>")
+        return try {
+            val reply = session.listen(argument.substringBefore(' '), millis)
+            val end = if (reply.bufferFull) "ERR buffer full after ${reply.millis} ms, frames are missing" else "OK"
+            (reply.lines.map { "< ${it.offsetMs} ${it.text}" } + end).toTypedArray()
+        } catch (e: CommandRefused) {
+            arrayOf("ERR ${e.message}")
+        } catch (e: IOException) {
+            arrayOf("ERR ${e.message}")
+        }
+    }
+
+    private fun status() = Json.obj(
+        "status" to AppState.status,
+        "ready" to (AppState.session != null),
+        "adapter" to AppState.adapter,
+        "version" to BuildConfig.VERSION_NAME,
+    )
+
+    /** Splits on LF only and drops one CR before it, so any other CR reaches the gate and gets refused there. */
+    private fun readLine(input: InputStream): String? {
+        val line = StringBuilder()
+        while (true) {
+            val byte = input.read()
+            if (byte < 0) return null
+            if (byte == '\n'.code) return line.toString().removeSuffix("\r")
+            if (line.length == 1024) throw IOException("line too long")
+            line.append(byte.toChar())
+        }
+    }
+}
