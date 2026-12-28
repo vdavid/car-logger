@@ -9,6 +9,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -158,5 +159,101 @@ class ElmSessionTest {
         assertEquals(40, pairs.size)
         assertTrue(pairs.all { (header, hex) -> hex == "21" + header.takeLast(2) })
         assertFalse(overlap.get())
+    }
+
+    /** Starts listening on ATMA, and says [heard] at once. */
+    private fun listener(heard: String, onSpace: String? = "STOPPED\r\r>", more: Map<String, String?> = emptyMap()) =
+        FakeAdapter(mapOf("ATMA" to heard) + more, onSpace)
+
+    @Test fun `listens under one ID, stops with a space, and restores the filter`() {
+        val adapter = listener("6201080400000000\r6201080500000000\r620108")
+        val reply = session(adapter).listen("620", 50)
+        assertEquals(listOf("ATCSM1", "ATCRA620", "ATMA", " ", "ATAR"), adapter.sent)
+        assertEquals(listOf("6201080400000000", "6201080500000000", "620108STOPPED"), reply.lines.map { it.text })
+        assertEquals("a cut frame is marked", listOf(true, true, false), reply.lines.map { it.whole })
+        assertTrue(reply.lines[0].offsetMs < 50 && reply.lines[2].offsetMs >= 50)
+        assertFalse(reply.bufferFull)
+    }
+
+    @Test fun `hears nothing on a quiet bus, also on a clone without silent mode`() {
+        val adapter = listener("", more = mapOf("ATCSM1" to "?\r\r>"))
+        val session = session(adapter)
+        assertEquals(listOf("STOPPED"), session.listen("620", 50).lines.map { it.text })
+        assertEquals(listOf("OK"), session.send("ATRV").lines)
+    }
+
+    @Test fun `a full buffer is reported and ends the listening early`() {
+        val adapter = listener("6201080400000000\rBUFFER FULL\r\r>")
+        val reply = session(adapter).listen("620", 5_000)
+        assertTrue(reply.bufferFull)
+        assertEquals(listOf("6201080400000000", "BUFFER FULL"), reply.lines.map { it.text })
+        assertTrue(reply.millis < 2_000)
+        assertEquals(listOf("ATCSM1", "ATCRA620", "ATMA", "ATAR"), adapter.sent)
+    }
+
+    @Test fun `a busy bus can't stretch the listening`() {
+        val adapter = listener("")
+        val session = session(adapter)
+        val feeding = AtomicBoolean(true)
+        val feeder = thread { while (feeding.get()) adapter.push("6201080400000000\r") }
+        thread { Thread.sleep(400); feeding.set(false); feeder.join(); adapter.push("STOPPED\r\r>") }
+        val start = System.nanoTime()
+        try { session.listen("620", 100) } catch (_: IOException) {}
+        assertTrue((System.nanoTime() - start) / 1_000_000 < 2_000)
+        feeding.set(false)
+    }
+
+    @Test fun `a connection dropped while listening fails and ends the session`() {
+        val adapter = listener("6201080400000000\r")
+        val session = session(adapter)
+        adapter.onCommand = { if (it == "ATMA") thread { Thread.sleep(20); adapter.disconnect() } }
+        assertThrows(IOException::class.java) { session.listen("620", 5_000) }
+        assertTrue(session.isClosed)
+    }
+
+    @Test fun `an adapter that won't stop listening ends the session`() {
+        val adapter = listener("", onSpace = null)
+        val session = session(adapter)
+        assertThrows(IOException::class.java) { session.listen("620", 50) }
+        assertTrue(session.isClosed)
+    }
+
+    @Test fun `the filter is restored after an error, and a failed restore ends the session`() {
+        val refusing = listener("", more = mapOf("ATCRA620" to "?\r\r>"))
+        val session = session(refusing)
+        assertThrows(IOException::class.java) { session.listen("620", 50) }
+        assertEquals(listOf("ATCSM1", "ATCRA620", "ATAR"), refusing.sent)
+        assertFalse(session.isClosed)
+
+        val stuck = session(listener("", more = mapOf("ATAR" to "?\r\r>")))
+        stuck.listen("620", 50)
+        assertTrue(stuck.isClosed)
+    }
+
+    @Test fun `only listen may monitor, for one ID and a bounded time`() {
+        val adapter = FakeAdapter()
+        val session = session(adapter)
+        assertThrows(CommandRefused::class.java) { session.send("ATMA") }
+        assertThrows(CommandRefused::class.java) { session.send("at ma") }
+        assertThrows(CommandRefused::class.java) { session.request("7E0", "ATMA") }
+        for (id in listOf("", "62", "6200", "62G", "620\r", "00000620")) {
+            assertThrows(CommandRefused::class.java) { session.listen(id, 50) }
+        }
+        for (millis in listOf(-1L, 0L, 30_001L)) {
+            assertThrows(CommandRefused::class.java) { session.listen("620", millis) }
+        }
+        assertEquals(emptyList<String>(), adapter.sent)
+    }
+
+    @Test fun `no command slips in while listening`() {
+        val adapter = listener("")
+        val session = ready(adapter)
+        val listening = CountDownLatch(1)
+        adapter.onCommand = { if (it == "ATMA") listening.countDown() }
+        val listener = thread { session.listen("620", 150) }
+        listening.await()
+        session.send("0100")
+        listener.join()
+        assertEquals(listOf("ATCAF1", "ATCSM1", "ATCRA620", "ATMA", " ", "ATAR", "0100"), adapter.sent)
     }
 }

@@ -44,11 +44,11 @@ class CommandGateTest {
     @Test fun `allows the AT commands we need`() = listOf(
         "ATZ", "ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0", "ATSP6", "ATDPN", "ATRV", "ATI", "AT@1", "ATST64",
         "ATAT1", "ATSH7C0", "ATSHDA10F1", "ATCRA", "ATCRA7C8", "ATCF7C8", "ATCM7FF", "ATFCSH7C0", "ATFCSD300000",
-        "ATFCSM1",
+        "ATFCSM1", "ATMA", "ATCSM1",
     ).forEach { allowed(it) }
 
     @Test fun `refuses AT commands that could change what gets sent`() = listOf(
         "AT", "ATCAF0", "ATFCSD0104", "ATFCSD04", "ATFCSD30000004", "ATWM0104", "ATPP24SV00", "ATSPA", "ATSPB",
-        "ATSPC", "ATMA", "ATBI", "ATCEA04", "ATSH", "ATSH7E", "ATZ04", "ATRTR", "ATE1", "ATAL", "ATCRA7C80",
+        "ATSPC", "ATCSM0", "ATCSM", "ATCSM2", "ATMA04", "ATMR04", "ATMT04", "ATCEA", "ATBI", "ATCEA04", "ATSH", "ATSH7E", "ATZ04", "ATRTR", "ATE1", "ATAL", "ATCRA7C80",
     ).forEach(::refused)
 }

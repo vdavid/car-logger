@@ -13,6 +13,8 @@ sealed interface GateResult {
  * - `ATCAF0` makes the first byte a length: the harmless `0104` (engine load) would become service 04,
  *   which clears fault codes. Only `ATCAF1` is allowed.
  * - `ATFCSD` sets bytes that get sent as is, so only real flow control frames (`30 ..`) are allowed.
+ * - `ATMA` and `ATCSM1` listen silently. `ATCSM0` would acknowledge other computers' frames, so it's out.
+ *   Only [ElmSession.listen] may use `ATMA`, since the adapter keeps listening until something stops it.
  * - `ATWM`, `ATPP`, and protocols A–C also reach raw or reformatted sending. They stay out.
  */
 object CommandGate {
@@ -36,6 +38,8 @@ object CommandGate {
         "ATCFC1", "ATFCSM[0-2]", "ATFCSH([0-9A-F]{3}|[0-9A-F]{6}|[0-9A-F]{8})", "ATFCSD30([0-9A-F]{2}){0,2}",
         // Receive filter
         "ATAR", "ATCRA([0-9A-F]{3}|[0-9A-F]{8})?", "ATC[FM]([0-9A-F]{3}|[0-9A-F]{8})",
+        // Passive listening
+        "ATMA", "ATCSM1",
     ).map(::Regex)
 
     fun check(raw: String): GateResult {

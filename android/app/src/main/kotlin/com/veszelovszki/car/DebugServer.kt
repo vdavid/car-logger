@@ -73,6 +73,7 @@ class DebugServer(private val token: String, private val port: Int = 27418) : Cl
                 "LOG" -> answer(*AppState.lastLines(200).map { "< $it" }.toTypedArray(), "OK")
                 "RAW" -> answer(*ask { it.send(argument) })
                 "REQ" -> answer(*ask { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
+                "LISTEN" -> answer(*listen(argument))
                 "QUIT" -> return answer("OK")
                 else -> answer("ERR unknown command")
             }
@@ -84,6 +85,22 @@ class DebugServer(private val token: String, private val port: Int = 27418) : Cl
         return try {
             val reply = block(session)
             (reply.lines.map { "< $it" } + if (reply.timedOut) "ERR timeout" else "OK").toTypedArray()
+        } catch (e: CommandRefused) {
+            arrayOf("ERR ${e.message}")
+        } catch (e: IOException) {
+            arrayOf("ERR ${e.message}")
+        }
+    }
+
+    /** Each line is `< <ms since the start> <what the adapter printed>`. */
+    private fun listen(argument: String): Array<String> {
+        val session = AppState.session ?: return arrayOf("ERR not connected: ${AppState.status}")
+        val millis = argument.substringAfter(' ', "").toLongOrNull()
+            ?: return arrayOf("ERR usage: LISTEN <3 hex digits> <ms>")
+        return try {
+            val reply = session.listen(argument.substringBefore(' '), millis)
+            val end = if (reply.bufferFull) "ERR buffer full after ${reply.millis} ms, frames are missing" else "OK"
+            (reply.lines.map { "< ${it.offsetMs} ${it.text}" } + end).toTypedArray()
         } catch (e: CommandRefused) {
             arrayOf("ERR ${e.message}")
         } catch (e: IOException) {

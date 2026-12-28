@@ -18,6 +18,12 @@ data class ElmReply(val command: String, val lines: List<String>, val timedOut: 
     val isOk get() = !timedOut && lines.lastOrNull() == "OK"
 }
 
+/** [offsetMs] counts from the start of listening. A line that isn't [whole] may have been cut short by the stop. */
+data class HeardLine(val offsetMs: Long, val text: String, val whole: Boolean)
+
+/** With [bufferFull], the adapter gave up early and frames are missing. */
+data class ListenReply(val lines: List<HeardLine>, val bufferFull: Boolean, val millis: Long)
+
 sealed interface ElmEvent {
     data class Request(val command: String) : ElmEvent
     data class Response(val reply: ElmReply) : ElmEvent
@@ -84,6 +90,69 @@ class ElmSession(
         }
     }
 
+    /**
+     * Collects what the bus says under [canId] for [millis], sending nothing to the car. Holds the lock throughout, and
+     * the adapter never stays listening or filtered: if that can't be confirmed, the session ends.
+     */
+    fun listen(canId: String, millis: Long): ListenReply {
+        val label = "LISTEN $canId"
+        if (!CAN_ID.matches(canId)) refuse(label, "the CAN ID must be three hex digits")
+        if (millis !in 1..MAX_LISTEN_MS) refuse(label, "the time must be 1 to $MAX_LISTEN_MS ms")
+        val silent = gate("ATCSM1")
+        val filter = gate("ATCRA$canId")
+        val restore = gate("ATAR")
+        return lock.withLock {
+            try {
+                val reply = exchange(silent)
+                // Some clones don't know the command. Silent is the ELM327's default anyway.
+                if (!reply.isOk && (reply.timedOut || reply.lines != listOf("?"))) {
+                    throw IOException("$silent answered ${reply.lines}")
+                }
+                exchange(filter).let { if (!it.isOk) throw IOException("$filter answered ${it.lines}") }
+                monitor(millis)
+            } finally {
+                if (!isClosed) {
+                    val restored = try { exchange(restore).isOk } catch (_: IOException) { false }
+                    if (!restored) close()
+                }
+            }
+        }
+    }
+
+    private fun monitor(millis: Long): ListenReply {
+        if (isClosed) throw IOException("adapter disconnected")
+        received.clear()
+        onEvent(ElmEvent.Request(MONITOR))
+        val start = System.nanoTime()
+        val lines = mutableListOf<HeardLine>()
+        var stopped = false
+        try {
+            write(MONITOR + "\r")
+            val onLine = { text: String ->
+                val clean = text.replace("SEARCHING...", "").trim()
+                if (clean.isNotEmpty() && clean != MONITOR) {
+                    lines += HeardLine((System.nanoTime() - start) / 1_000_000, clean, whole = !stopped)
+                }
+            }
+            val pending = StringBuilder()
+            stopped = readUntilPrompt(millis, pending, onLine)
+            if (!stopped) {
+                stopped = true
+                write(" ")
+                if (!readUntilPrompt(timeouts.resyncMs, pending, onLine)) {
+                    throw IOException("the adapter didn't stop listening")
+                }
+            }
+            onLine(pending.toString())
+        } catch (e: Exception) { // Including an interrupt: no prompt seen, so it may still be listening.
+            close()
+            throw e
+        }
+        val took = (System.nanoTime() - start) / 1_000_000
+        onEvent(ElmEvent.Response(ElmReply(MONITOR, lines.map { it.text }, timedOut = false, took)))
+        return ListenReply(lines, lines.any { "BUFFER FULL" in it.text }, took)
+    }
+
     fun awaitClosed() = closed.await()
 
     override fun close() {
@@ -92,7 +161,8 @@ class ElmSession(
     }
 
     private fun gate(raw: String): String = when (val result = CommandGate.check(raw)) {
-        is GateResult.Allowed -> result.command
+        is GateResult.Allowed ->
+            if (result.command == MONITOR) refuse(raw, "only listen() may use it") else result.command
         is GateResult.Refused -> refuse(raw, result.reason)
     }
 
@@ -143,16 +213,28 @@ class ElmSession(
 
     /** Returns the text and whether the prompt arrived. Throws if the connection drops. */
     private fun readUntilPrompt(timeoutMs: Long): Pair<String, Boolean> {
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         val text = StringBuilder()
+        val complete = readUntilPrompt(timeoutMs, text, onLine = null)
+        return text.toString() to complete
+    }
+
+    /** Gathers into [pending], which [onLine] empties at every line end. Returns whether the prompt arrived. */
+    private fun readUntilPrompt(timeoutMs: Long, pending: StringBuilder, onLine: ((String) -> Unit)?): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (true) {
-            val byte = received.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)
-                ?: return text.toString() to false
-            when (byte) {
-                END -> throw IOException("adapter disconnected")
-                '>'.code -> return text.toString() to true
-                0 -> Unit // The ELM327 datasheet says to ignore stray NULs.
-                else -> text.append(byte.toChar())
+            // Checked here too, since poll() ignores the deadline while a busy bus keeps the queue full.
+            val left = deadline - System.nanoTime()
+            if (onLine != null && left <= 0) return false
+            val byte = received.poll(left, TimeUnit.NANOSECONDS) ?: return false
+            when {
+                byte == END -> throw IOException("adapter disconnected")
+                byte == '>'.code -> return true
+                byte == 0 -> Unit // The ELM327 datasheet says to ignore stray NULs.
+                onLine != null && (byte == '\r'.code || byte == '\n'.code) -> {
+                    onLine(pending.toString())
+                    pending.clear()
+                }
+                else -> pending.append(byte.toChar())
             }
         }
     }
@@ -174,6 +256,9 @@ class ElmSession(
 
     private companion object {
         const val END = -1
+        const val MONITOR = "ATMA"
+        const val MAX_LISTEN_MS = 30_000L
+        val CAN_ID = Regex("[0-9A-Fa-f]{3}")
         val resets = setOf("ATZ", "ATWS", "ATD")
 
         fun parse(command: String, text: String): List<String> {
