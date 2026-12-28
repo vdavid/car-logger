@@ -15,10 +15,11 @@ keeps the history on the NAS, where PersonalCRM and others read it on demand.
   true for them. No settings, profiles, other cars, other adapters, or plug-in points.
 - **The car is read-only.** Every command to the adapter passes the one safety gate in `android/`: OBD services 01, 02, 03, 07, 09,
   0A, 21, and 22, plus an allowlist of AT commands. Service 04 clears fault codes and must never be reachable.
-- **Unverified commands run only while parked.** In motion, the app sends only signals marked `verified`, and standard service 01 ones.
+- **New commands meet the car parked.** A `candidate` never runs in motion. Once this car has answered it well while parked, it becomes `tried`
+  and may run while driving. `verified` takes a comparison with a known value.
 - **Nothing needs a tap while driving**, and the UI never asks for one.
 - **Offline is the normal case.** Every sample is stored on the phone first. A sample leaves the phone's store only after the
-  server confirmed it.
+  server confirmed it twice, an hour apart (docs/architecture.md says why).
 - **Show unknown as unknown.** A value that never arrived, or is stale, never looks like a live one. An unknown door isn't a closed door.
 - **Never in git**: the plate, the VIN, tokens, signing keys, recorded logs. The repo is private, and the rule holds anyway.
 - The 3D model is CC BY 4.0: its credit line stays reachable in the UI.

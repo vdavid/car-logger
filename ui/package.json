@@ -1,0 +1,30 @@
+{
+	"name": "car-logger-ui",
+	"private": true,
+	"version": "0.0.1",
+	"type": "module",
+	"packageManager": "pnpm@",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+		"test": "vitest run",
+		"format": "prettier --write src scripts index.html vite.config.ts",
+		"check-build": "node scripts/check-build.mjs",
+		"shots": "node scripts/shots.mjs"
+	},
+	"devDependencies": {
+		"@sveltejs/ts-content-mapper": "0.2.2",
+		"@sveltejs/vite-plugin-svelte": "7.4.0",
+		"@types/three": "0.188.0",
+		"playwright-core": "1.66.1",
+		"prettier": "3.10.3",
+		"prettier-plugin-svelte": "4.2.0",
+		"svelte": "5.63.0",
+		"svelte-check": "4.8.2",
+		"three": "0.188.0",
+		"typescript": "7.1.2",
+		"vite": "8.4.6",
+		"vitest": "5.1.2"
+	}
+}

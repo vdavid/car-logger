@@ -61,9 +61,9 @@ Write down the dashboard's total km first (ODO, not trip A or B).
    - Ask `015B` before and after a few minutes: falling charge must go with positive current.
 4. **Everything at once**: `2101` to `7E2`, a four-frame answer. Compare with section 4, byte layout in `CLAUDE.md`. It could speed up polling a lot.
 
-## 6. Doors and gear, if the gate allows it
+## 6. Doors and gear
 
-`ATMA` and `ATCEA` are refused by the command gate today. Allowing them is a decision for whoever owns `android/`, so skip this section until then.
+Use `scripts/car.sh "LISTEN 620 10000"`, which sets the filter, listens, and restores everything. `ATMA` by hand is refused.
 
 1. `ATCRA620`, `ATMA`. Expect lines of eight bytes (how often is unknown). Any character stops it. `BUFFER FULL` means the filter didn't take.
    - Open and close one door at a time, all five and the hood, 10 seconds apart, and write down which bit of which byte changed. Expected in byte 5: front left 0x20, front right 0x10, rear right 0x08, rear left 0x04.

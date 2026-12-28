@@ -1,0 +1,44 @@
+import type { CarState, Tier } from '../bridge';
+
+const second = 1000;
+const minute = 60 * second;
+const hour = 60 * minute;
+
+/** A value older than this isn't live any more: a few missed rounds of its tier. */
+export const liveFor: Record<Tier, number> = {
+	fast: 5 * second,
+	medium: 30 * second,
+	slow: 150 * second,
+	once: 11 * minute
+};
+
+/** After this, the last value says nothing about now, so it's gone. The odometer's tier keeps its last value. */
+export const shownFor: Record<Tier, number> = {
+	fast: 2 * minute,
+	medium: 30 * minute,
+	slow: 12 * hour,
+	once: Infinity
+};
+
+export type Reading =
+	{ kind: 'missing' } | { kind: 'live' | 'old'; num?: number; text?: string; age: number };
+
+/** Without a live link every value is an old one, however recent. */
+export function read(state: CarState | null, key: string, now: number): Reading {
+	const signal = state?.signals[key];
+	if (!state || !signal) return { kind: 'missing' };
+	if (signal.num === undefined && signal.text === undefined) return { kind: 'missing' };
+	if (signal.num !== undefined && !Number.isFinite(signal.num)) return { kind: 'missing' };
+	const age = Math.max(0, now - signal.ts);
+	if (age > shownFor[signal.tier]) return { kind: 'missing' };
+	const live = state.link.phase === 'live' && age <= liveFor[signal.tier];
+	return { kind: live ? 'live' : 'old', num: signal.num, text: signal.text, age };
+}
+
+export const liveNum = (reading: Reading) => (reading.kind === 'live' ? reading.num : undefined);
+export const liveText = (reading: Reading) => (reading.kind === 'live' ? reading.text : undefined);
+
+/** The phone's clock now. It keeps going when the app goes quiet, so its last values still age. */
+export function clock(state: CarState, receivedAt: number, wall: number): number {
+	return state.now + Math.max(0, wall - receivedAt);
+}
