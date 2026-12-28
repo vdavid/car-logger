@@ -36,6 +36,22 @@ export interface CarState {
 	learningPaused?: boolean;
 }
 
+/** `endedAt` is missing while it runs, the others when the phone couldn't tell. */
+export interface TripSummary {
+	id: string;
+	startedAt: number;
+	endedAt?: number;
+	startKm?: number;
+	endKm?: number;
+	maxKmh?: number;
+	/** Time with speed above zero, and how much of that had the engine at 0 rpm. */
+	movingMs: number;
+	electricMs: number;
+	fuelL?: number;
+	socStart?: number;
+	socEnd?: number;
+}
+
 export interface CarNative {
 	ready(): void;
 	connect(): void;
@@ -43,7 +59,7 @@ export interface CarNative {
 	openBluetoothSettings(): void;
 	setKeepScreenOn(on: boolean): void;
 	saveSetting(name: Setting, on: boolean): void;
-	/** While it's open, Android's Back calls `car.back()`. */
+	/** While it's open, Android's Back calls `car.back()`. A trip's details count as open too. */
 	settingsOpen(open: boolean): void;
 	sendNow(): void;
 	fixAutoStart(): void;
@@ -52,7 +68,11 @@ export interface CarNative {
 
 declare global {
 	interface Window {
-		car?: { receive(state: CarState): void; back(): void };
+		car?: {
+			receive(state: CarState): void;
+			receiveTrips(trips: TripSummary[]): void;
+			back(): void;
+		};
 		CarNative?: CarNative;
 	}
 }

@@ -3,7 +3,7 @@ import type { CarState, Phase, Signal } from '../bridge';
 import { doorsLine, openness } from './doors';
 import { ago, dash, faults, number, numberOr, odometer, tripKm, upload } from './format';
 import { lostFor, nextMode, parked, stillFor } from './mode';
-import { barShare, engineOn, packVolts, powerFlow } from './power';
+import { barShare, packVolts } from './power';
 import { clock, liveFor, read, shownFor, type Reading } from './reading';
 import { autoStartLine, screenFor } from './screen';
 
@@ -108,42 +108,14 @@ describe('formatting', () => {
 	});
 });
 
-describe('power flow', () => {
-	const flow = (amps: Reading, rpm: Reading, speed: Reading) => powerFlow(amps, rpm, speed, 200);
-	it('takes a positive current as leaving the battery', () => {
-		expect(flow(live(50), live(0), live(40))).toMatchObject({
-			direction: 'out',
-			text: 'Driving on battery'
-		});
-		expect(flow(live(50), live(2000), live(90)).text).toBe('Engine and battery drive');
-		expect(flow(live(5), live(0), live(0)).text).toBe('Battery in use');
-	});
-	it('tells braking from the engine charging', () => {
-		expect(flow(live(-40), live(0), live(50))).toMatchObject({
-			direction: 'in',
-			text: 'Braking charges battery'
-		});
-		expect(flow(live(-20), live(1300), live(0)).text).toBe('Engine charges battery');
-		expect(flow(live(-20), missing, live(50)).text).toBe('Battery charging');
-	});
-	it('rests around zero, and is unknown without a live current', () => {
-		expect(flow(live(1), live(0), live(0)).direction).toBe('rest');
-		expect(flow(missing, live(0), live(0)).direction).toBe('unknown');
-		expect(flow({ kind: 'old', num: 50, age: 9000 }, live(0), live(0)).direction).toBe('unknown');
-	});
-	it('estimates kilowatts and stops the bar at its end', () => {
-		expect(flow(live(-50), live(0), live(50)).kw).toBeCloseTo(10);
+describe('power', () => {
+	it('stops the bar at its end', () => {
 		expect(barShare(15)).toBe(0.5);
 		expect(barShare(80)).toBe(1);
 	});
 	it('adds up the blocks, and falls back to the nominal voltage', () => {
 		expect(packVolts(live(25.57), live(25.77), live(8))).toBeCloseTo(205.36);
 		expect(packVolts(live(25.57), live(25.77), missing)).toBeCloseTo(201.6);
-	});
-	it('does not guess about the engine', () => {
-		expect(engineOn(live(0))).toBe(false);
-		expect(engineOn(live(1200))).toBe(true);
-		expect(engineOn(missing)).toBeUndefined();
 	});
 });
 

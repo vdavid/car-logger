@@ -1,6 +1,6 @@
 /**
- * The WebGL half of `CarView.svelte`, behind a dynamic import. It draws a frame only when something changed: there's
- * no loop running on a still car. Adapted from PersonalCRM's `web/src/lib/car/scene.ts`.
+ * The WebGL half of `CarView.svelte`, behind a dynamic import. It draws a frame only when something changed. The one
+ * exception is the glass car while energy flows, at 30 frames a second. Adapted from PersonalCRM's `web/src/lib/car/scene.ts`.
  */
 import {
 	ACESFilmicToneMapping,
@@ -18,12 +18,23 @@ import {
 	Scene,
 	Vector3,
 	WebGLRenderer,
+	type Material,
 	type Object3D
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { openings, type Openness, type OpeningNode } from '../logic/doors';
-import { distance, ease, nearestTurn, turned, verticalFovDegrees, type View } from './camera';
+import {
+	distance,
+	ease,
+	middle,
+	nearestTurn,
+	turned,
+	verticalFovDegrees,
+	type View
+} from './camera';
+import { anchors, createHybrid, glass, type EnergyPicture, type Hybrid } from './hybrid';
+import type { Anchor } from './labels';
 import { createPlates } from './plate';
 import modelUrl from '../../model/prius-plus.glb?url';
 
@@ -44,9 +55,20 @@ export interface CarScene {
 	/** `jump` skips the easing. */
 	setView(view: View, jump: boolean): void;
 	setDoors(doors: Record<OpeningNode, Openness>, jump: boolean): void;
+	/** Black paint, or glass with the hybrid system inside. */
+	setLook(look: Look): void;
+	/** `still` stops the flows from moving. */
+	setEnergy(picture: EnergyPicture, still: boolean): void;
+	/** The light on the floor; without a color it's the studio's own. */
+	setFloor(color: string | undefined): void;
 	turn(dx: number, dy: number): void;
 	dispose(): void;
 }
+
+export type Look = 'painted' | 'glass';
+
+/** Milliseconds between two frames of a flow. */
+const flowFrame = 1000 / 30;
 
 interface Options {
 	canvas: HTMLCanvasElement;
@@ -56,6 +78,8 @@ interface Options {
 	width: number;
 	height: number;
 	signal: AbortSignal;
+	/** After each frame that moved the camera, in the glass look: where the lit parts are in the picture. */
+	onmove: (anchors: Anchor[]) => void;
 }
 
 interface Hinged {
@@ -76,12 +100,14 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 	const camera = new PerspectiveCamera(verticalFovDegrees, 1, 0.1, 80);
 	const owned: { dispose(): void }[] = [];
 	let frame = 0;
+	let timer = 0;
 	let disposed = false;
 
 	function dispose() {
 		if (disposed) return;
 		disposed = true;
 		cancelAnimationFrame(frame);
+		clearTimeout(timer);
 		for (const item of owned) item.dispose();
 		renderer.dispose();
 		// Only a handful of live contexts are allowed, and a removed canvas keeps its own until it's collected.
@@ -104,7 +130,9 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		signal.throwIfAborted();
 
 		const materials = createMaterials();
-		owned.push(...Object.values(materials));
+		const glassMaterials = createGlass();
+		owned.push(...Object.values(materials), ...Object.values(glassMaterials));
+		const skins: Skin[] = [];
 		gltf.scene.traverse((node) => {
 			if (!(node instanceof Mesh)) return;
 			owned.push(node.geometry, node.material);
@@ -112,7 +140,18 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			node.material = materials[kind];
 			node.renderOrder = drawOrder[kind] ?? 0;
 			if (/-summer(-|_|$)/.test(node.name)) node.visible = false;
+			// Insides show with their open door only, in the painted car.
+			else if (kind !== 'inner' && kind !== 'opening')
+				skins.push(skinOf(node, kind, glassMaterials));
 		});
+		// Only the nearest skin shows: its depth goes in after everything inside, or dozens of sheets add up to fog.
+		for (const skin of skins) {
+			if (skin.glass !== glassMaterials.shell) continue;
+			skin.depth = new Mesh(skin.mesh.geometry, glassMaterials.depth);
+			skin.depth.renderOrder = glassOrder.depth;
+			skin.depth.visible = false;
+			skin.mesh.add(skin.depth);
+		}
 		scene.add(gltf.scene);
 
 		const hinged = new Map<OpeningNode, Hinged>();
@@ -143,8 +182,16 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		scene.updateMatrixWorld(true);
 		hinged.get('tailgate')?.node.attach(plates.rear);
 
+		let look: Look = 'painted';
+		let hybrid: Hybrid | undefined;
+		let picture: EnergyPicture = { flows: {}, lit: {}, kw: 0 };
+		let still = false;
+		let floor: string | undefined;
+
 		let view = options.view;
 		let goal = options.view;
+		let at = [...(options.view.at ?? middle)];
+		let away = distance(options.view, options.width || 1, options.height || 1);
 		let visible = true;
 		let size = { width: options.width || 1, height: options.height || 1 };
 		let last = 0;
@@ -152,7 +199,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		const pose = () => {
 			for (const { node, axis, angle, insides, open } of hinged.values()) {
 				node.quaternion.setFromAxisAngle(axis, angle * open);
-				for (const inside of insides) inside.visible = open > 0;
+				for (const inside of insides) inside.visible = open > 0 && look === 'painted';
 			}
 		};
 		const step = (elapsed: number): boolean => {
@@ -165,33 +212,58 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			view = {
 				azimuth: next(view.azimuth, goal.azimuth),
 				elevation: next(view.elevation, goal.elevation),
-				zoom: next(view.zoom, goal.zoom)
+				zoom: goal.zoom
 			};
+			away = next(away, distance(goal, size.width, size.height));
+			at = at.map((value, axis) => next(value, (goal.at ?? middle)[axis]));
 			for (const part of hinged.values()) part.open = next(part.open, part.goal);
 			return moving;
 		};
+		let moved = true;
 		const draw = (now: number) => {
 			cancelAnimationFrame(frame);
-			frame = 0;
-			const moving = step(last ? Math.min(now - last, 50) : 16);
-			last = moving ? now : 0;
+			clearTimeout(timer);
+			frame = timer = 0;
+			const elapsed = last ? Math.min(now - last, 50) : 16;
+			const moving = step(elapsed);
+			const glassy = look === 'glass';
+			const fading = glassy && !!hybrid && !still && hybrid.step(elapsed);
+			const flowing = glassy && !!hybrid && !still && hybrid.flowing();
+			last = moving || fading || flowing ? now : 0;
 			pose();
 
-			const away = distance(view, size.width, size.height);
 			const flat = Math.cos(view.elevation) * away;
 			camera.position.set(
-				Math.sin(view.azimuth) * flat,
-				0.7 + Math.sin(view.elevation) * away,
-				Math.cos(view.azimuth) * flat
+				at[0] + Math.sin(view.azimuth) * flat,
+				at[1] + Math.sin(view.elevation) * away,
+				at[2] + Math.cos(view.azimuth) * flat
 			);
-			camera.lookAt(0, 0.7, 0);
+			camera.lookAt(at[0], at[1], at[2]);
 			camera.updateMatrixWorld();
 			renderer.render(scene, camera);
+			if (glassy && (moving || moved)) options.onmove(project());
+			moved = moving;
 			if (moving) invalidate();
+			// Drawing on every screen refresh would drain the phone for flows nobody could tell apart.
+			else if (fading || flowing) timer = window.setTimeout(invalidate, flowFrame - 6);
 		};
+		const spot = new Vector3();
+		const project = (): Anchor[] =>
+			Object.entries(anchors)
+				.filter(([part]) => picture.lit[part as keyof typeof anchors])
+				.map(([, { text, at }]) => {
+					spot.copy(at).project(camera);
+					return {
+						text,
+						side: Math.sign(at.x * Math.cos(view.azimuth)) || 1,
+						x: ((spot.x + 1) / 2) * size.width,
+						y: ((1 - spot.y) / 2) * size.height
+					};
+				});
 		const invalidate = () => {
 			if (!disposed && visible && !frame) frame = requestAnimationFrame(draw);
 		};
+		const paintFloor = () => ground.paint(look === 'glass' ? '#3b454e' : floor);
 		const setSize = (width: number, height: number) => {
 			if (disposed || width === 0 || height === 0) return;
 			size = { width, height };
@@ -199,6 +271,8 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			renderer.setSize(width, height, false);
 			camera.aspect = width / height;
 			camera.updateProjectionMatrix();
+			away = distance(goal, width, height);
+			moved = true;
 			// Resizing wipes the canvas, so a turned phone would blink if this waited for the next frame.
 			if (visible) draw(performance.now());
 		};
@@ -211,12 +285,48 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				visible = next;
 				if (visible) return invalidate();
 				cancelAnimationFrame(frame);
-				frame = 0;
+				clearTimeout(timer);
+				frame = timer = 0;
 				last = 0;
 			},
 			setView(next, jump) {
 				goal = nearestTurn(view.azimuth, next);
-				if (jump) view = goal;
+				if (jump) {
+					view = goal;
+					at = [...(goal.at ?? middle)];
+					away = distance(goal, size.width, size.height);
+					moved = true;
+				}
+				invalidate();
+			},
+			setLook(next) {
+				if (next === look) return;
+				look = next;
+				const glassy = look === 'glass';
+				if (glassy && !hybrid) {
+					hybrid = createHybrid();
+					owned.push(hybrid);
+					scene.add(hybrid.group);
+					hybrid.set(picture, true);
+				}
+				if (hybrid) hybrid.group.visible = glassy;
+				for (const skin of skins) wear(skin, glassy);
+				plates.front.visible = plates.rear.visible = !glassy;
+				paintFloor();
+				moved = true;
+				invalidate();
+			},
+			setEnergy(next, stopped) {
+				picture = next;
+				still = stopped;
+				hybrid?.set(picture, still || look !== 'glass');
+				moved = true;
+				if (look === 'glass') invalidate();
+			},
+			setFloor(color) {
+				if (floor === color) return;
+				floor = color;
+				paintFloor();
 				invalidate();
 			},
 			setDoors(doors, jump) {
@@ -269,6 +379,68 @@ function kindOf(mesh: Mesh): Kind {
 	const words = name.split(/[-_]/);
 	return kinds.find((kind) => words[0] === kind) ?? 'trim';
 }
+
+interface Skin {
+	mesh: Mesh;
+	painted: Material;
+	paintedOrder: number;
+	/** Missing: not in the glass car. */
+	glass?: Material;
+	glassOrder: number;
+	depth?: Mesh;
+}
+
+/** After the hybrid system's own parts and flows (`hybrid.ts`). */
+const glassOrder = { seats: 4, depth: 7, skin: 8 };
+
+function createGlass() {
+	return {
+		shell: glass('#b4c8d8', 0.045, 0.95, 1.9),
+		pane: glass('#a9c4d8', 0.03, 0.4, 2),
+		lamp: glass('#e8f1f7', 0.12, 0.5, 1.5),
+		redLamp: glass('#e0323c', 0.16, 0.5, 1.5),
+		seats: glass('#8295a4', 0.02, 0.16, 2),
+		tire: new MeshStandardMaterial({ color: '#1a1d20', roughness: 0.9 }),
+		rim: new MeshStandardMaterial({ color: '#8b9298', metalness: 0.5, roughness: 0.4 }),
+		// Transparent only to be drawn after the flows.
+		depth: new MeshBasicMaterial({ colorWrite: false, transparent: true })
+	};
+}
+
+const glassKinds: Partial<Record<Kind, keyof ReturnType<typeof createGlass>>> = {
+	body: 'shell',
+	glass: 'pane',
+	glassRear: 'pane',
+	lens: 'lamp',
+	lightFront: 'lamp',
+	lensRed: 'redLamp',
+	lightRear: 'redLamp',
+	interior: 'seats',
+	tire: 'tire',
+	rim: 'rim',
+	alloy: 'rim',
+	brake: 'rim'
+};
+
+function skinOf(mesh: Mesh, kind: Kind, materials: ReturnType<typeof createGlass>): Skin {
+	const name = mesh.name.startsWith('interior-') ? undefined : glassKinds[kind];
+	return {
+		mesh,
+		painted: mesh.material as Material,
+		paintedOrder: mesh.renderOrder,
+		glass: name && materials[name],
+		glassOrder:
+			name === 'tire' || name === 'rim' ? 0 : name === 'seats' ? glassOrder.seats : glassOrder.skin
+	};
+}
+
+/** Swaps the material, not `visible`: a hidden door would take its glass with it. */
+function wear(skin: Skin, glassy: boolean) {
+	skin.mesh.material = glassy ? (skin.glass ?? nothing) : skin.painted;
+	skin.mesh.renderOrder = glassy ? skin.glassOrder : skin.paintedOrder;
+	if (skin.depth) skin.depth.visible = glassy;
+}
+const nothing = new MeshBasicMaterial({ visible: false });
 
 /** What's inside first, then the see-through skins over it. */
 const drawOrder: Partial<Record<Kind, number>> = { lens: 3, lensRed: 3, glass: 4, glassRear: 4 };
@@ -404,5 +576,10 @@ function createGround() {
 		],
 		2
 	);
-	return { meshes: [pool.mesh, shadow.mesh], owned: [...pool.owned, ...shadow.owned] };
+	const own = pool.mesh.material.color.clone();
+	const paint = (color?: string) => {
+		if (color) pool.mesh.material.color.set(color);
+		else pool.mesh.material.color.copy(own);
+	};
+	return { paint, meshes: [pool.mesh, shadow.mesh], owned: [...pool.owned, ...shadow.owned] };
 }

@@ -1,5 +1,6 @@
-// Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [scene ...]`.
-// `parked+settings` opens the settings on top of a scene.
+// Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [shot ...]`.
+// A shot is `scene@screen+action`: without `@screen` the app picks it. Actions: `settings` opens them, `tap` taps the car
+// (Energy's close-up), `first` opens the newest trip that ended.
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { chromium } from 'playwright-core';
@@ -14,9 +15,12 @@ const at = {
 	'link-lost': 13
 };
 const all = [
-	'real-parked real-driving starting no-permission bluetooth-off not-paired connecting adapter-only stopped cold-start parked city motorway',
-	'fault link-lost stale-values offline-queue open-door-fl open-door-fr open-door-rl open-door-rr open-tailgate open-hood open-all',
-	'real-parked+settings real-driving+settings settings-trouble+settings'
+	'real-driving real-parked real-driving@energy real-driving@energy+tap real-driving@trips real-parked@trips+first real-parked@service',
+	'starting no-permission not-paired connecting adapter-only away-stopped away-stopped@drive away-stopped@energy away-stopped@service',
+	'city@drive motorway fault fault@service link-lost link-lost@energy stale-values everything everything@energy open-tailgate open-all',
+	'energy-standing@energy energy-electric@energy energy-engine@energy energy-engine-charging@energy energy-both@energy',
+	'energy-braking@energy energy-coasting@energy energy-warming-up@energy energy-standing-charging@energy energy-stale@energy',
+	'energy-engine@drive energy-braking@drive real-parked+settings real-driving+settings settings-trouble+settings'
 ].flatMap((line) => line.split(' '));
 
 mkdirSync(out, { recursive: true });
@@ -34,23 +38,27 @@ for (const [shape, width, height] of [
 	page.on('pageerror', (error) => console.error(error));
 	page.on('console', (message) => message.type() === 'error' && console.error(message.text()));
 	for (const shot of only.length ? only : all) {
-		const [scene, settings] = shot.split('+');
-		await page.goto(`http://127.0.0.1:21873/?scene=${scene}&t=${at[scene] ?? 0}`);
-		await page.waitForSelector('[data-ready=true]', { timeout: 20_000 });
-		await page.waitForTimeout(1200);
-		const { scrollHeight, clientHeight, scrollWidth, clientWidth } = await page.$eval(
-			'main',
-			(m) => ({
-				scrollHeight: m.scrollHeight,
-				clientHeight: m.clientHeight,
-				scrollWidth: m.scrollWidth,
-				clientWidth: m.clientWidth
-			})
+		const [, scene, screen, action] = shot.match(/^([^@+]+)(?:@(\w+))?(?:\+(\w+))?$/);
+		await page.goto(
+			`http://127.0.0.1:21873/?scene=${scene}&t=${at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}`
 		);
-		if (scrollHeight > clientHeight || scrollWidth > clientWidth)
-			console.log(`${shot} ${shape} overflows: ${scrollWidth}x${scrollHeight}`);
-		if (settings) await page.getByRole('button', { name: 'Settings' }).click();
-		await page.screenshot({ path: `${out}/${shot.replace('+', '-')}-${shape}.png` });
+		if (screen !== 'trips' && screen !== 'service') {
+			await page.waitForSelector('[data-ready=true]', { timeout: 20_000 });
+			await page.waitForTimeout(1300);
+		} else await page.waitForSelector('main > *');
+		if (action === 'settings') await page.getByRole('button', { name: 'Settings' }).click();
+		if (action === 'first') await page.locator('.trip').first().click();
+		if (action === 'tap') {
+			await page.locator('.car canvas').click();
+			await page.waitForTimeout(1500);
+		}
+		const { scrollHeight, clientHeight } = await page.$eval('main', (m) => ({
+			scrollHeight: m.scrollHeight,
+			clientHeight: m.clientHeight
+		}));
+		if (scrollHeight > clientHeight)
+			console.log(`${shot} ${shape} overflows: ${scrollHeight} of ${clientHeight}`);
+		await page.screenshot({ path: `${out}/${shot.replace(/[@+]/g, '-')}-${shape}.png` });
 	}
 	await context.close();
 }

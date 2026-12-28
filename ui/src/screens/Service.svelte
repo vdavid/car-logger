@@ -1,0 +1,191 @@
+<script lang="ts">
+	import type { Live } from '../live.svelte';
+	import { parseFaults } from '../logic/faultNames';
+	import { ago, ageOf, faults, number, numberOr, upload } from '../logic/format';
+	import { lowVolts, spreadOf, wideSpread } from '../logic/troubles';
+	import Row from '../ui/Row.svelte';
+
+	let { live }: { live: Live } = $props();
+	const summary = $derived(faults(live.get('mil'), live.get('fault_count')));
+	const codes = $derived(live.get('fault_codes'));
+	const named = $derived(codes.kind === 'missing' ? [] : parseFaults(codes.text ?? ''));
+	const bad = $derived(summary.bad || named.length > 0);
+	/** No codes counts only when the car said so. */
+	const clean = $derived(!bad && (summary.text === 'None' || codes.kind !== 'missing'));
+	const codesAge = $derived(summary.age ?? ageOf(codes));
+
+	const low = $derived(live.get('hv_block_min_v'));
+	const high = $derived(live.get('hv_block_max_v'));
+	const count = $derived(live.get('hv_block_count'));
+	const spread = $derived(
+		low.kind === 'missing' || high.kind === 'missing'
+			? undefined
+			: {
+					...spreadOf(low.num ?? 0, high.num ?? 0),
+					text: `${number(low.num ?? 0, 2)} and ${number(high.num ?? 0, 2)} V`,
+					age: ageOf(low) ?? ageOf(high)
+				}
+	);
+	/** The scale ends at twice the limit, so the limit is in the middle. */
+	const spreadShare = $derived(spread ? Math.min(1, spread.volts / (2 * wideSpread)) : 0);
+
+	const volts = $derived(live.get('battery_12v'));
+	const weak = $derived(volts.kind === 'live' && (volts.num ?? 0) < lowVolts);
+	const cleared = $derived(live.get('since_codes_cleared_km'));
+	const sent = $derived(live.car ? upload(live.car.upload, live.now) : undefined);
+	const issues = $derived((bad ? 1 : 0) + (spread?.wide ? 1 : 0) + (weak ? 1 : 0));
+	const title = $derived(
+		issues
+			? `${['One thing', 'Two things', 'Three things'][issues - 1]} to look at`
+			: clean
+				? 'All good'
+				: 'I haven’t checked yet'
+	);
+	const lasting = (ms: number) => `For ${ago(Math.max(1000, ms)).replace(' ago', '')}`;
+	const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+</script>
+
+<div class="service">
+	<section class="verdict">
+		<h1 class={{ warn: issues }}>{title}</h1>
+		{#if codesAge}
+			<p>Checked {codesAge}</p>
+		{:else if !issues && !clean}
+			<p>I’ll look when the car is on.</p>
+		{/if}
+		{#if named.length}
+			<ul>
+				{#each named as { code, name } (code)}
+					<li><b>{name}</b> <span>{code}</span></li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+
+	<dl>
+		{#if bad || clean}
+			<Row
+				label="Fault codes"
+				value={summary.bad ? summary.text : named.length ? String(named.length) : 'None'}
+				warn={bad}
+				old={!bad && !!codesAge}
+				note={cleared.kind === 'missing' ? undefined : `Cleared ${numberOr(cleared)} km ago`}
+			/>
+		{:else if cleared.kind !== 'missing'}
+			<Row label="Fault codes cleared" value="{numberOr(cleared)} km ago" />
+		{/if}
+		{#if spread}
+			<Row
+				label="Battery blocks"
+				value="{number(spread.volts, 2)} V apart"
+				warn={spread.wide && !spread.age}
+				old={!!spread.age}
+				note="{count.kind === 'missing'
+					? 'All'
+					: `All ${numberOr(count)}`} between {spread.text}. {spread.age
+					? `Read ${spread.age}`
+					: spread.wide
+						? 'Worth a look'
+						: 'Nicely even'}"
+			>
+				<div class={['scale', { wide: spread.wide }]} aria-hidden="true">
+					<i style:width="{spreadShare * 100}%"></i>
+				</div>
+			</Row>
+		{/if}
+		{#if volts.kind !== 'missing'}
+			<Row
+				label="12 V battery"
+				value="{numberOr(volts, 1)} V"
+				warn={weak}
+				old={volts.kind === 'old'}
+				note={ageOf(volts) ?? (weak ? 'Low, so charge it soon' : undefined)}
+			/>
+		{/if}
+		<Row
+			label="Connection"
+			value={live.words.status}
+			note={live.car?.link.detail ??
+				(live.car ? lasting(live.now - live.car.link.since) : undefined)}
+		/>
+		{#if sent}
+			<Row
+				label="Upload"
+				value={live.car?.upload.sending ? 'Sending now' : sent.main}
+				note={live.car?.upload.error ?? (sent.note ? capital(sent.note) : undefined)}
+			/>
+		{/if}
+	</dl>
+</div>
+
+<style>
+	h1 {
+		font-size: 44px;
+		font-weight: 500;
+		line-height: 1.1;
+		letter-spacing: -0.02em;
+	}
+	.verdict {
+		padding: 4px 0 26px;
+	}
+	.verdict p {
+		padding-top: 4px;
+		color: var(--quiet);
+		font-size: 19px;
+	}
+	ul {
+		display: grid;
+		gap: 12px;
+		padding: 20px 0 0;
+		list-style: none;
+	}
+	li {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 16px;
+		font-size: 21px;
+	}
+	b {
+		font-weight: 600;
+	}
+	li span {
+		color: var(--quiet);
+		font-size: 17px;
+	}
+	.scale {
+		position: relative;
+		grid-column: 1 / -1;
+		height: 8px;
+		margin-top: 10px;
+		border-radius: 4px;
+		background: var(--line);
+	}
+	/* The limit. */
+	.scale::after {
+		position: absolute;
+		inset: -3px auto -3px 50%;
+		width: 2px;
+		background: var(--quiet);
+		content: '';
+	}
+	.scale i {
+		display: block;
+		height: 100%;
+		border-radius: 4px;
+		background: var(--charge);
+	}
+	.wide i {
+		background: var(--warn);
+	}
+
+	@media (orientation: landscape) {
+		.service {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+			column-gap: 40px;
+			height: 100%;
+			overflow: hidden auto;
+		}
+	}
+</style>

@@ -39,6 +39,12 @@ await page.addInitScript(() => {
 			.flatMap((names) => names.split(' '))
 			.map((name) => [name, (...args) => window.calls.push([name, ...args].join(' '))])
 	);
+	window.contexts = 0;
+	const getContext = HTMLCanvasElement.prototype.getContext;
+	HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+		if (type.startsWith('webgl')) window.contexts++;
+		return getContext.call(this, type, ...args);
+	};
 	window.frames3d = 0;
 	const clear = WebGL2RenderingContext.prototype.clear;
 	WebGL2RenderingContext.prototype.clear = function (...args) {
@@ -47,19 +53,36 @@ await page.addInitScript(() => {
 	};
 });
 await page.goto(`${origin}/assets/ui/index.html`);
-const send = (phase) =>
-	page.evaluate((phase) => {
-		const now = Date.now();
-		window.car.receive({
-			now,
-			link: { phase, since: now },
-			signals: { odometer_km: { num: 380123, ts: now, tier: 'once' } },
-			upload: { pending: 5 },
-			app: { version: '0.4.0', built: '2026-12-28' },
-			settings: { keepScreenOn: true, learnDoors: true },
-			autoStart: 'no-permission'
-		});
-	}, phase);
+const send = (phase, more = {}) =>
+	page.evaluate(
+		([phase, more]) => {
+			const now = Date.now();
+			const fast = Object.entries(more).map(([key, num]) => [key, { num, ts: now, tier: 'fast' }]);
+			window.car.receive({
+				now,
+				link: { phase, since: now },
+				signals: {
+					odometer_km: { num: 380123, ts: now, tier: 'once' },
+					...Object.fromEntries(fast)
+				},
+				upload: { pending: 5 },
+				app: { version: '0.4.0', built: '2026-12-28' },
+				settings: { keepScreenOn: true, learnDoors: true },
+				autoStart: 'no-permission'
+			});
+		},
+		[phase, more]
+	);
+/** How often the 3D car is drawn in two seconds of steady driving. */
+const driving = { speed_kmh: 60, rpm: 1800, hv_current_a: -30 };
+const draws = async () => {
+	const before = await page.evaluate(() => window.frames3d);
+	for (let i = 0; i < 10; i++) {
+		await send('live', driving);
+		await page.waitForTimeout(200);
+	}
+	return (await page.evaluate(() => window.frames3d)) - before;
+};
 await send('bluetooth-off');
 await page.waitForSelector('[data-ready=true]');
 await page.getByRole('button', { name: 'Open Bluetooth settings' }).click();
@@ -84,6 +107,40 @@ await page.getByRole('switch', { name: 'Keep the screen on' }).click();
 await page.evaluate(() => window.car.back());
 if (await page.locator('dialog').count()) problems.push('Back leaves the settings open');
 const calls = await page.evaluate(() => window.calls.join(', '));
+
+// The screens: Drive comes by itself, flows run at 30 frames a second, and nothing else draws.
+const open = async (name) => {
+	await page.locator('nav').getByRole('button', { name }).click();
+	await send('live', driving);
+	await page.waitForTimeout(1500);
+};
+const expect = (what, count, least, most) => {
+	console.log(`${what}: ${count} draws in two seconds`);
+	if (count < least || count > most) problems.push(`${what}: ${count} draws`);
+};
+const hide = (hidden) =>
+	page.evaluate((hidden) => {
+		Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+		document.dispatchEvent(new Event('visibilitychange'));
+	}, hidden);
+await page.evaluate(() => window.car.receiveTrips([]));
+await send('live', driving);
+if (!(await page.locator('nav [aria-current]').innerText()).includes('Drive'))
+	problems.push('Setting off doesn’t open Drive');
+await page.waitForTimeout(1500);
+expect('Drive', await draws(), 0, 0);
+await open('Energy');
+expect('Energy', await draws(), 20, 75);
+await hide(true);
+expect('Energy, hidden', await draws(), 0, 0);
+await hide(false);
+await open('Trips');
+expect('Trips', await draws(), 0, 0);
+await page.emulateMedia({ reducedMotion: 'reduce' });
+await open('Energy');
+expect('Energy, reduced motion', await draws(), 0, 1);
+const contexts = await page.evaluate(() => window.contexts);
+if (contexts !== 1) problems.push(`${contexts} WebGL contexts`);
 const expected =
 	'ready, setKeepScreenOn false, settingsOpen false, openBluetoothSettings, setKeepScreenOn true, settingsOpen true, ' +
 	'sendNow, fixAutoStart, openLog, disconnect, saveSetting keepScreenOn false, settingsOpen false';

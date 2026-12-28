@@ -8,7 +8,8 @@
 	--raised: #171b20;
 	--charge: #4fd1a1;
 	--use: #7db4f5;
-	--warn: #ffb547;
+	--fuel: #ffb547;
+	--warn: #ff8a70;
 	color-scheme: dark;
 	background: var(--page);
 	color: var(--ink);
@@ -34,6 +35,8 @@ body,
 p,
 h1,
 h2,
+h3,
+ul,
 dl,
 dd {
 	margin: 0;
@@ -49,6 +52,21 @@ button {
 	color: var(--page);
 	font: inherit;
 	font-weight: 600;
+}
+.old {
+	color: var(--old) !important;
+}
+.warn {
+	color: var(--warn) !important;
+}
+.tone-fuel {
+	color: var(--fuel);
+}
+.tone-out {
+	color: var(--use);
+}
+.tone-in {
+	color: var(--charge);
 }
 button:active {
 	opacity: 0.8;

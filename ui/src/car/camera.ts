@@ -7,15 +7,47 @@ export interface View {
 	elevation: number;
 	/** 1 has room for the car's whole length across; more is closer, as far as its height allows. */
 	zoom: number;
+	/** What it looks at, in meters. The middle of the car when missing. */
+	at?: readonly [number, number, number];
+	/** Meters across and up that have to fit, in place of `zoom`. */
+	span?: readonly [number, number];
 }
 
 const degrees = Math.PI / 180;
 export const verticalFovDegrees = 26;
 const halfFov = Math.tan((verticalFovDegrees * degrees) / 2);
+export const middle = [0, 0.7, 0] as const;
 
 /** From the front left when parked, from behind on the road, as the driver sits. */
 export const parkedView: View = { azimuth: 38 * degrees, elevation: 11 * degrees, zoom: 1.16 };
 export const drivingView: View = { azimuth: 205 * degrees, elevation: 15 * degrees, zoom: 1.35 };
+
+/** High up, so the parts inside don't hide each other. A wide box gets the car lying across it. */
+export function energyView(near: boolean, wide: boolean): View {
+	if (near)
+		return {
+			azimuth: (wide ? 30 : 20) * degrees,
+			elevation: 42 * degrees,
+			zoom: 1,
+			at: [0.08, 0.5, 1.3],
+			span: [1.75, 1.45]
+		};
+	return wide
+		? {
+				azimuth: 58 * degrees,
+				elevation: 40 * degrees,
+				zoom: 1,
+				at: [0, 0.6, 0.1],
+				span: [4.7, 3.1]
+			}
+		: {
+				azimuth: 23 * degrees,
+				elevation: 48 * degrees,
+				zoom: 1,
+				at: [-0.03, 0.5, 0.1],
+				span: [3.5, 4.5]
+			};
+}
 
 /** Parked, the car turns to show what's open: its right side, or its back. Otherwise it stays. */
 export function viewOf(doors: Record<OpeningNode, Openness>): View {
@@ -40,6 +72,10 @@ export function turned(view: View, dx: number, dy: number): View {
 
 /** How far the camera stands. From above, the car's length stands upright in the box. */
 export function distance(view: View, width: number, height: number): number {
+	if (view.span) {
+		const [across, up] = view.span;
+		return Math.max((across * height) / width, up) / 2 / halfFov;
+	}
 	const depth = 2.35 * Math.abs(Math.cos(view.azimuth)) + Math.abs(Math.sin(view.azimuth));
 	const upright = 0.95 * Math.cos(view.elevation) + depth * Math.sin(view.elevation);
 	return Math.max((2.5 * height) / width / view.zoom, upright) / halfFov + 1.2;

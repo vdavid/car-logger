@@ -104,8 +104,10 @@
 		<div class="about">
 			{#if car}<p class="version">Version {car.app.version}, built {car.app.built}</p>{/if}
 			<p>
-				I only read the car, and change nothing in it. Dimmed values are old. A dash means a value
-				stopped coming. A door the car hasn’t told me about looks closed on the 3D car.
+				I only read the car, and change nothing in it. Dimmed values are old, and what the car
+				doesn’t tell me isn’t shown. A door the car hasn’t told me about looks closed on the 3D car.
+				The energy view is simplified: a part of the engine’s power always goes through the
+				generator and the motor.
 			</p>
 		</div>
 		<div class="credit">
