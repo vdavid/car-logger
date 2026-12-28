@@ -20,10 +20,10 @@ class Uploader(
     private val clock: Clock,
     private val log: (String) -> Unit,
 ) {
-    val isOn = token.isNotEmpty()
+    val isOn = token.isNotEmpty() && baseUrl.isNotEmpty()
 
     /** Plain words for the UI, null when all is well. */
-    @Volatile var error: String? = if (isOn) null else "Uploads are off: this build has no upload token"
+    @Volatile var error: String? = if (isOn) null else "Uploads are off: this build has no ${if (baseUrl.isEmpty()) "server" else "upload token"}"
         private set
 
     @Volatile var isSending = false

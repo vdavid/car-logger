@@ -146,7 +146,7 @@ class CarService : Service() {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "car:polling").also { it.acquire() }
         }
-        if (debugServer == null) debugServer = DebugServer(BuildConfig.DEBUG_TOKEN, journal).also { it.start() }
+        if (debugServer == null && BuildConfig.DEBUG_TOKEN.isNotEmpty()) debugServer = DebugServer(BuildConfig.DEBUG_TOKEN, journal).also { it.start() }
         worker = thread(name = "adapter") {
             val ending = try {
                 val car = Car.get(this)

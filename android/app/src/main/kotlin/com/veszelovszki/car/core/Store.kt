@@ -16,6 +16,12 @@ data class Sample(val seq: Long, val ts: Long, val trip: String, val key: String
     )
 }
 
+/**
+ * A real reading of this car, from `android/local.settings`. A new database starts from it, so even its first odometer has
+ * something to be checked against. Never uploaded.
+ */
+data class Baseline(val ts: Long, val km: Int)
+
 data class Trip(val id: String, val startedAt: Long, val startKm: Double?)
 
 /**
@@ -26,7 +32,7 @@ data class Trip(val id: String, val startedAt: Long, val startKm: Double?)
  * - The install's UUID lives in the same file, so a lost database can't restart the seqs under an old name.
  * - Android's own reaction to a damaged database is deleting it. Here it's set aside, and a new one starts.
  */
-class Store private constructor(private val db: SQLiteDatabase, private val log: (String) -> Unit) : Closeable {
+class Store private constructor(private val db: SQLiteDatabase, private val baseline: Baseline?, private val log: (String) -> Unit) : Closeable {
     val device: String
 
     /** Samples the server hasn't confirmed even once. */
@@ -139,7 +145,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
 
     /** The last accepted reading and its time, also from earlier runs. Null until this phone read one: the baseline isn't. */
     fun lastOdometer(): Pair<Long, Double>? =
-        db.rawQuery("SELECT ts, km FROM odometer WHERE ts <> $BASELINE_TS ORDER BY km DESC, ts DESC LIMIT 1", null).use {
+        db.rawQuery("SELECT ts, km FROM odometer WHERE ts <> ${baseline?.ts ?: 0} ORDER BY km DESC, ts DESC LIMIT 1", null).use {
             if (it.moveToFirst()) it.getLong(0) to it.getDouble(1) else null
         }
 
@@ -237,13 +243,6 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
         private const val DAY_MS = 24 * 60 * 60_000L
         private const val MAX_KM_A_DAY = 700
 
-        /**
-         * A real reading of this car, 2026-12-28 17:19:45 in Stockholm. A new database starts from it, so even its first
-         * odometer has something to be checked against. Never uploaded.
-         */
-        private const val BASELINE_TS = 1_798_474_785_000L
-        private const val BASELINE_KM = 380_367
-
         private val schema = listOf(
             """CREATE TABLE samples (
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -274,16 +273,16 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
             )""",
         )
 
-        fun open(file: File, log: (String) -> Unit): Store = try {
-            openChecked(file, log)
+        fun open(file: File, baseline: Baseline? = null, log: (String) -> Unit): Store = try {
+            openChecked(file, baseline, log)
         } catch (e: SQLiteDatabaseCorruptException) {
             val suffix = ".damaged-${System.currentTimeMillis()}"
             log("The database is damaged (${e.message}). It's kept as ${file.name}$suffix, and a new one starts")
             for (part in listOf("", "-wal", "-shm")) File(file.path + part).renameTo(File(file.path + suffix + part))
-            openChecked(file, log)
+            openChecked(file, baseline, log)
         }
 
-        private fun openChecked(file: File, log: (String) -> Unit): Store {
+        private fun openChecked(file: File, baseline: Baseline?, log: (String) -> Unit): Store {
             file.parentFile?.mkdirs()
             val db = SQLiteDatabase.openDatabase(
                 file,
@@ -304,14 +303,14 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
                     db.beginTransaction()
                     try {
                         schema.forEach(db::execSQL)
-                        db.execSQL("INSERT INTO odometer (ts, km) VALUES ($BASELINE_TS, $BASELINE_KM)")
+                        baseline?.let { db.execSQL("INSERT INTO odometer (ts, km) VALUES (${it.ts}, ${it.km})") }
                         db.version = 1
                         db.setTransactionSuccessful()
                     } finally {
                         db.endTransaction()
                     }
                 }
-                return Store(db, log)
+                return Store(db, baseline, log)
             } catch (e: Exception) {
                 db.close()
                 throw e

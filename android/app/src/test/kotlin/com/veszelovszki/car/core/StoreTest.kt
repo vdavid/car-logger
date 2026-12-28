@@ -19,7 +19,7 @@ class StoreTest {
     @get:Rule val folder = TemporaryFolder()
     private val file by lazy { File(folder.root, "samples.db") }
     private val logged = mutableListOf<String>()
-    private fun open(at: File = file) = Store.open(at) { logged += it }
+    private fun open(at: File = file, baseline: Baseline? = Baseline(1_798_474_800_000, 380_300)) = Store.open(at, baseline) { logged += it }
 
     private val start = 1_798_473_600_000L
     private val minute = 60_000L
@@ -113,6 +113,13 @@ class StoreTest {
         assertEquals(km(380_400), store.record(start + day, km(380_400)))
         assertEquals(listOf(380_400), store.values("odometer_km"))
         assertEquals(380_400.0, store.trip!!.startKm!!, 0.0)
+    }
+
+    @Test fun `without a known reading, the first odometer passes and the next ones get checked`() {
+        val store = open(baseline = null)
+        assertEquals(km(52_000), store.record(start, km(52_000)))
+        assertEquals(emptyList<Reading>(), store.record(start + hour, km(53_000)))
+        assertEquals(start to 52_000.0, store.lastOdometer())
     }
 
     @Test fun `the last odometer survives a restart, and the baseline isn't one`() {

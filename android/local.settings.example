@@ -1,0 +1,8 @@
+# Copy to local.settings (gitignored). Every line is optional.
+
+# Your server's address. Without it, uploads are off and the samples stay on the phone.
+#serverUrl=https://car.example.com:18446
+
+# A reading from your dashboard, and when you took it. A new install checks the car's first odometer answer against it.
+#odometerBaselineKm=123456
+#odometerBaselineAt=2026-12-28T12:00:00+01:00

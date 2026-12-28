@@ -7,20 +7,40 @@ import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.util.Properties
 import javax.inject.Inject
 
 plugins {
     id("com.android.application")
 }
 
+/** Empty when the file is missing: the app then has no debug server, and `scripts/car.sh` can't reach it. */
 val debugToken: String = rootProject.file("debug-token.txt").let { file ->
     val token = if (file.exists()) file.readText().trim() else ""
-    require(Regex("[0-9a-f]{64}").matches(token)) {
-        "android/debug-token.txt is missing or malformed. Create it: openssl rand -hex 32 > debug-token.txt"
+    require(token.isEmpty() || Regex("[0-9a-f]{64}").matches(token)) {
+        "android/debug-token.txt is malformed. Make a new one: openssl rand -hex 32 > debug-token.txt"
     }
+    if (token.isEmpty()) logger.warn("No android/debug-token.txt: this build has no debug server")
     token
 }
+
+/** What's true for one owner only. The file is optional, and so is each line in it; `local.settings.example` lists them. */
+val localSettings = Properties().apply {
+    rootProject.file("local.settings").takeIf { it.exists() }?.reader()?.use(::load)
+}
+fun localSetting(name: String) = localSettings.getProperty(name).orEmpty().trim()
+
+val serverUrl: String = localSetting("serverUrl").trimEnd('/').also {
+    require(it.isEmpty() || Regex("https://[A-Za-z0-9.:/_-]+").matches(it)) { "serverUrl in android/local.settings should start with https://" }
+    if (it.isEmpty()) logger.warn("No serverUrl in android/local.settings: this build won't upload")
+}
+
+/** A reading taken from the dashboard, and when. 0 without one: the first reading then passes unchecked. */
+val baselineKm: Int = localSetting("odometerBaselineKm").ifEmpty { "0" }.toInt()
+val baselineTs: Long = localSetting("odometerBaselineAt").let { if (it.isEmpty()) Instant.EPOCH else OffsetDateTime.parse(it).toInstant() }.toEpochMilli()
 
 /** Empty when the file is missing: the app then keeps everything and says that uploads are off. */
 val uploadToken: String = rootProject.file("upload-token.txt").let { file ->
@@ -46,6 +66,9 @@ android {
         buildConfigField("String", "DEBUG_TOKEN", "\"$debugToken\"")
         buildConfigField("String", "BUILT", "\"${LocalDate.now()}\"")
         buildConfigField("String", "UPLOAD_TOKEN", "\"$uploadToken\"")
+        buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
+        buildConfigField("int", "ODOMETER_BASELINE_KM", "$baselineKm")
+        buildConfigField("long", "ODOMETER_BASELINE_TS", "${baselineTs}L")
     }
 
     buildFeatures { buildConfig = true }

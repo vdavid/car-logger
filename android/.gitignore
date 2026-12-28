@@ -6,3 +6,4 @@ debug-token.txt
 *.apk
 .idea/
 upload-token.txt
+local.settings

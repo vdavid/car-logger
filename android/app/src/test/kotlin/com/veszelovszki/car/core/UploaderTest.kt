@@ -114,11 +114,14 @@ class UploaderTest {
         assertEquals(5, server.samples.size)
     }
 
-    @Test fun `without a token it keeps everything and says so`() {
+    @Test fun `without a token or a server it keeps everything and says so`() {
         drive(1)
         val off = Uploader(store, server.url, "", clock) {}
         assertFalse(off.sendAll())
         assertTrue("Uploads are off" in off.error!!)
+        val nowhere = Uploader(store, "", "secret", clock) {}
+        assertFalse(nowhere.sendAll())
+        assertTrue("no server" in nowhere.error!!)
         assertFalse(Uploader(store, server.url, "wrong", clock) {}.sendAll())
         assertEquals(1, store.pending)
         assertTrue(server.requests.isEmpty())
