@@ -64,7 +64,7 @@ Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local
 The page is served from the APK (`https://appassets.androidplatform.net/`), with all other network requests blocked.
 
 - Native to page: `window.car.receive(state)` with the whole state, at most five times a second. `window.car.back()`: Android's Back, sent only
-  while the settings are open.
+  while something is open that it can close (`settingsOpen(true)`). It closes one step: the Software page leads to the settings, and those out.
 - Page to native: `window.CarNative.ready()`, `.connect()`, `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)` (right now, which
   the page decides from the state).
 - From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors', bool)` (kept on the phone, comes back in the state),
@@ -136,4 +136,4 @@ interface TripSummary {
 `fault_codes` is a text signal: the codes, comma-separated (`P0A80,P0420`), empty text for none.
 
 More optional keys: `tire_fl_bar`, `tire_fr_bar`, `tire_rl_bar`, `tire_rr_bar`, `belt_driver` and `belt_passenger` (`on`, `off`), `lights` (`off`,
-`position`, `low`, `high`). An open trip also sends `settingsOpen(true)`, so Android's Back closes it.
+`position`, `low`, `high`). An open trip also sends `settingsOpen(true)`, so Android's Back closes it. The Software page sends nothing: the settings under it are still open.

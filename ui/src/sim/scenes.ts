@@ -1,5 +1,6 @@
 import type { CarState, Phase, Signal, Tier, TripSummary } from '../bridge';
 import { openings } from '../logic/doors';
+import { releases } from '../logic/notes';
 
 type Values = Record<string, number | string>;
 
@@ -61,7 +62,7 @@ function make(
 		link: { phase, since: now - 5000, detail },
 		signals,
 		upload: { pending: 0, lastSuccess: now - 4 * minute },
-		app: { version: '0.4.0', built: '2026-12-28' },
+		app: { version: releases[0].version, built: '2026-12-28' },
 		settings: { keepScreenOn: true, learnDoors: true },
 		autoStart: 'on',
 		...rest

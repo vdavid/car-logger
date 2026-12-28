@@ -4,6 +4,7 @@
 	import * as format from './logic/format';
 	import { autoStartLine, screenFor } from './logic/screen';
 	import Switch from './Switch.svelte';
+	import Sheet from './ui/Sheet.svelte';
 
 	interface Props {
 		car: CarState | null;
@@ -11,9 +12,10 @@
 		/** On the road, the buttons that ask for something are gone. */
 		driving: boolean;
 		credit: ModelCredit | null;
+		onsoftware: () => void;
 		onclose: () => void;
 	}
-	let { car, now, driving, credit, onclose }: Props = $props();
+	let { car, now, driving, credit, onsoftware, onclose }: Props = $props();
 
 	const native = window.CarNative;
 	const phase = $derived(car?.link.phase);
@@ -22,18 +24,7 @@
 	const canStop = $derived(phase && phase !== 'stopped' && phase !== 'no-permission');
 </script>
 
-<dialog {@attach (dialog) => dialog.showModal()} {onclose}>
-	<header>
-		<h2>Settings</h2>
-		<form method="dialog">
-			<button class="close" aria-label="Close">
-				<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
-					<path d="M5 5l14 14M19 5L5 19" />
-				</svg>
-			</button>
-		</form>
-	</header>
-
+<Sheet title="Settings" {onclose}>
 	<div class="columns">
 		<div>
 			<section>
@@ -99,10 +90,20 @@
 					</svg>
 				</button>
 			{/if}
+			{#if car}
+				<button class="row" disabled={driving} onclick={onsoftware}>
+					Software
+					<span class="version">{car.app.version}</span>
+					{#if !driving}
+						<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+							<path d="M9 5l7 7-7 7" />
+						</svg>
+					{/if}
+				</button>
+			{/if}
 		</div>
 
 		<div class="about">
-			{#if car}<p class="version">Version {car.app.version}, built {car.app.built}</p>{/if}
 			<p>
 				I only read the car, and change nothing in it. Dimmed values are old, and what the car
 				doesn’t tell me isn’t shown. A door the car hasn’t told me about looks closed on the 3D car.
@@ -119,36 +120,9 @@
 			{/if}
 		</div>
 	</div>
-</dialog>
+</Sheet>
 
 <style>
-	dialog {
-		width: 100%;
-		max-width: 100%;
-		height: 100%;
-		max-height: 100%;
-		margin: 0;
-		padding: env(safe-area-inset-top) max(20px, env(safe-area-inset-right))
-			max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
-		border: 0;
-		background: var(--page);
-		color: var(--ink);
-		overflow: hidden auto;
-	}
-	header {
-		position: sticky;
-		top: 0;
-		z-index: 1;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		min-height: 64px;
-		background: var(--page);
-	}
-	h2 {
-		font-size: 28px;
-		font-weight: 600;
-	}
 	h3 {
 		margin: 0;
 		color: var(--quiet);
@@ -161,16 +135,6 @@
 		stroke-width: 2;
 		stroke-linecap: round;
 		stroke-linejoin: round;
-	}
-	.close {
-		display: grid;
-		place-items: center;
-		width: 60px;
-		height: 60px;
-		margin-right: -16px;
-		padding: 0;
-		background: none;
-		color: var(--ink);
 	}
 	section {
 		display: flex;
@@ -209,6 +173,10 @@
 		color: var(--ink);
 		font-weight: 400;
 	}
+	.version {
+		margin-left: auto;
+		color: var(--quiet);
+	}
 	.row svg {
 		stroke: var(--quiet);
 	}
@@ -220,11 +188,6 @@
 		border-top: 1px solid var(--line);
 		color: var(--quiet);
 		font-size: 15px;
-	}
-	.version {
-		color: var(--ink);
-		font-size: 17px;
-		user-select: text;
 	}
 	.credit {
 		padding-top: 10px;

@@ -99,13 +99,26 @@ if (!before) problems.push('Nothing was drawn');
 await page.getByRole('button', { name: 'Settings' }).click();
 const settings = await page.locator('dialog').innerText();
 if (!settings.includes('CC BY 4.0')) problems.push('No credit in the settings');
-if (!settings.includes('Version 0.4.0, built 2026-12-28')) problems.push('No version');
+if (!/Software\s+0\.4\.0/.test(settings)) problems.push('No version');
 if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
 for (const name of ['Send now', 'Allow it', 'Text log', 'Stop logging'])
 	await page.getByRole('button', { name }).click();
 await page.getByRole('switch', { name: 'Keep the screen on' }).click();
-await page.evaluate(() => window.car.back());
-if (await page.locator('dialog').count()) problems.push('Back leaves the settings open');
+// Back goes from the Software page to the settings, and from there out. Android hears of neither step but the last.
+const dialogs = page.locator('dialog');
+const back = () => page.evaluate(() => window.car.back());
+for (const leave of [back, () => page.getByRole('button', { name: 'Back' }).click()]) {
+	await page.getByRole('button', { name: 'Software' }).click();
+	const software = await dialogs.last().innerText();
+	for (const text of ['0.4.0', 'Built 2026-12-28', 'What’s new', 'behind the cog', '0.3.2'])
+		if (!software.includes(text)) problems.push(`Not on the Software page: ${text}`);
+	await leave();
+	await page.waitForTimeout(100);
+	if ((await dialogs.count()) !== 1)
+		problems.push('Back doesn’t lead from Software to the settings');
+}
+await back();
+if (await dialogs.count()) problems.push('Back leaves the settings open');
 const calls = await page.evaluate(() => window.calls.join(', '));
 
 // The screens: Drive comes by itself, flows run at 30 frames a second, and nothing else draws.

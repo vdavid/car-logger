@@ -12,11 +12,13 @@
 	import Service from './screens/Service.svelte';
 	import Trips from './screens/Trips.svelte';
 	import Settings from './Settings.svelte';
+	import Software from './Software.svelte';
 	import Icon from './ui/Icon.svelte';
 
 	const live = new Live();
 	let credit = $state.raw<ModelCredit | null>(null);
-	let settings = $state(false);
+	/** The Software page lies over the settings, so closing it shows them again. */
+	let settings = $state<'closed' | 'open' | 'software'>('closed');
 	/** The trip whose details are open. */
 	let trip = $state<string | null>(null);
 	let view = $state<{ host(slot: HTMLElement): () => void }>();
@@ -26,7 +28,8 @@
 			receive: (state) => live.receive(state),
 			receiveTrips: (trips) => (live.summaries = trips),
 			back() {
-				if (settings) settings = false;
+				if (settings === 'software') settings = 'open';
+				else if (settings === 'open') settings = 'closed';
 				else trip = null;
 			}
 		};
@@ -43,12 +46,12 @@
 	const awake = $derived(
 		(live.phase === 'live' || live.driving) && live.car?.settings.keepScreenOn !== false
 	);
-	const detailsOpen = $derived(settings || (screen === 'trips' && trip !== null));
+	const detailsOpen = $derived(settings !== 'closed' || (screen === 'trips' && trip !== null));
 	$effect(() => window.CarNative?.setKeepScreenOn(awake));
 	$effect(() => window.CarNative?.settingsOpen(detailsOpen));
 	// Setting off brings the speed back without a tap.
 	$effect(() => {
-		if (live.driving) settings = false;
+		if (live.driving) settings = 'closed';
 	});
 
 	const names: Record<ScreenName, string> = {
@@ -97,7 +100,7 @@
 <div class="app">
 	<header>
 		<p class={['status', { live: live.phase === 'live' }]}>{live.words.status}</p>
-		<button class="cog" aria-label="Settings" onclick={() => (settings = true)}>
+		<button class="cog" aria-label="Settings" onclick={() => (settings = 'open')}>
 			<Icon name="cog" />
 		</button>
 	</header>
@@ -127,14 +130,18 @@
 	</nav>
 </div>
 
-{#if settings}
+{#if settings !== 'closed'}
 	<Settings
 		car={live.car}
 		now={live.now}
 		driving={live.driving}
 		{credit}
-		onclose={() => (settings = false)}
+		onsoftware={() => (settings = 'software')}
+		onclose={() => (settings = 'closed')}
 	/>
+{/if}
+{#if settings === 'software' && live.car}
+	<Software app={live.car.app} onclose={() => (settings = 'open')} />
 {/if}
 
 <style>

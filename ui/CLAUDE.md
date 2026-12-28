@@ -6,12 +6,13 @@ Svelte, TypeScript, three.js, built to `dist/` with relative URLs for the APK's 
 pnpm dev                  # http://127.0.0.1:21873/?scene=city, the simulator; &t=8 holds it still at 8 s, &screen=energy opens a screen
 pnpm check && pnpm test && pnpm build && pnpm check-build
 scripts/readme-images.sh  # the README's pictures, in docs/images
-pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` running; `real-driving@energy+tap`, `real-parked+settings`
+pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` running; `real-driving@energy+tap`, `real-parked+software`
 ```
 
 - `src/logic/`: all decisions, pure and tested: what's live (`reading.ts`), driving or parked (`mode.ts`), which screen opens by itself (`navigate.ts`), who drives and who charges (`energy.ts`), trips, troubles, fault names, words per phase (`screen.ts`), doors, formats.
 - `src/live.svelte.ts`: the last state from the phone, run through `logic/`. Every screen reads it.
 - `src/App.svelte`: header, navigation, and the one 3D car. `src/screens/`: one file per screen, one grid per orientation. `src/ui/`: small shared pieces.
+- `src/notes.json`: what's new per version, newest first, for the Software page (`Software.svelte`). **A version bump needs notes there**, or `pnpm test` fails: two to five short bullets about what David notices, in the app's voice, claiming only what works. He reviews them.
 - `src/car/`: `scene.ts` (both looks of the car), `hybrid.ts` (the parts and flows inside the glass one), `CarView.svelte` (canvas, touch, names of the parts). `src/sim/`: the scripted scenes, dev only. `energy-tour` plays every energy state, `energy-hovering` must not flicker.
 
 ## Decisions
@@ -22,9 +23,9 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **A screen opens by itself, but never against a fresh choice** (`navigate.ts`). Setting off opens Drive, half a minute late if David just picked something, so the speed never takes a tap. Energy picked just before stays. Parking opens Car, unless he picked something since the car stopped.
 - **One energy state feeds the words and the picture**, so they can't disagree. Two edges per threshold, and a new state counts from its second reading. Braking shows at once. Any of speed, rpm, and current missing or old means unknown, with nothing lit. What the state can't tell is in [hybrid-view.md](../docs/research/hybrid-view.md).
 - **Colors mean one thing each**: amber is fuel, blue leaves the battery, green goes in, coral is trouble. On Drive the light under the car has the same colors.
-- **A trip's details count as open for `settingsOpen`**, so Android's Back closes them.
+- **A trip's details count as open for `settingsOpen`**, so Android's Back closes them. The Software page lies over the settings, so Back leads there first.
 - **Keys the contract doesn't have yet**: `tire_fl_bar` (`fr`, `rl`, `rr`), `belt_driver` and `belt_passenger` (`on`, `off`), `lights` (`off`, `position`, `low`, `high`). The screens show them once they arrive.
-- **On the road nothing asks for a tap**: the settings lose their buttons and keep their switches, and they close by themselves when the car sets off. Also, doors move without easing. A lost link keeps the driving screen for five minutes. Without a gear signal, standing still for 90 s is parked, so a red light doesn't swap the screen.
+- **On the road nothing asks for a tap**: the settings lose their buttons (the Software row only shows the version) and keep their switches, and they close by themselves when the car sets off. Also, doors move without easing. A lost link keeps the driving screen for five minutes. Without a gear signal, standing still for 90 s is parked, so a red light doesn't swap the screen.
 - **`connect()` is also the "Allow access" button**: the bridge has no call of its own for the permission.
 - **Kilowatts** are current times the blocks' voltage, or the nominal 201.6 V until those arrive.
 

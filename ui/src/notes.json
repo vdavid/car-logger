@@ -1,0 +1,53 @@
+[
+	{
+		"version": "0.5.1",
+		"notes": [
+			"The settings have a Software page: the version, when it was built, and what’s new in it.",
+			"Earlier versions are listed there too, and it all works without a connection."
+		]
+	},
+	{
+		"version": "0.5.0",
+		"notes": [
+			"There are five screens now: Drive, Car, Energy, Trips, and Service. Setting off opens Drive, and parking opens Car.",
+			"Energy shows the hybrid system at work inside a see-through Prius. Tap the car for a closer look.",
+			"On Drive, the light under the car tells who’s working: blue for the battery, amber for the engine, green for charging.",
+			"Trips keeps every drive on the phone, with its length, its time, and how much of it was electric.",
+			"Service explains fault codes in plain words, and keeps an eye on the hybrid battery."
+		]
+	},
+	{
+		"version": "0.4.0",
+		"notes": [
+			"I have settings now, behind the cog. They show how the connection and the upload are doing.",
+			"You can send the waiting readings right away, and choose whether the screen stays on.",
+			"If I can’t start by myself, the settings say why, and help you fix it.",
+			"I started listening for the car’s door signals while it’s parked. I can’t read them yet, but I’m collecting clues."
+		]
+	},
+	{
+		"version": "0.3.2",
+		"notes": [
+			"The live view stays live while you drive. When the adapter skips an answer, I ask again right away.",
+			"If the adapter is there but stumbles while connecting, I try again after a second."
+		]
+	},
+	{
+		"version": "0.3.1",
+		"notes": [
+			"I can start by myself when your phone notices that you’re in a vehicle. If I don’t find the car in five minutes, I stop looking.",
+			"When something’s wrong, I say it in plain words.",
+			"I remember the total km after a restart, dimmed and with its age.",
+			"A stray reply from the adapter can’t mix up the readings any more."
+		]
+	},
+	{
+		"version": "0.2.0",
+		"notes": [
+			"I read the car by myself while you drive, and show the speed, the total km, and the hybrid battery live.",
+			"The car is there in 3D, and you can use the phone upright or on its side.",
+			"Every reading is saved on the phone first, and uploads by itself once there’s a connection.",
+			"If a total km reading doesn’t add up, I set it aside, so a wrong one doesn’t show."
+		]
+	}
+]

@@ -59,7 +59,7 @@ export interface CarNative {
 	openBluetoothSettings(): void;
 	setKeepScreenOn(on: boolean): void;
 	saveSetting(name: Setting, on: boolean): void;
-	/** While it's open, Android's Back calls `car.back()`. A trip's details count as open too. */
+	/** While it's open, Android's Back calls `car.back()`. The Software page and a trip's details count as open too. */
 	settingsOpen(open: boolean): void;
 	sendNow(): void;
 	fixAutoStart(): void;

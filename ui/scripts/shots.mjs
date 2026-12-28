@@ -1,5 +1,5 @@
 // Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [shot ...]`.
-// A shot is `scene@screen+action`: without `@screen` the app picks it. Actions: `settings` opens them, `tap` taps the car
+// A shot is `scene@screen+action`: without `@screen` the app picks it. Actions: `settings` opens them, `software` opens their Software page, `tap` taps the car
 // (Energy's close-up), `first` opens the newest trip that ended.
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -20,7 +20,7 @@ const all = [
 	'city@drive motorway fault fault@service link-lost link-lost@energy stale-values everything everything@energy open-tailgate open-all',
 	'energy-standing@energy energy-electric@energy energy-engine@energy energy-engine-charging@energy energy-both@energy',
 	'energy-braking@energy energy-coasting@energy energy-warming-up@energy energy-standing-charging@energy energy-stale@energy',
-	'energy-engine@drive energy-braking@drive real-parked+settings real-driving+settings settings-trouble+settings'
+	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-driving+settings settings-trouble+settings'
 ].flatMap((line) => line.split(' '));
 
 /** `SCALE=2 pnpm shots …` for a sharp picture on a dense screen. */
@@ -36,7 +36,10 @@ for (const [shape, width, height] of [
 	['portrait', 448, 997],
 	['landscape', 997, 448]
 ]) {
-	const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
+	const context = await browser.newContext({
+		viewport: { width, height },
+		deviceScaleFactor: scale
+	});
 	const page = await context.newPage();
 	page.on('pageerror', (error) => console.error(error));
 	page.on('console', (message) => message.type() === 'error' && console.error(message.text()));
@@ -49,7 +52,9 @@ for (const [shape, width, height] of [
 			await page.waitForSelector('[data-ready=true]', { timeout: 20_000 });
 			await page.waitForTimeout(1300);
 		} else await page.waitForSelector('main > *');
-		if (action === 'settings') await page.getByRole('button', { name: 'Settings' }).click();
+		if (action === 'settings' || action === 'software')
+			await page.getByRole('button', { name: 'Settings' }).click();
+		if (action === 'software') await page.getByRole('button', { name: 'Software' }).click();
 		if (action === 'first') await page.locator('.trip').first().click();
 		if (action === 'tap') {
 			await page.locator('.car canvas').click();

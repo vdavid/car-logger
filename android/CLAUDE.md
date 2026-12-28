@@ -4,6 +4,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 - Build and test from `android/`: `./gradlew testDebugUnitTest assembleDebug lintDebug` (Java 21).
 - Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains both), `upload-token.txt` (without it or the address, uploads are off and the state says so), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
+- A new `versionName` needs notes at the top of `../ui/src/notes.json`, for the Software page. `pnpm test` in `ui/` fails without them.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
 - Talk to a running app with `scripts/car.sh` (over SSH to the phone, or `CAR_PHONE=adb` over USB): `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <2A|40> <hex>` (the tire pressure or body ECU behind 750), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
@@ -47,7 +48,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - **Android deletes a damaged SQLite file by default.** `Store` replaces that handler, and sets the file aside.
 - Seqs come from `AUTOINCREMENT`, and the device UUID lives in the same file, so they're lost together or not at all. Backups and phone-to-phone transfer are off for the same reason.
 - `clock.mono()` is `elapsedRealtime`. `System.nanoTime` stops during sleep, and every interval would be wrong.
-- Back is caught only while the settings are open (`settingsOpen`), and released when the page dies, or Back would do nothing.
+- Back is caught only while the settings, their Software page, or a trip are open (`settingsOpen`). The page decides what it closes. It's released when the page dies, or Back would do nothing.
 - `shouldInterceptRequest` must never return null: null means "load it from the network".
 - `onRenderProcessGone` must be handled, or a crashed page takes the service's process with it.
 - Tests get the real upload token through BuildConfig, so the Gradle test tasks point HTTPS at a dead proxy. Use `FakeServer`.
