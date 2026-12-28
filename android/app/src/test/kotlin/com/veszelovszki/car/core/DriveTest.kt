@@ -32,6 +32,7 @@ class DriveTest {
     @Volatile private var ignition = true
     @Volatile private var speed = 0
     @Volatile private var km = 380_400
+    @Volatile private var hybridCodes: String? = "4300"
     private val unsupported = mutableSetOf<String>()
 
     /** What the car really answered, as the signal would read. */
@@ -48,6 +49,9 @@ class DriveTest {
             "7E0 2128" -> say("odometer_km", km, "6128%06X".format(km))
             "7E2 2192" -> "6192" + "50000350800608" + "00".repeat(8)
             "7C0 2129" -> "7F2112"
+            "7E0 03", "7E0 07", "7E2 07" -> "%02X00".format(command.toInt(16) + 0x40)
+            "7E2 03" -> hybridCodes
+            "750/2A 2130" -> "6130A5A3A6A700"
             else -> null
         }
     }
@@ -78,6 +82,8 @@ class DriveTest {
     private var setups: (String) -> String? = { null }
     private var keepsFilters = false
     private var capture: Capture? = null
+    private var candidates = Candidates()
+    private var asks = catalog
     private var trouble: (String) -> Trouble? = { null }
     private lateinit var elm: FakeElm
     private lateinit var session: ElmSession
@@ -99,12 +105,11 @@ class DriveTest {
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
         elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, setups, keepsFilters = keepsFilters)
-        val motion = MotionRule(catalog, clock)
-        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), motion::refusal)
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100))
         try {
             session.initialize()
             onSession()
-            return Poller(session, catalog, motion, clock, events, capture).run(stop, watching = { false })
+            return Poller(session, asks, clock, events, capture, candidates, listenMs = 5).run(stop, watching = { false })
         } finally {
             session.close()
             elm.disconnect()
@@ -123,14 +128,14 @@ class DriveTest {
 
     @After fun close() = server.close()
 
-    @Test fun `every tier keeps its pace, and candidates wait until parked`() {
+    @Test fun `every tier keeps its pace`() {
         open()
         var firstOdometer = 0L
         connect {
             if (asked("2128") > 0 && firstOdometer == 0L) firstOdometer = seconds
             seconds >= 300
         }
-        assertTrue("odometer after $firstOdometer s", firstOdometer in 10..14)
+        assertTrue("odometer after $firstOdometer s", firstOdometer in 0..4)
         assertTrue("speed ${asked("010D")}", asked("010D") in 230..305)
         assertTrue("rpm ${asked("010C")}", asked("010C") in 200..305)
         assertTrue("coolant ${asked("0105")}", asked("0105") in 26..32)
@@ -142,22 +147,19 @@ class DriveTest {
         assertEquals("", elm.filter)
     }
 
-    @Test fun `in motion no candidate goes out, and the odometer is read right after stopping`() {
+    @Test fun `candidates run in motion too, and the odometer is read right after stopping`() {
         open()
         speed = 50
-        connect(stop = forSeconds(400))
-        assertEquals(0, asked("2128"))
-        assertEquals(0, asked("ATMA"))
-        assertTrue("tried ones run", asked("2192") > 30)
-
         var stoppedAt = 0L
-        speed = 0
         connect {
-            if (seconds > 430 && stoppedAt == 0L) speed = 50
-            if (seconds > 500 && stoppedAt == 0L) { speed = 0; km = 380_409; stoppedAt = seconds }
+            if (seconds > 100 && stoppedAt == 0L) { speed = 0; km = 380_409; stoppedAt = seconds }
             stoppedAt > 0 && stored.any { it.second == "odometer_km" && it.third == 380_409.0 }
         }
+        assertTrue("while driving", stored.any { it.second == "odometer_km" && it.third == 380_400.0 })
         assertTrue("after ${seconds - stoppedAt} s", seconds - stoppedAt < 16)
+        val trial = candidates.of(catalog.requests.first { "$it" == "7E0 2128" })
+        assertEquals(Verdict.answers, trial.verdict)
+        assertEquals("the last look before the stop counts too", 2 to 1, trial.answeredStill to trial.answeredMoving)
     }
 
     @Test fun `ignition off slows everything down, then lets the adapter go`() {
@@ -176,7 +178,7 @@ class DriveTest {
         assertTrue("${asked("010D")}", asked("010D") < 60 + 20 + 24 + 25 + 5)
     }
 
-    @Test fun `David's adapter stays live for a whole drive, and candidates still wait until parked`() {
+    @Test fun `David's adapter stays live for a whole drive, lights and all`() {
         for (seed in 1..5) {
             file = File(folder.root, "steady$seed.db")
             open()
@@ -186,22 +188,13 @@ class DriveTest {
             log.clear()
             davids = DavidsAdapter(Random(seed))
             val start = clock.mono()
-            var stoppedAt = 0L
-            var tooSoon = 0
-            var looked = 0
             connect {
                 // A minute of driving, half a minute at a red light.
                 val moving = (clock.mono() - start) / 1_000 % 90 < 60
-                for (i in looked until elm.sent.size) {
-                    val candidate = elm.sent[i].second in setOf("2128", "ATMA")
-                    if (candidate && (speed > 0 || clock.mono() - stoppedAt < 10_000)) tooSoon++
-                }
-                if (moving) speed = 47 else if (speed > 0) { speed = 0; stoppedAt = clock.mono() }
-                looked = elm.sent.size
+                speed = if (moving) 47 else 0
                 clock.mono() - start >= 600_000
             }
             assertEquals("seed $seed: $log", listOf(false, true), live)
-            assertEquals(0, tooSoon)
             assertTrue("speed ${asked("010D")}", asked("010D") >= 550)
             assertTrue("odometer", stored.any { it.second == "odometer_km" })
             assertTrue("coolant ${asked("0105")}: a false NO DATA must not slow it down", asked("0105") >= 50)
@@ -227,9 +220,6 @@ class DriveTest {
             val captures = captures()
             val capture = capturing(captures)
             val start = clock.mono()
-            var stoppedAt = start
-            var tooSoon = 0
-            var looked = 0
             var tick = 0
             // A door that opens for half of every minute, a gear with a counter, a busy neighborhood, and one ID from the sweep.
             bus = {
@@ -239,21 +229,16 @@ class DriveTest {
             }
             connect {
                 val moving = (clock.mono() - start) / 1_000 in 300..400
-                for (i in looked until elm.sent.size) {
-                    if (elm.sent[i].second == "ATMA" && (speed > 0 || clock.mono() - stoppedAt < 10_000)) tooSoon++
-                }
-                if (moving) speed = 47 else if (speed > 0) { speed = 0; stoppedAt = clock.mono() }
-                looked = elm.sent.size
+                speed = if (moving) 47 else 0
                 clock.mono() - start >= 1_200_000
             }
             assertEquals("seed $seed: $log", listOf(false, true), live)
             assertFalse("$log", capture.isOff)
-            assertEquals(0, tooSoon)
             assertTrue("${longestSpeedGap()} ms", longestSpeedGap() <= 2_000)
-            assertTrue("listens ${asked("ATMA")}", asked("ATMA") in 280..500)
+            assertTrue("listens ${asked("ATMA")}", asked("ATMA") in 330..500)
             assertTrue("coolant ${asked("0105")}", asked("0105") >= 100)
             assertEquals("", elm.filter)
-            assertTrue(store.unconfirmed(100_000).all { it.key in setOf("speed_kmh", "rpm", "coolant_c", "odometer_km", "hv_block_min_v", "door_bits") })
+            assertTrue(store.unconfirmed(100_000).all { it.key in setOf("speed_kmh", "rpm", "coolant_c", "odometer_km", "hv_block_min_v", "door_bits", "fault_codes") })
             val byId = captures.summary().map(::JSONObject).associateBy { it.getString("id") }
             assertEquals(setOf("0B0", "0B4", "127", "3B6", "620", "200"), byId.keys)
             assertEquals("[5]", byId.getValue("620").getJSONArray("changedBytes").toString())
@@ -337,30 +322,84 @@ class DriveTest {
         connect {
             if (!set && seconds > 20) {
                 set = true
-                session.send("ATCRA7C8")
+                session.send("ATCRA7CC")
             }
             seconds > 120
         }
         val restart = elm.sent.indexOfLast { it.second == "ATZ" }
         assertTrue("reset", restart > 7)
-        val manual = elm.sent.indexOfFirst { it.second == "ATCRA7C8" }
+        val manual = elm.sent.indexOfFirst { it.second == "ATCRA7CC" }
         assertTrue(elm.sent.subList(manual + 1, restart).all { it.second in setOf("010D", "ATSH7E0") })
         assertTrue("polls on", elm.sent.drop(restart).any { it.second == "0105" })
     }
 
-    @Test fun `the session itself refuses untried hex in motion`() {
-        open()
-        speed = 30
-        var refused = 0
-        connect {
-            for (hex in listOf("2128", "0902", "22F190")) {
-                try { session.request("7E0", hex) } catch (_: com.veszelovszki.car.elm.CommandRefused) { refused++ }
+    /** The real catalog on David's adapter. */
+    private fun drive(seed: Int, seconds: Long, now: () -> Int) {
+        asks = realCatalog
+        davids = DavidsAdapter(Random(seed))
+        val stop = forSeconds(seconds)
+        connect { speed = now(); stop() }
+    }
+
+    @Test fun `a drive tries every candidate, and the speed stays fresh`() {
+        for (seed in 1..3) {
+            file = File(folder.root, "real$seed.db")
+            open()
+            live.clear()
+            log.clear()
+            candidates = Candidates(log = { log += it })
+            val captures = capturing(captures())
+            drive(seed, 900) { if (seconds % 90 < 60) 47 else 0 }
+            assertEquals("$log", listOf(false, true), live)
+            assertFalse(captures.isOff)
+            assertTrue("${longestSpeedGap()} ms", longestSpeedGap() <= 2_000)
+            assertTrue("rpm ${asked("010C")}", asked("010C") > 400)
+            assertTrue("coolant ${asked("0105")}", asked("0105") > 75)
+            for (request in realCatalog.requests.filter { it.isCandidate }) {
+                assertTrue("$request: ${candidates.of(request)}", candidates.of(request).tries >= 2)
             }
-            session.request("7E0", "0100")
-            seconds > 20
+            assertTrue(stored.any { it.second == "tire_pressures_raw" })
+            val fuel = candidates.of(realCatalog.requests.first { "$it" == "7C0 2129" })
+            assertEquals("two refusals are enough: $fuel", Verdict.refused to 2, fuel.verdict to fuel.refused)
+            assertEquals(fuel.tries, asked("2129"))
+            assertEquals("", elm.filter)
+            store.close()
         }
-        assertTrue(refused > 3)
-        assertEquals(0, asked("2128") + asked("0902") + asked("22F190"))
+    }
+
+    @Test fun `even a stop of 40 seconds asks for everything once`() {
+        open()
+        drive(1, 40) { 0 }
+        for (request in realCatalog.requests.filter { it.isCandidate }) {
+            assertTrue("$request", asked((request.ask as Ask.Query).command) > 0)
+        }
+    }
+
+    @Test fun `a candidate that upsets the adapter is left alone for the day`() {
+        open()
+        setups = { if (it == "ATCEA2A") "?" else null }
+        drive(1, 400) { 50 }
+        val tires = realCatalog.requests.first { "$it" == "750/2A 2130" }
+        assertEquals(1, candidates.of(tires).disturbed)
+        assertEquals(1, elm.sent.count { it.second == "ATCRA758" } - candidates.of(realCatalog.requests.first { "$it" == "750/2A 2116" }).tries)
+        assertEquals(listOf(false, true), live)
+        assertEquals("nothing left behind", "", elm.filter)
+    }
+
+    @Test fun `no codes and no answer aren't the same`() {
+        open()
+        hybridCodes = null
+        connect(stop = forSeconds(40))
+        fun codes() = store.unconfirmed(10_000).filter { it.key == "fault_codes" }.map { it.text }
+        assertEquals(emptyList<String>(), codes())
+        assertEquals("$log", 1, log.count { it == "Fault codes stay unknown: 7E2 03 didn't say" })
+        hybridCodes = "4300"
+        connect(stop = forSeconds(40))
+        assertEquals(listOf(""), codes())
+        hybridCodes = "43020A800420"
+        connect(stop = forSeconds(1_300))
+        assertEquals("P0A80,P0420", codes().last())
+        assertEquals("at connect and every ten minutes", 9, asked("03") + asked("07") - 3)
     }
 
     /** Drives with everything going wrong, killing the app at random, and compares the server with what the car said. */
@@ -435,17 +474,24 @@ class DriveTest {
         assertEquals("no reading under two seqs", arrived.size, arrived.map { it.getLong("ts") to it.getString("key") }.toSet().size)
         for (sample in arrived) {
             val key = sample.getString("key")
-            if (key in setOf("hv_block_min_v", "door_bits")) continue
+            if (key in setOf("hv_block_min_v", "door_bits", "fault_codes")) continue
             assertTrue("invented $sample", key to sample.getDouble("num") in said)
         }
         // Everything the store took is there: as itself, or as the same value less than a minute earlier.
         val byKey = arrived.groupBy { it.getString("key") }
         for ((ts, key, num) in stored) {
             val last = byKey.getValue(key).last { it.getLong("ts") <= ts }
-            assertEquals("$key at $ts", num!!, last.getDouble("num"), 0.0)
+            if (num != null) assertEquals("$key at $ts", num, last.getDouble("num"), 0.0)
             assertTrue(ts - last.getLong("ts") < 60_000)
         }
         assertNull(uploader.error)
+        val trips = arrived.groupBy { it.getString("trip") }
+        assertEquals("every trip has its summary", trips.keys, store.trips().map { it.id }.toSet())
+        for (trip in store.trips()) {
+            val top = trips.getValue(trip.id).filter { it.getString("key") == "speed_kmh" }.maxOfOrNull { it.getDouble("num") }
+            assertEquals(top, trip.maxKmh)
+            assertTrue("$trip", trip.electricMs <= trip.movingMs && trip.movingMs <= trip.lastAt - trip.startedAt)
+        }
         val km = byKey["odometer_km"].orEmpty().map { it.getDouble("num") }
         assertEquals(km.sorted(), km)
         assertFalse("odometer_km_rejected" in byKey)

@@ -19,7 +19,7 @@ class StoreTest {
     @get:Rule val folder = TemporaryFolder()
     private val file by lazy { File(folder.root, "samples.db") }
     private val logged = mutableListOf<String>()
-    private fun open(at: File = file, baseline: Baseline? = Baseline(1_798_474_800_000, 380_300)) = Store.open(at, baseline) { logged += it }
+    private fun open(at: File = file, baseline: Baseline? = Baseline(1_798_474_800_000, 380_380)) = Store.open(at, baseline) { logged += it }
 
     private val start = 1_798_473_600_000L
     private val minute = 60_000L
@@ -165,6 +165,88 @@ class StoreTest {
         fresh.record(start, rpm(1))
         assertTrue(folder.root.list()!!.any { it.startsWith("samples.db.damaged-") })
         assertTrue(logged.toString(), logged.any { "damaged" in it })
+    }
+
+    private fun drive(store: Store, from: Long, seconds: Int, kmh: (Int) -> Int, turns: (Int) -> Int) {
+        for (s in 0..seconds) {
+            store.record(from + s * 1_000, rpm(turns(s)))
+            store.record(from + s * 1_000 + 300, listOf(Reading("speed_kmh", num = kmh(s).toDouble())))
+        }
+    }
+    private fun soc(value: Int) = listOf(Reading("hv_soc_pct", num = value.toDouble()))
+
+    @Test fun `a trip's summary counts moving and electric time, also through a crash`() {
+        var store = open()
+        store.record(start, km(380_400) + soc(60))
+        // A minute at a steady 40 on the battery, a minute at 80 with the engine, a minute standing.
+        val kmh = { s: Int -> if (s < 60) 40 else if (s < 120) 80 else 0 }
+        val turns = { s: Int -> if (s < 60) 0 else 1_500 }
+        drive(store, start, 55, kmh, turns)
+        store = open(crashCopy(file, File(folder.root, "crash")))
+        val afterCrash = store.trips().single()
+        assertTrue("${afterCrash.movingMs}", afterCrash.movingMs in 43_000..55_000)
+        drive(store, start + 56_000, 130, { kmh(it + 56) }, { turns(it + 56) })
+        store.record(start + 187_000, km(380_402) + km(125_000) + soc(55))
+        val trip = store.trips().single()
+        assertTrue("${trip.movingMs}", trip.movingMs in 108_000..120_000)
+        assertTrue("${trip.electricMs}", trip.electricMs in 48_000..60_000)
+        assertEquals(listOf(380_400.0, 380_402.0, 80.0, 60.0, 55.0), listOf(trip.startKm, trip.endKm, trip.maxKmh, trip.socStart, trip.socEnd))
+        assertTrue(store.isRunning(trip, start + 190_000))
+        assertTrue("endedAt" !in trip.fields(isRunning = true) && "fuelL" !in trip.fields(isRunning = true))
+        assertTrue(!store.isRunning(trip, start + 187_000 + 5 * minute + 1))
+        assertEquals(start + 187_000, trip.fields(isRunning = false)["endedAt"])
+    }
+
+    @Test fun `trips stay when their samples are gone, newest first`() {
+        var store = open()
+        repeat(3) { store.record(start + it * hour, rpm(it)) }
+        val all = store.unconfirmed(10)
+        store.confirm(all, start)
+        store.delete(all)
+        val ids = store.trips().map { it.id }
+        assertEquals(listOf(2, 1, 0).map { start + it * hour }, store.trips().map { it.startedAt })
+        store.close()
+        store = open()
+        assertEquals(ids, store.trips().map { it.id })
+        repeat(210) { store.record(start + (it + 3) * hour, rpm(it)) }
+        assertEquals(200, store.trips().size)
+        assertEquals(start + 212 * hour, store.trips().first().startedAt)
+    }
+
+    @Test fun `an older database gets the trips that are still in it, and nothing else changes`() {
+        var store = open()
+        store.record(start, km(380_400) + soc(60))
+        drive(store, start, 180, { if (it < 120) 50 else 0 }, { if (it < 60) 0 else 1_200 })
+        store.record(start + 180_500, km(380_402))
+        store.record(start + hour, km(380_402) + rpm(0))
+        val samples = store.unconfirmed(10_000)
+        val live = store.trips()
+        val device = store.device
+        store.close()
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DROP TABLE trips")
+            it.execSQL("DROP TABLE candidates")
+            it.version = 1
+        }
+
+        store = open()
+        assertEquals(device, store.device)
+        assertEquals(samples, store.unconfirmed(10_000))
+        val built = store.trips()
+        assertEquals(live.map { it.id }, built.map { it.id })
+        assertEquals(live[0], built[0])
+        assertTrue("${built[1]}", built[1].movingMs in 115_000..121_000 && built[1].electricMs in 55_000..61_000)
+        assertEquals(live[1].copy(movingMs = 0, electricMs = 0, lastAt = 0), built[1].copy(movingMs = 0, electricMs = 0, lastAt = 0))
+        assertEquals(live[0].id, store.trip!!.id)
+    }
+
+    @Test fun `what came of the candidates survives a restart`() {
+        val store = open()
+        val request = realCatalog.requests.first { it.isCandidate }
+        val candidates = Candidates(store.trials(), save = store::save)
+        for (outcome in Outcome.entries) candidates.record(request, outcome, moving = true, "7F2112", start)
+        store.close()
+        assertEquals(candidates.of(request), Candidates(open().trials()).of(request))
     }
 
     @Test fun `a second send waits an hour, and a clock set back doesn't make it wait forever`() {

@@ -2,6 +2,7 @@ package com.veszelovszki.car
 
 import android.content.Context
 import com.veszelovszki.car.core.Baseline
+import com.veszelovszki.car.core.Candidates
 import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.core.Catalog
 import com.veszelovszki.car.core.PhoneClock
@@ -17,6 +18,7 @@ class Car private constructor(context: Context) {
     val uploader = Uploader(store, BuildConfig.SERVER_URL, BuildConfig.UPLOAD_TOKEN, PhoneClock, AppState::log)
     val captures = CaptureLog(File(context.filesDir, "captures.jsonl"), AppState::log)
     val catalog = Catalog.parse(context.assets.open("signals.json").use { it.readBytes().decodeToString() })
+    val candidates = Candidates(store.trials(), AppState::log, store::save)
 
     companion object {
         private val baseline =
@@ -30,6 +32,8 @@ class Car private constructor(context: Context) {
             AppState.store = it.store
             AppState.uploader = it.uploader
             AppState.captures = it.captures
+            AppState.catalog = it.catalog
+            AppState.candidates = it.candidates
             it.store.lastOdometer()?.let { (ts, km) -> AppState.recall(ts, Tier.once, Reading(Store.ODOMETER, num = km)) }
         }
     }

@@ -6,7 +6,9 @@
 - After any edit, from `catalog/`: `go run ./validate` and `go test ./...` (Go 1.27.5: `mise x go@1.27.5 -- go …`).
 - `validate/catalog.go` `Decode` is the reference decoder, and its golden tests are what the Kotlin one should match. Every signal needs a golden decode.
 - A new service 01 PID also needs its answer length in `standardLengths`.
-- A Toyota-specific request becomes `tried` once this car answered it parked, and `verified` only after its value matched this car. Say in `source` when and against what.
+- A Toyota-specific request becomes `tried` once this car answered it (the debug server's `CANDIDATES` says so), and `verified` only after its value matched this car. Say in `source` when and against what.
+- The odometer stays the last request: a Go test counts on it.
+- An answer with an unsure layout is a `raw` signal, under a key the UI doesn't know.
 - Never add services beyond 01, 03, 07, 09, 21, and 22. The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
 
 ## What this car answered (2026-12-28, parked, READY, engine off)
@@ -18,7 +20,9 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 - 7E2 `2192` answers with 8 blocks of about 25.7 V: the lithium pack, as expected.
 - 7E2 `218A` answers, about +2 A with the engine off. That fits positive for discharging, but one reading doesn't prove it.
 - 7E2 `015B`, `0146`, and `2101` answer.
-- **7C0 `2129` (fuel): NO DATA**, tried once. Try again, then look for another source.
+- **7C0 `2129` (fuel): NO DATA**, by hand and at three stops. The app asked once per stop of about a minute, and three false `NO DATA` in a row
+  are very unlikely. The likely reason is the adapter: an ELM327 may only listen to 7E8 to 7EF by itself, and this answer comes from 7C8. The app now
+  sets the filter for every ECU outside that range, 7B0 and 7C4 included. If it's still silent, look for another source.
 - Nothing listened to yet: doors, gear, and frame 0x611 are open. That's the next session, sections 5 and 6 of [probe.md](probe.md).
 - With the car switched off, the adapter still answers and the car gives NO DATA.
 
@@ -31,6 +35,15 @@ The car is a 2019 Prius Plus (ZVW40/41, lithium battery): third-generation elect
 - 2010–2015 Prius and 2011–2016 Lexus CT 200h: same generation.
 - 2012–2015 Prius plug-in: the only third-generation one with a lithium battery.
 - 2016 and newer Prius: a different generation. Its 7D2, 700, and 747 requests don't apply.
+
+## Candidates, and how sure they are
+
+- Everything in docs/research/signals-and-controls.md that the UI has a key for is in `signals.json`, with its evidence in `source`.
+- `catalyst_c` reads bytes 2–3, which are a catalyst temperature in the Prius v's six-byte and the Auris' four-byte answer. Which of the two sensors differs.
+- `inverter_c` is the motor side (7E2 `2171`), `hv_battery_c` the first of three sensors.
+- The tire pressure ECU (750, sub-address 2A) is raw only. Most likely one byte per sensor: pressure in bar = raw / 58 − 0.5, 0 for no reading (`2130`),
+  and °C = raw − 40 (`2116`). Two European Aurises answered `2130`, one of them `2116`, a third Auris and all Prius v refused. The order is the order of
+  registration, so it doesn't say which wheel. More in [docs/research/tire-pressure.md](../docs/research/tire-pressure.md).
 
 ## Sources
 

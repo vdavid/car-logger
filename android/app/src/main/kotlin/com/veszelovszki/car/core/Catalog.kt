@@ -1,6 +1,7 @@
 package com.veszelovszki.car.core
 
 import com.veszelovszki.car.elm.CommandGate
+import com.veszelovszki.car.elm.ElmSession
 import com.veszelovszki.car.elm.GateResult
 import org.json.JSONObject
 
@@ -23,22 +24,30 @@ data class Signal(
     val max: Double? = null,
     val map: Map<Long, String> = emptyMap(),
     val nullRaw: Long? = null,
+    /** The whole answer as hex text, for one we can't surely read. The numbers above don't count then. */
+    val raw: Boolean = false,
 )
 
 sealed interface Ask {
-    data class Query(val header: String, val command: String) : Ask
+    /** [subAddress] picks one of the ECUs that share header 750. */
+    data class Query(val header: String, val command: String, val subAddress: String? = null) : Ask
     data class Listen(val canId: String) : Ask
 }
 
 data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals: List<Signal>) {
     val isSpeed get() = ask == SPEED
+
+    /** Not known to work on this car, so [Candidates] keeps the books on it. */
+    val isCandidate = status == Status.candidate && ask is Ask.Query
+
+    /** Also its name in the database, so it has to stay the same. */
     override fun toString() = when (ask) {
-        is Ask.Query -> "${ask.header} ${ask.command}"
+        is Ask.Query -> ask.header + (ask.subAddress?.let { "/$it" } ?: "") + " " + ask.command
         is Ask.Listen -> "listen ${ask.canId}"
     }
 
     companion object {
-        /** The one request that decides whether the car is parked. */
+        /** The one request everything else waits for: it says that the adapter and the car are fine. */
         val SPEED = Ask.Query("7E0", "010D")
     }
 }
@@ -70,8 +79,11 @@ data class Catalog(val requests: List<Request>) {
                 require(!json.has("header") && !json.has("command")) { "a request either asks or listens" }
                 Ask.Listen(json.getString("listen").also { require(canId.matches(it)) { "bad CAN ID $it" } })
             } else {
-                Ask.Query(json.getString("header"), json.getString("command")).also {
+                val subAddress = if (json.has("sub_address")) json.getString("sub_address") else null
+                Ask.Query(json.getString("header"), json.getString("command"), subAddress).also {
                     require(header.matches(it.header)) { "bad header ${it.header}" }
+                    require((it.header == "750") == (subAddress != null)) { "750, and only that, needs a sub-address" }
+                    require(subAddress == null || subAddress in ElmSession.SUB_ADDRESSES) { "bad sub-address $subAddress" }
                     require(!it.command.startsWith("AT") && CommandGate.check(it.command) == GateResult.Allowed(it.command)) {
                         "the gate refuses ${it.command}"
                     }
@@ -89,6 +101,10 @@ data class Catalog(val requests: List<Request>) {
         }
 
         private fun signal(json: JSONObject): Signal {
+            if (json.optBoolean("raw")) {
+                val name = json.getString("key").also { require(key.matches(it)) { "bad key $it" } }
+                return Signal(name, 0, 1, signed = false, mul = 1.0, div = 1.0, add = 0.0, raw = true)
+            }
             val map = json.optJSONObject("map")
             return Signal(
                 key = json.getString("key").also { require(key.matches(it)) { "bad key $it" } },

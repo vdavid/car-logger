@@ -5,7 +5,7 @@ import com.veszelovszki.car.elm.ListenReply
 import java.io.IOException
 
 /**
- * Listens to the parked car now and then, to find the door and gear signals from everyday stops. [Poller] says when it
+ * Listens to the car now and then, parked or not, to find the door and gear signals from everyday drives. [Poller] says when it
  * fits. After any trouble it stays off until the service starts again, so the live view never pays for it twice.
  */
 class Capture(

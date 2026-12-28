@@ -13,6 +13,7 @@ import com.google.android.gms.location.DetectedActivity
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Tier
 import com.veszelovszki.car.elm.ElmEvent
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -170,6 +171,14 @@ class LifecycleTest {
         assertTrue(state.getJSONObject("app").getString("built").matches(Regex("\\d{4}-\\d\\d-\\d\\d")))
         assertFalse(state.getJSONObject("upload").has("sending"))
         assertFalse(state.has("learningPaused"))
+    }
+
+    @Test fun `the trips have the contract's shape`() {
+        val store = Car.get(app).store
+        store.record(1_798_473_700_000, listOf(Reading("speed_kmh", num = 50.0)))
+        val trip = JSONArray(AppState.tripsJson(1_798_473_701_000)!!).getJSONObject(0)
+        assertEquals(setOf("id", "startedAt", "maxKmh", "movingMs", "electricMs"), trip.keys().asSequence().toSet())
+        assertEquals(1_798_473_700_000, JSONArray(AppState.tripsJson(1_798_474_701_000)!!).getJSONObject(0).getLong("endedAt"))
     }
 
     @Test fun `the switches survive a restart, and the page can't invent one`() {

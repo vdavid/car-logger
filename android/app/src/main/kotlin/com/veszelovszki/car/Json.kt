@@ -5,6 +5,8 @@ object Json {
     fun obj(vararg fields: Pair<String, Any?>): String =
         fields.joinToString(",", "{", "}") { (key, value) -> "${string(key)}:${value(value)}" }
 
+    fun array(items: Iterable<*>): String = value(items)
+
     private fun value(value: Any?): String = when (value) {
         null -> "null"
         is Number, is Boolean -> value.toString()

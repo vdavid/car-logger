@@ -302,7 +302,9 @@ class ElmSessionTest {
         assertEquals(emptyList<String>(), adapter.sent)
     }
 
-    private val behind750 = listOf("ATSH750", "ATFCSH750", "ATFCSD2A300000", "ATFCSM1", "ATCEA2A", "2101", "ATCEA", "ATFCSM0", "ATSH7DF")
+    private val behind750 = listOf(
+        "ATSH750", "ATCRA758", "ATFCSH750", "ATFCSD2A300000", "ATFCSM1", "ATCEA2A", "2101", "ATCEA", "ATFCSM0", "ATAR", "ATSH7DF",
+    )
 
     @Test fun `asks behind 750, and leaves nothing of it`() {
         val adapter = FakeAdapter(mapOf("2101" to "7582A0661010203\r\r>"))
@@ -330,15 +332,17 @@ class ElmSessionTest {
         assertEquals(listOf("ATCAF1"), adapter.sent)
     }
 
-    @Test fun `behind 750, a car that moves refuses, and the adapter is restored`() {
-        val adapter = FakeAdapter()
-        val headers = mutableListOf<String?>()
-        val session = ElmSession(adapter.input, adapter.output, quick, mayAsk = { header, _ -> headers += header; "moving" })
-        session.send("ATCAF1")
-        assertThrows(CommandRefused::class.java) { session.requestBehind750("2A", "2101") }
-        assertEquals(listOf<String?>("750/2A"), headers)
-        assertEquals(behind750 - "2101", adapter.sent.drop(1))
-        assertFalse(session.isClosed)
+    @Test fun `a filtered request listens to its own ECU, and takes the filter back`() {
+        val adapter = FakeAdapter(mapOf("2129" to "7C803612958\r\r>"))
+        val session = ready(adapter)
+        assertEquals(listOf("7C803612958"), session.requestFiltered("7C0", "2129").lines)
+        assertEquals(listOf("ATSH7C0", "ATCRA7C8", "2129", "ATAR"), adapter.sent.drop(1))
+        assertThrows(CommandRefused::class.java) { session.requestFiltered("7C0", "3BA700") }
+        assertEquals(5, adapter.sent.size)
+
+        val stuck = ready(FakeAdapter(mapOf("ATAR" to "?\r\r>")))
+        stuck.requestFiltered("7C0", "2129")
+        assertTrue(stuck.isClosed)
     }
 
     @Test fun `behind 750, a failed setup is undone, and a failed restore ends the session`() {
@@ -348,7 +352,7 @@ class ElmSessionTest {
         assertEquals(behind750 - "2101", refusing.sent.drop(1))
         assertFalse(session.isClosed)
 
-        for (restore in listOf("ATCEA", "ATFCSM0", "ATSH7DF")) {
+        for (restore in listOf("ATCEA", "ATFCSM0", "ATAR", "ATSH7DF")) {
             val stuck = ready(FakeAdapter(mapOf(restore to "?\r\r>")))
             stuck.requestBehind750("2A", "2101")
             assertTrue(restore, stuck.isClosed)
