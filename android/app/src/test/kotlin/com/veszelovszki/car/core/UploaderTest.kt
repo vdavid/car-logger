@@ -75,7 +75,7 @@ class UploaderTest {
         server.swallowAnswers = 1
         assertFalse(uploader.sendAll())
         assertEquals(3, store.pending)
-        assertTrue(uploader.error!!, "can't reach the NAS" in uploader.error!!)
+        assertTrue(uploader.error!!, "Can't reach the NAS" in uploader.error!!)
         assertTrue(uploader.sendAll())
         assertNull(uploader.error)
         assertEquals("no conflict", 0, store.refused)

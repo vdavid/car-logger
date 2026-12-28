@@ -106,7 +106,7 @@ class CarService : Service() {
         try {
             startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } catch (e: RuntimeException) { // Android can refuse a restart from the background.
-            AppState.setLink(Phase.STOPPED, "Android didn't let me run in the background. Open the app again when you drive.")
+            AppState.setLink(Phase.STOPPED, "Android didn't let the app run in the background. Open it again when you drive.")
             AppState.log("Refused: ${e.message}")
             stopSelf(startId)
             return START_NOT_STICKY

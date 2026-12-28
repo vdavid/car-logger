@@ -228,7 +228,7 @@ export const scenes: Record<string, SceneMaker> = {
 			upload: {
 				pending: 148_210,
 				lastSuccess: now - 9 * 24 * hour,
-				error: 'I can’t reach the NAS. I’ll keep trying.'
+				error: 'Can’t reach the NAS. The app keeps trying.'
 			}
 		}),
 	'cold-start': (t, now) =>

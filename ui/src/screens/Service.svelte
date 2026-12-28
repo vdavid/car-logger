@@ -39,7 +39,7 @@
 			? `${['One thing', 'Two things', 'Three things'][issues - 1]} to look at`
 			: clean
 				? 'All good'
-				: 'I haven’t checked yet'
+				: 'Not checked yet'
 	);
 	const lasting = (ms: number) => `For ${ago(Math.max(1000, ms)).replace(' ago', '')}`;
 	const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
@@ -51,7 +51,7 @@
 		{#if codesAge}
 			<p>Checked {codesAge}</p>
 		{:else if !issues && !clean}
-			<p>I’ll look when the car is on.</p>
+			<p>The app checks when the car is on.</p>
 		{/if}
 		{#if named.length}
 			<ul>

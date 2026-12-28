@@ -15,8 +15,8 @@ const screens: Record<Phase, Screen> = {
 	'no-permission': {
 		status: 'No Bluetooth access',
 		message: {
-			title: 'I can’t use Bluetooth yet',
-			body: 'That’s how I talk to the car. Allow “Nearby devices”, and I’ll connect on my own from then on.',
+			title: 'The app can’t use Bluetooth yet',
+			body: 'That’s how it talks to the car. Allow “Nearby devices”, and it connects by itself from then on.',
 			action: { label: 'Allow access', call: 'connect' }
 		}
 	},
@@ -24,7 +24,7 @@ const screens: Record<Phase, Screen> = {
 		status: 'Bluetooth is off',
 		message: {
 			title: 'Bluetooth is off',
-			body: 'Turn it on, and I’ll find the adapter.',
+			body: 'Turn it on, and the app finds the adapter.',
 			action: { label: 'Open Bluetooth settings', call: 'openBluetoothSettings' }
 		}
 	},
@@ -40,7 +40,7 @@ const screens: Record<Phase, Screen> = {
 		status: 'Connecting',
 		message: {
 			title: 'Looking for the car',
-			body: 'I’ll keep trying. The numbers show up as soon as the adapter answers.'
+			body: 'The app keeps trying. The numbers show up as soon as the adapter answers.'
 		}
 	},
 	'adapter-only': {
@@ -55,7 +55,7 @@ const screens: Record<Phase, Screen> = {
 		status: 'Paused',
 		message: {
 			title: 'Logging is paused',
-			body: 'I look for the car when you open me, and when the phone notices you’re driving.',
+			body: 'The app looks for the car when you open it, and when the phone notices you’re driving.',
 			action: { label: 'Start logging', call: 'connect' }
 		}
 	}
@@ -65,15 +65,15 @@ const screens: Record<Phase, Screen> = {
 export function autoStartLine(state: CarState['autoStart']): { text: string; fix?: string } {
 	switch (state) {
 		case 'on':
-			return { text: 'On. When the phone notices you’re in a vehicle, I look for the car.' };
+			return { text: 'On. When the phone notices you’re in a vehicle, the app looks for the car.' };
 		case 'off':
 			return {
-				text: 'Off. Android didn’t turn it on, so open me when you drive.',
+				text: 'Off. Android didn’t turn it on, so open the app when you drive.',
 				fix: 'Try again'
 			};
 		case 'no-permission':
 			return {
-				text: 'I need permission to notice that you’re in a vehicle. Android calls it “physical activity”.',
+				text: 'This needs permission to notice that you’re in a vehicle. Android calls it “physical activity”.',
 				fix: 'Allow it'
 			};
 		default:

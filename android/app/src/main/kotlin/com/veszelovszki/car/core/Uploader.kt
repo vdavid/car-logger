@@ -50,9 +50,9 @@ class Uploader(
             }
             problem
         } catch (e: IOException) {
-            Problem("I can't reach the NAS. I'll keep trying.", e.toString())
+            Problem("Can't reach the NAS. The app keeps trying.", e.toString())
         } catch (e: android.database.SQLException) {
-            Problem("I can't read the stored readings on this phone.", e.toString())
+            Problem("The app can't read the stored readings on this phone.", e.toString())
         } finally {
             isSending = false
         }
@@ -87,7 +87,7 @@ class Uploader(
                 log("Upload: set sample $seq aside, the server said $reason")
             }
             401, 403 -> return Problem("The NAS doesn't accept this app's key. The readings are safe here.", "$status")
-            else -> return Problem("The NAS has a problem. I'll keep trying.", "$status $answer")
+            else -> return Problem("The NAS has a problem. The app keeps trying.", "$status $answer")
         }
         return null
     }

@@ -129,7 +129,7 @@ export interface EnergyWords {
 export function describe(energy: Energy, amps: number | undefined, volts: number): EnergyWords {
 	const { title, tone } = words[energy.state];
 	if (energy.state === 'unknown' || amps === undefined)
-		return { title, tone, battery: 'rest', note: 'I’m waiting for fresh numbers' };
+		return { title, tone, battery: 'rest', note: 'Waiting for fresh numbers' };
 	const { battery } = energy;
 	// For the one reading a new state waits, the current may already flow the other way.
 	const turned = (battery === 'in' && amps > 0) || (battery === 'out' && amps < 0);

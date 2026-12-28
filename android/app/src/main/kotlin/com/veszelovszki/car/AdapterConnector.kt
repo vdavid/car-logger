@@ -28,7 +28,7 @@ class AdapterConnector(private val context: Context) {
         }
         val device = named.firstOrNull { it.type != BluetoothDevice.DEVICE_TYPE_LE }
             ?: throw LinkFailure(Phase.NOT_PAIRED, "\"$DEVICE_NAME\" is paired as Bluetooth LE only, and this app needs classic Bluetooth",
-                "It's paired in a way I can't use. Remove it there and pair it again.")
+                "It's paired in a way the app can't use. Remove it there and pair it again.")
 
         val attempts = listOf<Pair<String, () -> BluetoothSocket>>(
             "secure SPP" to { device.createRfcommSocketToServiceRecord(SPP) },

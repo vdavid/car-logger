@@ -227,9 +227,9 @@ class MainActivity : Activity() {
         if (VehicleWatch.isAllowed(this) || prefs.getBoolean(ASKED_ACTIVITY, false)) return
         prefs.edit().putBoolean(ASKED_ACTIVITY, true).apply()
         AlertDialog.Builder(this)
-            .setTitle("Start by myself when you drive?")
+            .setTitle("Start by itself when you drive?")
             .setMessage(
-                "Android can tell me when you're in a vehicle, and then I look for the car for five minutes. " +
+                "Android can tell the app when you're in a vehicle, and then it looks for the car for five minutes. " +
                     "It calls this “physical activity”. Without it, open the app when you drive.",
             )
             .setPositiveButton("Continue") { _, _ ->

@@ -12,11 +12,12 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - `src/logic/`: all decisions, pure and tested: what's live (`reading.ts`), driving or parked (`mode.ts`), which screen opens by itself (`navigate.ts`), who drives and who charges (`energy.ts`), trips, troubles, fault names, words per phase (`screen.ts`), doors, formats.
 - `src/live.svelte.ts`: the last state from the phone, run through `logic/`. Every screen reads it.
 - `src/App.svelte`: header, navigation, and the one 3D car. `src/screens/`: one file per screen, one grid per orientation. `src/ui/`: small shared pieces.
-- `src/notes.json`: what's new per version, newest first, for the Software page (`Software.svelte`). **A version bump needs notes there**, or `pnpm test` fails: two to five short bullets about what David notices, in the app's voice, claiming only what works. He reviews them.
+- `src/notes.json`: what's new per version, newest first, for the Software page (`Software.svelte`). **A version bump needs notes there**, or `pnpm test` fails: two to five short bullets about what David notices, claiming only what works. He reviews them.
 - `src/car/`: `scene.ts` (both looks of the car), `hybrid.ts` (the parts and flows inside the glass one), `CarView.svelte` (canvas, touch, names of the parts). `src/sim/`: the scripted scenes, dev only. `energy-tour` plays every energy state, `energy-hovering` must not flicker.
 
 ## Decisions
 
+- **The app never says "I".** In texts it's "the app", or no subject at all. "We" is for the people who make it. (David, 2026-12-28)
 - **What the car doesn't tell leaves no gap**: no dash, no empty tile. An old value dims (`--old`) and says its age, until `shownFor` runs out and it goes too. Only the speed gets a dash, on the road.
 - **Only live values make claims**: power direction, driving mode, and doors ignore old ones. An old "closed" is unknown.
 - **Values age by the page's own clock** too, so a silent app can't leave a frozen speed on screen.

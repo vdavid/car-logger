@@ -56,7 +56,7 @@
 
 			<section>
 				<div class="words">
-					<h3>Starting by myself</h3>
+					<h3>Starting by itself</h3>
 					<p>{autoStart.text}</p>
 				</div>
 				{#if autoStart.fix && !driving}
@@ -76,8 +76,8 @@
 				<Switch
 					label="Learning the door signals"
 					note={car.settings.learnDoors && car.learningPaused
-						? 'Something went wrong, so I’ll try again next time'
-						: 'I listen for a moment now and then while the car is on'}
+						? 'Something went wrong. The next try is on your next drive.'
+						: 'Listens for a moment now and then while the car is on'}
 					on={car.settings.learnDoors}
 					onchange={(on) => native?.saveSetting('learnDoors', on)}
 				/>
@@ -105,8 +105,8 @@
 
 		<div class="about">
 			<p>
-				I only read the car, and change nothing in it. Dimmed values are old, and what the car
-				doesn’t tell me isn’t shown. A door the car hasn’t told me about looks closed on the 3D car.
+				The app only reads the car, and changes nothing in it. Dimmed values are old, and what the
+				car doesn’t share isn’t shown. A door the app knows nothing about looks closed on the 3D car.
 				The energy view is simplified: a part of the engine’s power always goes through the
 				generator and the motor.
 			</p>
