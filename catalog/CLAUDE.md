@@ -1,0 +1,75 @@
+# Catalog
+
+`signals.json` says what to ask the car and how to read the answer. The format is in [docs/architecture.md](../docs/architecture.md), "Catalog".
+[probe.md](probe.md) is the checklist for trying it on the parked car.
+
+- After any edit, from `catalog/`: `go run ./validate` and `go test ./...` (Go 1.27.5: `mise x go@1.27.5 -- go …`).
+- `validate/catalog.go` `Decode` is the reference decoder, and its golden tests are what the Kotlin one should match. Every signal needs a golden decode.
+- A new service 01 PID also needs its answer length in `standardLengths`.
+- A Toyota-specific request becomes `verified` only after its value matched this car. Say in `source` when and against what.
+- Never add services beyond 01, 03, 07, 09, 21, and 22. The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
+
+## Which cars count as evidence
+
+The car is a 2019 Prius Plus (ZVW40/41, lithium battery): third-generation electronics, engine ECU at 7E0 and hybrid ECU at 7E2. Nothing public was recorded on one. Closest first:
+
+- 2012–2015 Prius v: same body and platform, US cars, NiMH battery.
+- 2015–2018 Auris hybrid (ZWE186): same engine and hybrid system, European, and built in the same years.
+- 2010–2015 Prius and 2011–2016 Lexus CT 200h: same generation.
+- 2012–2015 Prius plug-in: the only third-generation one with a lithium battery.
+- 2016 and newer Prius: a different generation. Its 7D2, 700, and 747 requests don't apply.
+
+## Sources
+
+- **OBDb** (`github.com/OBDb/Toyota-Prius`, `Toyota-Prius-v`, `Toyota-Auris`, `Lexus-CT-200h`), CC BY-SA 4.0. `tests/test_cases/<year>/command_support.yaml` says which requests a real car answered or refused, which matters more than the definitions. OBDb asks that anyone shipping a product with its data gets in touch first.
+- **vincent1449p's gen 3 sheet**, linked from PriusChat thread 98693, with names from Techstream. Its metric tab is what we used.
+- **ScanGauge's gen 3 X-Gauges** (`scangauge.com/support/x-gauge-commands/prius/`).
+- **opendbc** (`toyota_prius_2010_pt.dbc`, `generator/toyota/_toyota_2017.dbc`): what the car broadcasts unasked.
+
+OBDb's `fmt`, checked against its schema and `python/can/signals.py`: `bix` defaults to 0, counts from the first byte after the echo, most significant bit first. `sign` defaults to false, `mul` and `div` to 1, `add` to 0. Value = raw * mul / div + add, the same as ours. `filter` lists the years a request applies to, and `dbgfilter` the years nobody has confirmed.
+
+## Odometer: a real chance, not a sure thing
+
+7E0 `2128`, 24 bits, km. The scale is solid. Whether this car answers is open.
+
+- For: the Auris hybrid answers it for 2015, 2017, and 2018. On the 2018 one the reading rose by 16 while `0131` (km since codes were cleared) rose by 15, so the unit is km. That car's ECU names itself ZWE18#, 2ZR-FXE, European.
+- Against: the 2012, 2014, and 2015 Prius v refuse it, and so do the 2010, 2011, and 2013–2015 Prius and the 2011–2016 CT 200h.
+- No second source defines it. It isn't in vincent1449p's sheet or ScanGauge's list.
+
+If it's refused, in this order:
+
+1. `01A6`, the standard odometer (32 bits, 0.1 km). Newer Toyotas have it. Ask for it only if the `01A0` mask lists it.
+2. The broadcast frame 0x611, see below.
+3. `since_codes_cleared_km` plus one odometer reading typed in from the dashboard. It drifts, stops at 65,535 km, and resets when a workshop clears codes.
+
+## Doors, tailgate, hood, and gear: no request found, but a good lead
+
+No published request reads the door switches on this platform. OBDb, vincent1449p's sheet, ScanGauge, and a code search have none, so none is in `signals.json`.
+
+**The lead is listening.** These cars broadcast door state on the CAN pins of the OBD port, with no request needed. Bytes count from 0:
+
+- 0x620, byte 5: front left 0x20, front right 0x10, rear right 0x08, rear left 0x04. From opendbc's 2010 Prius file. Its newer Toyota file has the same bits, and a 2015 Highlander owner found the doors in 0x620 at the OBD port too. Tailgate and hood aren't in any of them; look at the neighboring bits.
+- 0x4A5, byte 5 on a 30-series Alphard: driver 0x80, passenger 0x40, rear right 0x20, rear left 0x10, tailgate 0x08 (ryojun.net). A different car, so a hint for the tailgate at most.
+- 0x127, byte 5, high four bits: gear, 0 P, 1 R, 2 N, 3 D, 4 B. From opendbc's 2010 Prius file.
+- 0x611, bytes 4–7: odometer. Byte 3 bits 0x06 are the unit: 1 km, 2 miles. The odometer comes from opendbc's newer Toyota file, the Alphard, and the Highlander, and isn't in the 2010 Prius file, which only has the unit.
+
+It takes `ATCRA620` and `ATMA`. The adapter only listens, and any character stops it. Two things to settle first, both outside this folder:
+
+- The command gate in `android/` refuses `ATMA`, on purpose.
+- The catalog format has no way to say "listen". It would need a request kind with a CAN ID and no command.
+
+**The other route is the body ECU**, at 750 with sub-address 40. opendbc lists a body control module there on newer Toyotas, answering the older protocol that service 21 belongs to. Which service 21 request holds the doors is unknown. It needs `ATCEA40`, which the gate refuses too, and the clone may not know it. ❌ The same address takes service 30, which moves the locks and windows.
+
+**Gear by request**: 7E2 `2141` holds four shift sensor voltages (bytes 0–3, raw * 4.98 / 255). There's no public table from voltage to P, R, N, D, B. The lever springs back, so it shows the lever and not the selected gear. The broadcast frame is better.
+
+## Doubts to settle in the car
+
+- **`hv_current_a` sign.** The contract wants positive for discharging, and the raw sign is taken to be that already. The evidence is indirect: a workshop's Toyota scan tool shows discharge as positive on a 2008 Prius (artsautomotive.com, "Hybrid battery testing"), and 7E2 `2198` gives the charging limit as negative power and the discharging limit as positive. If the car disagrees, use `"mul": -1` and `"add": 327.68`.
+- **`hv_current_a` source.** 218A may read 0 in N, because the inverter reports it. 7E2 `2198` has the pack's own sensor in its first 16 bits, same scale, in a two-frame answer.
+- **`hv_block_*`.** Every recording is from 14 NiMH blocks. A lithium plug-in showed 8 blocks of 7 cells at 24.8 V, and this pack has the same 56 cells.
+- **`fuel_pct`** assumes a 45 L tank. The gauge settles for a few seconds after start, so the first reading can be off.
+- **`fault_count` and `mil`** cover the engine ECU only.
+
+## Faster polling later
+
+7E2 `2101` carries speed, rpm, coolant, outside temperature, 12 V, battery charge, and km since codes were cleared in one four-frame answer, all from the ECU that also has the current. Once it's checked on the car it could replace seven requests and most header switches. Byte layout, from vincent1449p's sheet and matching OBDb's Prius v recordings: 3 outside (−40), 5 coolant (−40), 6–7 rpm (/4), 8 speed, 15–16 km since codes cleared, 19–20 12 V (/1000), 21 charge (*100/255).

@@ -1,0 +1,284 @@
+package main
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type Catalog struct {
+	Version  int       `json:"version"`
+	Requests []Request `json:"requests"`
+}
+
+type Request struct {
+	Header  string   `json:"header"`
+	Command string   `json:"command"`
+	Tier    string   `json:"tier"`
+	Status  string   `json:"status"`
+	Source  string   `json:"source"`
+	Signals []Signal `json:"signals"`
+}
+
+// Signal uses pointers so that a missing field is an error, never a silent zero.
+type Signal struct {
+	Key       string            `json:"key"`
+	Name      string            `json:"name"`
+	Unit      *string           `json:"unit"`
+	BitOffset *int              `json:"bit_offset"`
+	BitLength *int              `json:"bit_length"`
+	Signed    *bool             `json:"signed"`
+	Mul       *float64          `json:"mul"`
+	Div       *float64          `json:"div"`
+	Add       *float64          `json:"add"`
+	Min       *float64          `json:"min"`
+	Max       *float64          `json:"max"`
+	Map       map[string]string `json:"map"`
+	NullRaw   *int64            `json:"null_raw"`
+}
+
+const maxFastRequests = 3
+
+var (
+	headerPattern = regexp.MustCompile(`^7[0-9A-F]{2}$`)
+	keyPattern    = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+	// The only services this car may ever be asked for.
+	commandPattern = regexp.MustCompile(`^(01[0-9A-F]{2}|03|07|09[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})$`)
+
+	tiers    = []string{"fast", "medium", "slow", "once"}
+	statuses = []string{"standard", "verified", "candidate"}
+
+	openClosed = []string{"open", "closed"}
+	// What the UI expects from the text signals.
+	textValues = map[string][]string{
+		"mil": {"on", "off"}, "gear": {"P", "R", "N", "D", "B"},
+		"door_fl": openClosed, "door_fr": openClosed, "door_rl": openClosed, "door_rr": openClosed,
+		"tailgate": openClosed, "hood": openClosed,
+	}
+
+	// Data bytes in the answer to each service 01 PID the catalog uses, from SAE J1979.
+	standardLengths = map[string]int{
+		"0101": 4, "0104": 1, "0105": 1, "010C": 2, "010D": 1, "0131": 2, "0142": 2, "0146": 1, "015B": 1,
+	}
+)
+
+func Parse(data []byte) (*Catalog, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var c Catalog
+	if err := dec.Decode(&c); err != nil {
+		return nil, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, errors.New("content after the catalog object")
+	}
+	return &c, nil
+}
+
+// Validate returns every problem, so one run is enough to fix them all.
+func Validate(c *Catalog) []string {
+	var problems []string
+	report := func(where, format string, args ...any) {
+		problems = append(problems, where+": "+fmt.Sprintf(format, args...))
+	}
+
+	if c.Version != 1 {
+		report("catalog", "version is %d, expected 1", c.Version)
+	}
+	if len(c.Requests) == 0 {
+		report("catalog", "no requests")
+	}
+
+	requests, keys, fast := map[string]bool{}, map[string]bool{}, 0
+	for _, r := range c.Requests {
+		where := r.Header + " " + r.Command
+		if !headerPattern.MatchString(r.Header) {
+			report(where, "header isn't an 11-bit 7xx address in uppercase hex")
+		}
+		if !commandPattern.MatchString(r.Command) {
+			report(where, "command isn't an allowed read-only request")
+		}
+		if requests[where] {
+			report(where, "request appears twice")
+		}
+		requests[where] = true
+		if !slices.Contains(tiers, r.Tier) {
+			report(where, "unknown tier %q", r.Tier)
+		}
+		if r.Tier == "fast" {
+			fast++
+		}
+		if !slices.Contains(statuses, r.Status) {
+			report(where, "unknown status %q", r.Status)
+		}
+		if standard := strings.HasPrefix(r.Command, "01"); standard != (r.Status == "standard") {
+			report(where, "status %q doesn't fit: standard is for service 01, and only for it", r.Status)
+		}
+		if strings.TrimSpace(r.Source) == "" {
+			report(where, "no source")
+		}
+		if len(r.Signals) == 0 {
+			report(where, "no signals")
+		}
+		for i, s := range r.Signals {
+			at := where + " " + s.Key
+			if !keyPattern.MatchString(s.Key) {
+				report(at, "key isn't snake_case")
+			}
+			if keys[s.Key] {
+				report(at, "key appears twice")
+			}
+			keys[s.Key] = true
+			for _, p := range signalProblems(r, s) {
+				report(at, "%s", p)
+			}
+			for _, other := range r.Signals[:i] {
+				if partlyOverlaps(s, other) {
+					report(at, "partly overlaps %s", other.Key)
+				}
+			}
+		}
+	}
+	if fast > maxFastRequests {
+		report("catalog", "%d fast requests, at most %d keep up with the adapter", fast, maxFastRequests)
+	}
+	return problems
+}
+
+func signalProblems(r Request, s Signal) []string {
+	if s.Name == "" || s.Unit == nil || s.BitOffset == nil || s.BitLength == nil || s.Signed == nil ||
+		s.Mul == nil || s.Div == nil || s.Add == nil {
+		return []string{"a required field is missing"}
+	}
+	if *s.BitLength < 1 || *s.BitLength > 32 {
+		return []string{"bit_length is outside 1 to 32"}
+	}
+	if *s.Div == 0 || *s.Mul == 0 {
+		return []string{"mul and div can't be zero"}
+	}
+
+	var problems []string
+	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+
+	if *s.BitOffset < 0 {
+		add("bit_offset is negative")
+	}
+	// An ISO-TP message holds at most 4,095 bytes, echo included.
+	limit := 4095 - len(r.Command)/2
+	if strings.HasPrefix(r.Command, "01") {
+		var known bool
+		if limit, known = standardLengths[r.Command]; !known {
+			add("add the answer length of %s to standardLengths", r.Command)
+		}
+	}
+	if *s.BitOffset+*s.BitLength > limit*8 {
+		add("ends at bit %d, past the %d-byte answer", *s.BitOffset+*s.BitLength, limit)
+	}
+
+	rawMin, rawMax := rawRange(s)
+	if s.NullRaw != nil && (*s.NullRaw < rawMin || *s.NullRaw > rawMax) {
+		add("null_raw %d can't occur in %d bits", *s.NullRaw, *s.BitLength)
+	}
+	if s.Min != nil && s.Max != nil && *s.Min >= *s.Max {
+		add("min isn't below max")
+	}
+	low, high := scale(s, rawMin), scale(s, rawMax)
+	if low > high {
+		low, high = high, low
+	}
+	if s.Min != nil && *s.Min > high || s.Max != nil && *s.Max < low {
+		add("no raw value lands between min and max")
+	}
+
+	wanted, isText := textValues[s.Key]
+	if isText && len(s.Map) == 0 {
+		add("needs a map, since the UI expects text")
+	}
+	for raw, text := range s.Map {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || strconv.FormatInt(n, 10) != raw || n < rawMin || n > rawMax {
+			add("map key %q isn't a raw value in range", raw)
+		}
+		if text == "" || isText && !slices.Contains(wanted, text) {
+			add("map value %q isn't one the UI knows", text)
+		}
+	}
+	return problems
+}
+
+func rawRange(s Signal) (int64, int64) {
+	if *s.Signed {
+		return -(int64(1) << (*s.BitLength - 1)), int64(1)<<(*s.BitLength-1) - 1
+	}
+	return 0, int64(1)<<*s.BitLength - 1
+}
+
+func scale(s Signal, raw int64) float64 { return float64(raw)**s.Mul / *s.Div + *s.Add }
+
+// partlyOverlaps allows two signals on exactly the same bits: one raw value in two units.
+func partlyOverlaps(a, b Signal) bool {
+	if a.BitOffset == nil || a.BitLength == nil || b.BitOffset == nil || b.BitLength == nil {
+		return false
+	}
+	if *a.BitOffset == *b.BitOffset && *a.BitLength == *b.BitLength {
+		return false
+	}
+	return *a.BitOffset < *b.BitOffset+*b.BitLength && *b.BitOffset < *a.BitOffset+*a.BitLength
+}
+
+// Value is one decoded signal. Dropped says why there's no value to store.
+type Value struct {
+	Num     float64
+	Text    string
+	Dropped string
+}
+
+// Decode is the reference for how the app reads an answer: the reassembled payload, echo included, with no CAN ID
+// and no ISO-TP length bytes.
+func Decode(r Request, s Signal, answer string) (Value, error) {
+	payload, err := hex.DecodeString(strings.ReplaceAll(answer, " ", ""))
+	if err != nil {
+		return Value{}, err
+	}
+	echo, err := hex.DecodeString(r.Command)
+	if err != nil {
+		return Value{}, err
+	}
+	echo[0] += 0x40
+	if !bytes.HasPrefix(payload, echo) {
+		return Value{}, fmt.Errorf("answer % X doesn't start with % X", payload, echo)
+	}
+	data := payload[len(echo):]
+	if *s.BitOffset+*s.BitLength > len(data)*8 {
+		return Value{}, errors.New("answer is too short")
+	}
+	var raw int64
+	for bit := *s.BitOffset; bit < *s.BitOffset+*s.BitLength; bit++ {
+		raw = raw<<1 | int64(data[bit/8]>>(7-bit%8)&1)
+	}
+	if *s.Signed && raw>>(*s.BitLength-1) == 1 {
+		raw -= int64(1) << *s.BitLength
+	}
+	if s.NullRaw != nil && raw == *s.NullRaw {
+		return Value{Dropped: "null"}, nil
+	}
+	if len(s.Map) > 0 {
+		if text, ok := s.Map[strconv.FormatInt(raw, 10)]; ok {
+			return Value{Text: text}, nil
+		}
+		return Value{Dropped: "unmapped"}, nil
+	}
+	num := scale(s, raw)
+	if math.IsNaN(num) || s.Min != nil && num < *s.Min || s.Max != nil && num > *s.Max {
+		return Value{Num: num, Dropped: "out of range"}, nil
+	}
+	return Value{Num: num}, nil
+}
