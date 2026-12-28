@@ -27,6 +27,7 @@ Works on my car:
 - **Hybrid battery current and blocks**, so the app knows when the battery drives and when it charges
 - **Total km**. The value looks right, but I haven't compared it with the dashboard yet.
 - **It runs by itself.** It starts when the phone notices it's in a vehicle, stores everything offline, and uploads when it can.
+- **Away from the car**, it shows the last known values, the last trip, and where it's parked, on a small OpenStreetMap map. That part is new, and I haven't tried it on a drive yet.
 
 Not yet:
 
@@ -78,6 +79,7 @@ That's a full app without accounts, tokens, or a server. These files are optiona
 - `android/debug-token.txt`: turns on the debug server, which you (or your agent) need for trying requests on the car. Make it with `openssl rand -hex 32 > android/debug-token.txt`.
 - `android/local.settings`: your server's address, and a reading from your dashboard. Copy [`local.settings.example`](android/local.settings.example).
 - `android/upload-token.txt`: the server's write token.
+- `crmUrl` in `android/local.settings`, and `android/crm-car-token.txt`: shows maintenance, the service log, and fuel costs from a server of your own. Mine is my personal CRM, which isn't public, but [docs/architecture.md](docs/architecture.md) describes the page it needs.
 
 **The server** is one Go binary: `cd server && go build`, or use the `Dockerfile`. It takes its settings from the environment ([server/CLAUDE.md](server/CLAUDE.md)). The app only talks HTTPS, so put it behind something that does that. Keep it on a private network: it knows when you drive.
 
@@ -89,7 +91,8 @@ I wrote zero lines of this by hand, so I'd do the same with your version: clone 
 2. **The signals**: [`catalog/CLAUDE.md`](catalog/CLAUDE.md) says what my car answered and which cars are close relatives. Set everything Toyota-specific in `signals.json` back to `candidate`, since your car hasn't answered anything yet.
 3. **The first session in the car**: [`catalog/probe.md`](catalog/probe.md) is a checklist, parked, ~15 minutes.
 4. **The numbers that are about my car**: a 45 L tank (`fuel_pct` in the catalog), a 201.6 V battery (`ui/src/logic/power.ts`), and Stockholm time (`server/reads.go`).
-5. **The looks**: [`ui/model/CLAUDE.md`](ui/model/CLAUDE.md) builds the 3D car. Mine is black with my own rims.
+5. **The name on the map requests**: `userAgent` in [`MapTiles.kt`](android/app/src/main/kotlin/com/veszelovszki/car/core/MapTiles.kt). OpenStreetMap wants to know whose app is asking, so put your own repo there.
+6. **The looks**: [`ui/model/CLAUDE.md`](ui/model/CLAUDE.md) builds the 3D car. Mine is black with my own rims.
 
 A new signal goes like this:
 
@@ -108,6 +111,7 @@ An older or newer Prius may use different requests. The fourth generation (2016+
 - **If your agent suggests loosening it, say no.**
 - **Don't play with it while driving.** The app never needs a tap on the road.
 - **Unplug the adapter if the car shows warnings** it didn't have before. Some adapters and cars don't get along.
+- **The parking spot stays on the phone.** The app only looks for it if you allow the location. OpenStreetMap sees which area you look at.
 - **No warranty.** You use this at your own risk. The app can be wrong, so trust the dashboard.
 
 This is a hobby project. Toyota has nothing to do with it, and "Toyota" and "Prius" are their trademarks.
