@@ -130,3 +130,6 @@ interface TripSummary {
 ```
 
 `fault_codes` is a text signal: the codes, comma-separated (`P0A80,P0420`), empty text for none.
+
+More optional keys: `tire_fl_bar`, `tire_fr_bar`, `tire_rl_bar`, `tire_rr_bar`, `belt_driver` and `belt_passenger` (`on`, `off`), `lights` (`off`,
+`position`, `low`, `high`). An open trip also sends `settingsOpen(true)`, so Android's Back closes it.
