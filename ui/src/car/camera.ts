@@ -1,5 +1,7 @@
 /** The camera around the car, as numbers only. Radians; azimuth 0 looks at the front, 90° at the car's left. */
 
+import type { Openness, OpeningNode } from '../logic/doors';
+
 export interface View {
 	azimuth: number;
 	elevation: number;
@@ -14,6 +16,16 @@ const halfFov = Math.tan((verticalFovDegrees * degrees) / 2);
 /** From the front left when parked, from behind on the road, as the driver sits. */
 export const parkedView: View = { azimuth: 38 * degrees, elevation: 11 * degrees, zoom: 1.16 };
 export const drivingView: View = { azimuth: 205 * degrees, elevation: 15 * degrees, zoom: 1.35 };
+
+/** Parked, the car turns to show what's open: its right side, or its back. Otherwise it stays. */
+export function viewOf(doors: Record<OpeningNode, Openness>): View {
+	const open = (...nodes: OpeningNode[]) => nodes.some((node) => doors[node] === 'open');
+	const back = open('tailgate') && !open('hood');
+	const side = open('door-fr', 'door-rr') && !open('door-fl', 'door-rl') ? -1 : 1;
+	// A raised tailgate makes the car longer.
+	const zoom = back ? 1 : parkedView.zoom;
+	return { ...parkedView, azimuth: (back ? 145 * degrees : parkedView.azimuth) * side, zoom };
+}
 
 const radiansPerPixel = 0.008;
 

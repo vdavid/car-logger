@@ -4,10 +4,10 @@
 	import CarView from './car/CarView.svelte';
 	import type { ModelCredit } from './car/scene';
 	import Info from './Info.svelte';
-	import { doorsLine, openness } from './logic/doors';
+	import { doorsLine, openings, openness } from './logic/doors';
 	import * as format from './logic/format';
 	import { nextMode, parked, type Mode } from './logic/mode';
-	import { barShare, engineOn, powerFlow } from './logic/power';
+	import { barShare, engineOn, packVolts, powerFlow } from './logic/power';
 	import { clock, read } from './logic/reading';
 	import { screenFor } from './logic/screen';
 	import Stat from './Stat.svelte';
@@ -46,6 +46,8 @@
 	const awake = $derived(phase === 'live' || driving);
 	$effect(() => window.CarNative?.setKeepScreenOn(awake));
 
+	/** A signal the car never sent leaves no gap. One that stopped coming gets a dash. */
+	const has = (key: string) => car?.signals[key] !== undefined;
 	const get = (key: string) => read(car, key, now);
 	const screen = $derived(screenFor(phase, driving));
 	const notice = $derived(screen.message);
@@ -65,9 +67,18 @@
 	const engine = $derived(engineOn(rpm));
 	/** The tile may show the last known one, dimmed. The power flow may not. */
 	const lastEngine = $derived(rpm.kind === 'missing' ? undefined : (rpm.num ?? 0) > 0);
-	const flow = $derived(powerFlow(get('hv_current_a'), rpm, speed));
+	const current = $derived(get('hv_current_a'));
+	const flow = $derived(
+		powerFlow(current, rpm, speed, packVolts(low, high, get('hv_block_count')))
+	);
 	const doors = $derived(openness(car, now));
-	const doorsText = $derived(doorsLine(doors));
+	const doorsKnown = $derived(openings.some(({ key }) => has(key)));
+	const doorsText = $derived(
+		doorsKnown
+			? doorsLine(doors)
+			: { text: driving || phase !== 'live' ? '' : 'I can’t read the doors yet', open: false }
+	);
+	const cleared = $derived(get('since_codes_cleared_km'));
 	const trip = $derived(format.tripKm(car?.trip?.startKm, odo));
 	const upload = $derived(car ? format.upload(car.upload, now) : null);
 	const hot = $derived(coolant.kind !== 'missing' && (coolant.num ?? 0) >= 110);
@@ -97,10 +108,12 @@
 		<section class="speed">
 			<p class={['big', { old: speed.kind === 'old' }]}>{format.numberOr(speed)}</p>
 			<p class="unit">km/h<br /><small>{format.ageOf(speed) ?? ''}</small></p>
-			<p class={['gear', { old: gear.kind === 'old' }]}>
-				{gear.kind === 'missing' ? format.dash : (gear.text ?? format.dash)}
-				<span>Gear</span>
-			</p>
+			{#if has('gear')}
+				<p class={['gear', { old: gear.kind === 'old' }]}>
+					{gear.kind === 'missing' ? format.dash : (gear.text ?? format.dash)}
+					<span>Gear</span>
+				</p>
+			{/if}
 		</section>
 	{/if}
 
@@ -133,19 +146,24 @@
 				{format.numberOr(charge)}<span>%</span>
 			</p>
 			<div class="flow {flow.direction}">
-				<p>
-					<span>{flow.text}</span>
-					{#if flow.direction === 'in' || flow.direction === 'out'}
-						<span class="kw">about {format.number(flow.kw)} kW</span>
-					{/if}
-				</p>
-				<div class="bar" aria-hidden="true">
-					<i style:width="{barShare(flow.kw) * 50}%"></i>
-				</div>
-				<p class="ends">
-					<span>{format.ageOf(charge) ? `Charge: ${format.ageOf(charge)}` : 'Charging'}</span>
-					<span>In use</span>
-				</p>
+				{#if current.kind === 'missing'}
+					<p>Hybrid battery</p>
+					<p class="ends">{format.ageOf(charge) ?? ''}</p>
+				{:else}
+					<p>
+						<span>{flow.text}</span>
+						{#if flow.direction === 'in' || flow.direction === 'out'}
+							<span class="kw">{format.number(flow.kw, flow.kw < 10 ? 1 : 0)} kW</span>
+						{/if}
+					</p>
+					<div class="bar" aria-hidden="true">
+						<i style:width="{barShare(flow.kw) * 50}%"></i>
+					</div>
+					<p class="ends">
+						<span>{format.ageOf(charge) ? `Charge: ${format.ageOf(charge)}` : 'Charging'}</span>
+						<span>In use</span>
+					</p>
+				{/if}
 			</div>
 		</section>
 
@@ -165,22 +183,26 @@
 				warn={hot}
 			/>
 			<Stat label="12 V battery" reading={volts} value={format.numberOr(volts, 1)} unit="V" />
-			<Stat label="Fuel" reading={fuel} value={format.numberOr(fuel)} unit="%" />
+			{#if has('fuel_pct')}
+				<Stat label="Fuel" reading={fuel} value={format.numberOr(fuel)} unit="%" />
+			{:else}
+				<Stat label="Outside" reading={outside} value={format.numberOr(outside)} unit="°C" />
+			{/if}
 		</dl>
 	{/if}
 
 	{#if !driving && car}
 		<dl class="details">
-			{#if !notice}
+			{#if !notice && spread}
 				<div>
 					<dt>Battery blocks</dt>
-					<dd class={{ old: !!spread?.age }}>
-						{#if spread}
-							{format.number(spread.low, 2)}–{format.number(spread.high, 2)} V
-							<span>{spread.age ?? `${format.number(spread.high - spread.low, 2)} V apart`}</span>
-						{:else}{format.dash}{/if}
+					<dd class={{ old: !!spread.age }}>
+						{format.number(spread.low, 2)}–{format.number(spread.high, 2)} V
+						<span>{spread.age ?? `${format.number(spread.high - spread.low, 2)} V apart`}</span>
 					</dd>
 				</div>
+			{/if}
+			{#if !notice && has('fuel_pct') && has('outside_c')}
 				<div>
 					<dt>Outside</dt>
 					<dd class={{ old: outside.kind === 'old' }}>
@@ -189,21 +211,29 @@
 					</dd>
 				</div>
 			{/if}
-			<div>
-				<dt>Fault codes</dt>
-				<dd class={{ warn: faults.bad, old: !!faults.age }}>
-					{faults.text} <span>{faults.age ?? ''}</span>
-				</dd>
-			</div>
-			<div>
-				<dt>This trip</dt>
-				<dd>
-					{trip === undefined ? format.dash : `${format.number(trip)} km`}
-					<span>
-						{car.trip ? `started ${format.ago(Math.max(0, now - car.trip.startedAt))}` : ''}
-					</span>
-				</dd>
-			</div>
+			{#if !notice || faults.text !== format.dash}
+				<div>
+					<dt>Fault codes</dt>
+					<dd class={{ warn: faults.bad, old: !!faults.age }}>
+						{faults.text}
+						<span>
+							{faults.age ??
+								(!faults.bad && faults.text !== format.dash && cleared.kind !== 'missing'
+									? `cleared ${format.numberOr(cleared)} km ago`
+									: '')}
+						</span>
+					</dd>
+				</div>
+			{/if}
+			{#if trip !== undefined && car.trip}
+				<div>
+					<dt>This trip</dt>
+					<dd>
+						{format.number(trip)} km
+						<span>started {format.ago(Math.max(0, now - car.trip.startedAt))}</span>
+					</dd>
+				</div>
+			{/if}
 			<div>
 				<dt>Upload</dt>
 				<dd>{upload?.main} <span>{upload?.note ?? ''}</span></dd>
@@ -367,6 +397,7 @@
 		margin: 0 calc(-1 * var(--gap));
 	}
 	.doors {
+		min-height: calc(1.35em + 8px);
 		padding-bottom: 8px;
 		color: var(--quiet);
 		text-align: center;

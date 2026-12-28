@@ -3,7 +3,7 @@ import type { CarState, Phase, Signal } from '../bridge';
 import { doorsLine, openness } from './doors';
 import { ago, dash, faults, number, numberOr, odometer, tripKm, upload } from './format';
 import { lostFor, nextMode, parked, stillFor } from './mode';
-import { barShare, engineOn, powerFlow } from './power';
+import { barShare, engineOn, packVolts, powerFlow } from './power';
 import { clock, liveFor, read, shownFor, type Reading } from './reading';
 import { screenFor } from './screen';
 
@@ -107,7 +107,7 @@ describe('formatting', () => {
 });
 
 describe('power flow', () => {
-	const flow = (amps: Reading, rpm: Reading, speed: Reading) => powerFlow(amps, rpm, speed);
+	const flow = (amps: Reading, rpm: Reading, speed: Reading) => powerFlow(amps, rpm, speed, 200);
 	it('takes a positive current as leaving the battery', () => {
 		expect(flow(live(50), live(0), live(40))).toMatchObject({
 			direction: 'out',
@@ -130,9 +130,13 @@ describe('power flow', () => {
 		expect(flow({ kind: 'old', num: 50, age: 9000 }, live(0), live(0)).direction).toBe('unknown');
 	});
 	it('estimates kilowatts and stops the bar at its end', () => {
-		expect(flow(live(-50), live(0), live(50)).kw).toBeCloseTo(10.08);
+		expect(flow(live(-50), live(0), live(50)).kw).toBeCloseTo(10);
 		expect(barShare(15)).toBe(0.5);
 		expect(barShare(80)).toBe(1);
+	});
+	it('adds up the blocks, and falls back to the nominal voltage', () => {
+		expect(packVolts(live(25.57), live(25.77), live(8))).toBeCloseTo(205.36);
+		expect(packVolts(live(25.57), live(25.77), missing)).toBeCloseTo(201.6);
 	});
 	it('does not guess about the engine', () => {
 		expect(engineOn(live(0))).toBe(false);
@@ -221,6 +225,8 @@ describe('doors', () => {
 			text: 'Tailgate open',
 			open: true
 		});
-		expect(doorsLine(doors('open', 0, ['door_fl', 'hood'])).text).toBe('2 open');
+		expect(doorsLine(doors('open', 0, ['door_fl', 'hood'])).text).toBe(
+			'Front left door and hood open'
+		);
 	});
 });

@@ -10,15 +10,17 @@ const tiers: Record<string, Tier> = {
 	hv_current_a: 'fast',
 	hv_soc_pct: 'medium',
 	coolant_c: 'medium',
-	battery_12v: 'medium',
+	battery_12v: 'slow',
 	hv_block_min_v: 'medium',
 	hv_block_max_v: 'medium',
 	outside_c: 'slow',
 	fuel_pct: 'slow',
-	engine_load_pct: 'fast',
+	engine_load_pct: 'medium',
 	odometer_km: 'once',
-	mil: 'once',
-	fault_count: 'once'
+	hv_block_count: 'medium',
+	since_codes_cleared_km: 'slow',
+	mil: 'slow',
+	fault_count: 'slow'
 };
 const minute = 60_000;
 const hour = 60 * minute;
@@ -50,22 +52,29 @@ function make(
 	};
 }
 
-const ready: Values = {
+/** What the real car answers today, parked and ready. */
+const real: Values = {
 	speed_kmh: 0,
 	rpm: 0,
-	gear: 'P',
-	coolant_c: 82,
-	outside_c: -3,
-	battery_12v: 14.2,
+	coolant_c: 73,
+	outside_c: 4,
+	battery_12v: 14.65,
 	odometer_km: 380_123,
-	fuel_pct: 64,
-	hv_soc_pct: 58,
-	hv_current_a: 3.2,
-	hv_block_min_v: 14.62,
-	hv_block_max_v: 14.67,
+	hv_soc_pct: 45,
+	hv_current_a: 2.1,
+	hv_block_min_v: 25.57,
+	hv_block_max_v: 25.77,
+	hv_block_count: 8,
+	since_codes_cleared_km: 1840,
 	mil: 'off',
 	fault_count: 0
 };
+/** The same with everything the contract knows, as if we'd found it all. */
+const ready: Values = { ...real, gear: 'P', fuel_pct: 64 };
+/** Not verified on the car yet, so the app doesn't ask for them on the road. */
+const parkedOnly = ['hv_current_a', 'hv_block_min_v', 'hv_block_max_v', 'hv_block_count'];
+const without = (values: Values, keys: string[]): Values =>
+	Object.fromEntries(Object.entries(values).filter(([key]) => !keys.includes(key)));
 const closed: Values = Object.fromEntries(openings.map(({ key }) => [key, 'closed']));
 const trip = (now: number, t: number, km: number) => ({
 	id: 'sim',
@@ -94,6 +103,11 @@ export const scenes: Record<string, SceneMaker> = {
 	'adapter-only': (_, now) =>
 		make(now, 'adapter-only', ready, { age: 26 * minute, detail: 'Next try in 10 seconds.' }),
 	stopped: (_, now) => make(now, 'stopped', ready, { age: 2 * hour }),
+	'real-parked': (t, now) => make(now, 'live', real, { trip: trip(now, t, 23) }),
+	'real-driving': (t, now) =>
+		make(now, 'live', without({ ...real, ...city(t) }, ['gear', ...parkedOnly]), {
+			trip: trip(now, t, 6)
+		}),
 	'cold-start': (t, now) =>
 		make(
 			now,

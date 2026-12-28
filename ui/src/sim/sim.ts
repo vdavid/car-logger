@@ -3,8 +3,8 @@ import { scenes } from './scenes';
 
 export function install() {
 	const query = new URLSearchParams(location.search);
-	const name = query.get('scene') ?? 'city';
-	const scene = scenes[name] ?? scenes.city;
+	const name = query.get('scene') ?? 'real-parked';
+	const scene = scenes[name] ?? scenes['real-parked'];
 	const held = query.has('t') ? Number(query.get('t')) : undefined;
 	const start = Date.now();
 	const send = () => {

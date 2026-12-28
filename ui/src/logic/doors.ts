@@ -29,7 +29,9 @@ export function doorsLine(all: Record<OpeningNode, Openness>): { text: string; o
 	const open = named('open');
 	const unknown = named('unknown');
 	if (open.length === 1) return { text: `${open[0].name} open`, open: true };
-	if (open.length > 1) return { text: `${open.length} open`, open: true };
+	if (open.length === 2)
+		return { text: `${open[0].name} and ${open[1].name.toLowerCase()} open`, open: true };
+	if (open.length > 2) return { text: `${open.length} open`, open: true };
 	if (unknown.length === 0) return { text: 'All doors closed', open: false };
 	if (unknown.length === openings.length) return { text: 'Doors unknown', open: false };
 	if (unknown.length === 1) return { text: `${unknown[0].name} unknown`, open: false };

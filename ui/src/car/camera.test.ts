@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { distance, drivingView, ease, nearestTurn, parkedView, turned } from './camera';
+import { openness } from '../logic/doors';
+import { distance, drivingView, ease, nearestTurn, parkedView, turned, viewOf } from './camera';
 
 it('lands exactly, so drawing stops', () => {
 	let value = 0;
@@ -16,6 +17,16 @@ it('takes the short way back after a few turns', () => {
 	expect(
 		Math.abs(nearestTurn(spun.azimuth, drivingView).azimuth - spun.azimuth)
 	).toBeLessThanOrEqual(Math.PI);
+});
+it('turns to what is open, and stays put otherwise', () => {
+	const closed = openness(null, 0);
+	expect(viewOf(closed)).toEqual(parkedView);
+	expect(viewOf({ ...closed, 'door-fl': 'open' })).toEqual(parkedView);
+	expect(viewOf({ ...closed, 'door-rr': 'open' }).azimuth).toBeLessThan(0);
+	expect(Math.cos(viewOf({ ...closed, tailgate: 'open' }).azimuth)).toBeLessThan(0);
+	expect(Math.cos(viewOf({ ...closed, tailgate: 'open', hood: 'open' }).azimuth)).toBeGreaterThan(
+		0
+	);
 });
 it('never goes under the ground', () => {
 	expect(turned(parkedView, 0, -5000).elevation).toBeGreaterThan(0);

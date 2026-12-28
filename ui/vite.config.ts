@@ -1,5 +1,5 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 // `wasm-unsafe-eval` is for the model's meshopt decoder, a small WebAssembly module inside the bundle.
 const policy =
@@ -7,6 +7,8 @@ const policy =
 
 export default defineConfig({
 	base: './',
+	// `model/` is its own package, with its own test runner.
+	test: { include: ['src/**/*.test.ts'] },
 	plugins: [
 		svelte(),
 		{

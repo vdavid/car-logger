@@ -4,9 +4,16 @@ import { homedir } from 'node:os';
 import { chromium } from 'playwright-core';
 
 const [out = 'screenshots', ...only] = process.argv.slice(2);
-const at = { 'cold-start': 40, city: 26, motorway: 12, fault: 14, 'link-lost': 13 };
+const at = {
+	'cold-start': 40,
+	city: 26,
+	'real-driving': 14,
+	motorway: 12,
+	fault: 14,
+	'link-lost': 13
+};
 const all = [
-	'starting no-permission bluetooth-off not-paired connecting adapter-only stopped cold-start parked city motorway',
+	'real-parked real-driving starting no-permission bluetooth-off not-paired connecting adapter-only stopped cold-start parked city motorway',
 	'fault link-lost stale-values offline-queue open-door-fl open-door-fr open-door-rl open-door-rr open-tailgate open-hood open-all'
 ].flatMap((line) => line.split(' '));
 

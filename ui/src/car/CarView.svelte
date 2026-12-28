@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { openings, type Openness, type OpeningNode } from '../logic/doors';
-	import { drivingView, parkedView } from './camera';
-	import type { CarScene, ModelCredit, Place } from './scene';
+	import { drivingView, viewOf } from './camera';
+	import type { CarScene, ModelCredit } from './scene';
 
 	interface Props {
 		driving: boolean;
@@ -13,23 +13,23 @@
 
 	let box: HTMLDivElement;
 	let scene = $state.raw<CarScene | null>(null);
-	let places = $state.raw<Record<OpeningNode, Place> | null>(null);
 	let failed = $state(false);
 	/** A lost canvas can't be used again, so each attempt gets a new one. */
 	let attempt = $state(0);
 	let losses = 0;
 
-	const open = $derived(openings.filter(({ node }) => doors[node] === 'open'));
 	const calm = () => driving || matchMedia('(prefers-reduced-motion: reduce)').matches;
-	const home = $derived(driving ? drivingView : parkedView);
+	const home = $derived(driving ? drivingView : viewOf(doors));
 
 	function show(canvas: HTMLCanvasElement) {
 		const abort = new AbortController();
 		let made: CarScene | null = null;
 		const lost = (event: Event) => {
 			event.preventDefault();
-			// Android takes the context from an app in the background now and then.
-			if (++losses <= 3) attempt++;
+			// Android takes the context from an app in the background now and then: make it again on coming back.
+			if (document.hidden)
+				document.addEventListener('visibilitychange', () => attempt++, { once: true });
+			else if (++losses <= 3) attempt++;
 			else failed = true;
 		};
 		canvas.addEventListener('webglcontextlost', lost);
@@ -42,8 +42,7 @@
 					view: home,
 					width: box.clientWidth,
 					height: box.clientHeight,
-					signal: abort.signal,
-					onframe: (next) => (places = next)
+					signal: abort.signal
 				});
 				if (abort.signal.aborted) return made.dispose();
 				made.setVisible(!document.hidden);
@@ -68,9 +67,19 @@
 	const doorsKey = $derived(openings.map(({ node }) => doors[node]).join());
 	$effect(() => {
 		void doorsKey;
-		scene?.setDoors(doors, calm());
+		scene?.setDoors(
+			untrack(() => doors),
+			untrack(calm)
+		);
 	});
-	$effect(() => scene?.setView(home, matchMedia('(prefers-reduced-motion: reduce)').matches));
+	$effect(() => {
+		void doorsKey;
+		void driving;
+		scene?.setView(
+			untrack(() => home),
+			matchMedia('(prefers-reduced-motion: reduce)').matches
+		);
+	});
 
 	onMount(() => {
 		const resize = new ResizeObserver(() => scene?.setSize(box.clientWidth, box.clientHeight));
@@ -129,13 +138,6 @@
 		{#key attempt}
 			<canvas {@attach show}></canvas>
 		{/key}
-		{#if places}
-			{#each open as { node, name } (node)}
-				<span class="marker" style:transform="translate({places[node].x}px, {places[node].y}px)">
-					<span class="name">{name} open</span>
-				</span>
-			{/each}
-		{/if}
 	{/if}
 </div>
 
@@ -156,31 +158,6 @@
 			linear-gradient(transparent, #000 12%, #000 78%, transparent),
 			linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
 		mask-composite: intersect;
-	}
-	.marker {
-		position: absolute;
-		top: -9px;
-		left: -9px;
-		width: 18px;
-		height: 18px;
-		border: 3px solid var(--page);
-		border-radius: 50%;
-		background: var(--warn);
-		outline: 2px solid var(--warn);
-		pointer-events: none;
-	}
-	.name {
-		position: absolute;
-		bottom: 20px;
-		left: 50%;
-		transform: translateX(-50%);
-		padding: 4px 10px;
-		border-radius: 6px;
-		background: var(--warn);
-		color: var(--page);
-		font-size: 15px;
-		font-weight: 600;
-		white-space: nowrap;
 	}
 	.failed {
 		position: absolute;

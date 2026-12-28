@@ -15,7 +15,6 @@ import {
 	PerspectiveCamera,
 	PlaneGeometry,
 	PMREMGenerator,
-	Quaternion,
 	Scene,
 	Vector3,
 	WebGLRenderer,
@@ -25,7 +24,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { openings, type Openness, type OpeningNode } from '../logic/doors';
 import { distance, ease, nearestTurn, turned, verticalFovDegrees, type View } from './camera';
-import modelUrl from './prius-plus.glb?url';
+import modelUrl from '../../model/prius-plus.glb?url';
 
 /** What the model file says about its author. The license wants it shown. */
 export interface ModelCredit {
@@ -34,11 +33,6 @@ export interface ModelCredit {
 	source?: string;
 	license?: string;
 	changes?: string;
-}
-
-export interface Place {
-	x: number;
-	y: number;
 }
 
 export interface CarScene {
@@ -59,32 +53,21 @@ interface Options {
 	width: number;
 	height: number;
 	signal: AbortSignal;
-	/** After each frame: where each opening is, in CSS pixels. */
-	onframe: (places: Record<OpeningNode, Place>) => void;
 }
-
-/** Where an opening's label points, in meters: wheels on y = 0, front toward +z, the car's left toward +x. */
-const labelSpots: Record<OpeningNode, readonly [number, number, number]> = {
-	'door-fl': [0.88, 0.85, 0.5],
-	'door-fr': [-0.88, 0.85, 0.5],
-	'door-rl': [0.88, 0.85, -0.55],
-	'door-rr': [-0.88, 0.85, -0.55],
-	tailgate: [0, 1.15, -2.1],
-	hood: [0, 0.98, 1.6]
-};
 
 interface Hinged {
 	node: Object3D;
 	axis: Vector3;
 	angle: number;
-	rest: Quaternion;
+	/** Its dark back, and the frame it leaves on the car. Closed, they show as a thin line, so they're hidden. */
+	insides: Object3D[];
 	open: number;
 	goal: number;
 }
 
 /** Throws when WebGL isn't available or the model can't be loaded, with nothing left behind. */
 export async function createCarScene(options: Options): Promise<CarScene> {
-	const { canvas, signal, onframe } = options;
+	const { canvas, signal } = options;
 	const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(verticalFovDegrees, 1, 0.1, 80);
@@ -138,7 +121,9 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				node,
 				axis: new Vector3().fromArray(hinge).normalize(),
 				angle: openAngle,
-				rest: node.quaternion.clone(),
+				insides: [`inner-${name}`, `opening-${name}`]
+					.map((inside) => gltf.scene.getObjectByName(inside))
+					.filter((inside) => inside !== undefined),
 				open: 0,
 				goal: 0
 			});
@@ -160,12 +145,12 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		let visible = true;
 		let size = { width: options.width || 1, height: options.height || 1 };
 		let last = 0;
-		const point = new Vector3();
-		const swing = new Quaternion();
 
 		const pose = () => {
-			for (const { node, axis, angle, rest, open } of hinged.values())
-				node.quaternion.copy(rest).premultiply(swing.setFromAxisAngle(axis, angle * open));
+			for (const { node, axis, angle, insides, open } of hinged.values()) {
+				node.quaternion.setFromAxisAngle(axis, angle * open);
+				for (const inside of insides) inside.visible = open > 0;
+			}
 		};
 		const step = (elapsed: number): boolean => {
 			let moving = false;
@@ -199,16 +184,6 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			camera.lookAt(0, 0.7, 0);
 			camera.updateMatrixWorld();
 			renderer.render(scene, camera);
-
-			const places = {} as Record<OpeningNode, Place>;
-			for (const { node } of openings) {
-				point.set(...labelSpots[node]).project(camera);
-				places[node] = {
-					x: ((point.x + 1) / 2) * size.width,
-					y: ((1 - point.y) / 2) * size.height
-				};
-			}
-			onframe(places);
 			if (moving) invalidate();
 		};
 		const invalidate = () => {
@@ -272,13 +247,15 @@ const kinds = [
 	'lens',
 	'bezel',
 	'badge',
-	'trim'
+	'trim',
+	'inner',
+	'opening'
 ] as const;
 type Kind = (typeof kinds)[number] | 'glassRear' | 'lensRed' | 'lightFront' | 'lightRear';
 
 /**
- * A part's material comes from its name: `glass-rear`, `rim-winter-fl`. A door's parts carry the same words, next to
- * the door's own name. A door without any is paint, and an unknown part is trim, so nothing is ever missing.
+ * A part's material comes from its name: `glass-rear-door-rl`, `rim-winter-fl`. An unknown one is trim, so nothing is
+ * ever missing.
  */
 function kindOf(mesh: Mesh): Kind {
 	const name = mesh.name;
@@ -287,9 +264,7 @@ function kindOf(mesh: Mesh): Kind {
 	if (name.includes('lights-front')) return 'lightFront';
 	if (name.includes('lights-rear')) return 'lightRear';
 	const words = name.split(/[-_]/);
-	const known = kinds.find((kind) => words.includes(kind));
-	if (known) return known;
-	return openings.some(({ node }) => name.startsWith(node)) ? 'body' : 'trim';
+	return kinds.find((kind) => words[0] === kind) ?? 'trim';
 }
 
 /** What's inside first, then the see-through skins over it. */
@@ -327,6 +302,8 @@ function createMaterials() {
 		bezel: new MeshStandardMaterial({ color: '#8d9296', metalness: 0.7, roughness: 0.35 }),
 		badge: new MeshStandardMaterial({ color: '#2f62a8', metalness: 0.5, roughness: 0.3 }),
 		lensRed: skin('#a01218', 0.85),
+		inner: new MeshStandardMaterial({ color: '#101113', roughness: 1 }),
+		opening: new MeshStandardMaterial({ color: '#101113', roughness: 1 }),
 		interior: new MeshStandardMaterial({ color: '#4b4843', roughness: 1 }),
 		// Not lit: nothing tells us whether the lights are on.
 		lightFront: new MeshStandardMaterial({ color: '#d8dfe4', roughness: 0.25 }),
