@@ -4,7 +4,7 @@
 	interface Props {
 		label: string;
 		value: string;
-		note?: string;
+		note?: string | Snippet;
 		old?: boolean;
 		warn?: boolean;
 		children?: Snippet;
@@ -15,7 +15,11 @@
 <div class="row">
 	<dt>{label}</dt>
 	<dd class={{ old, warn }}>{value}</dd>
-	{#if note}<dd class="note">{note}</dd>{/if}
+	{#if note}
+		<dd class="note">
+			{#if typeof note === 'string'}{note}{:else}{@render note()}{/if}
+		</dd>
+	{/if}
 	{@render children?.()}
 </div>
 

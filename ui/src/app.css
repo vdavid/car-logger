@@ -12,6 +12,13 @@
 	--warn: #ff8a70;
 	/** Needs something before long. Paler than the fuel's amber. */
 	--soon: #f7e08c;
+	/** Low, middling, and high against the car's own history, for the fuel numbers. */
+	--scale-low: #52d17c;
+	--scale-mid: #f5d04e;
+	--scale-high: #ff6b5e;
+	/** The seasons behind the consumption chart. */
+	--winter: #3f8cff;
+	--summer: #ff4d3d;
 	color-scheme: dark;
 	background: var(--page);
 	color: var(--ink);

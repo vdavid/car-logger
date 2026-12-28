@@ -118,7 +118,7 @@
 						{#if trip.maxKmh}<Row label="Top speed" value="{number(trip.maxKmh)} km/h" />{/if}
 						{#if trip.fuelL !== undefined}<Row
 								label="Fuel"
-								value="{number(trip.fuelL, 1)} L"
+								value="{number(trip.fuelL, 1)} l"
 							/>{/if}
 						{#if trip.socStart !== undefined && trip.socEnd !== undefined}
 							<Row

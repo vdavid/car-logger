@@ -1,5 +1,14 @@
 [
 	{
+		"version": "0.7.2",
+		"notes": [
+			"The Fuel view has a chart of the consumption over time, with the winters in blue and the summers in red. Slide a finger along it to see each tank.",
+			"Consumption and fuel prices go from green over yellow to red, compared with the car’s own history.",
+			"Prices are in kr, and liters have a lowercase l.",
+			"The settings cog looks like a real cog, with its hole in the middle."
+		]
+	},
+	{
 		"version": "0.7.1",
 		"notes": [
 			"The app has an icon of its own: the Toyota emblem over the Prius v badge. With themed icons, it takes your wallpaper’s colors."

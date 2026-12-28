@@ -157,10 +157,10 @@ export function crmCar(answer: unknown): CrmCar | undefined {
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 const about = (estimated: boolean, words: string) => (estimated ? `about ${words}` : words);
 
-/** 1 234 SEK, 18.40 SEK. The small change of a big sum says nothing. */
+/** 1 234 kr, 18.40 kr, but 18.40 EUR. The small change of a big sum says nothing. */
 export function money(amount: number, currency: string, decimals?: number): string {
 	const digits = decimals ?? (Math.abs(amount) >= 100 || Number.isInteger(amount) ? 0 : 2);
-	return `${number(amount, digits)} ${currency}`.trimEnd();
+	return `${number(amount, digits)} ${currency === 'SEK' ? 'kr' : currency}`.trimEnd();
 }
 export const costText = (amount: number, currency: string) =>
 	amount === 0 ? 'Free' : money(amount, currency);
@@ -213,7 +213,7 @@ export const itemText = (item: Item, car: CrmCar, now: number) =>
 	leftText(item, car, now) ??
 	(item.state === 'overdue' ? 'Overdue' : item.state === 'soon' ? 'Soon' : 'Fine');
 
-/** “Replace.”, “Last 2025-03-20, 109 000 km.”, “About 500 SEK.” In parts, since a line may only break between them. */
+/** “Replace.”, “Last 2025-03-20, 109 000 km.”, “About 500 kr.” In parts, since a line may only break between them. */
 export function itemNote({ action, last, costEstimate, currency }: Item): string[] {
 	const parts = [
 		action && capital(action),
@@ -248,7 +248,7 @@ export function copyAge(crm: Crm | null, now: number): string | undefined {
 	return age > (crm.problem ? hour : 24 * hour) ? `Copied from the CRM ${ago(age)}` : undefined;
 }
 
-export const consumptionText = (value: number) => `${number(value, 1)} L/100 km`;
+export const consumptionText = (value: number) => `${number(value, 1)} l/100 km`;
 export const costsText = (costs: { currency: string; total: number }[]) =>
 	costs.map(({ total, currency }) => money(total, currency)).join(' and ');
 export const hasFuel = (car: CrmCar | undefined) =>

@@ -8,6 +8,8 @@
 		type CrmCar
 	} from '../logic/crm';
 	import { number } from '../logic/format';
+	import { consumptionPoints, priceScale, scaleColor, scaleOf } from '../logic/fuel';
+	import FuelChart from './FuelChart.svelte';
 	import Heading from './Heading.svelte';
 	import More from './More.svelte';
 	import Row from './Row.svelte';
@@ -16,6 +18,11 @@
 	const first = 5;
 	let all = $state(false);
 	const shown = $derived(all ? car.fuelings : car.fuelings.slice(0, first));
+	const scale = $derived(scaleOf(car.fuelings.map(({ consumption }) => consumption)));
+	const prices = $derived(
+		new Map(car.fuelings.map(({ currency }) => [currency, priceScale(car.fuelings, currency)]))
+	);
+	const points = $derived(consumptionPoints(car.fuelings));
 	const years = $derived(car.years.toReversed());
 	const fuelOf = (costs: CrmCar['perKm'], decimals?: number) =>
 		costs
@@ -28,7 +35,7 @@
 	<div class="top">
 		{#if age}<p class="age">{age}</p>{/if}
 		{#if car.consumption !== undefined}
-			<h1>{number(car.consumption, 1)}<span>L/100 km</span></h1>
+			<h1>{number(car.consumption, 1)}<span>l/100 km</span></h1>
 			<p class="quiet">on average, from the fuel log</p>
 		{/if}
 		<dl>
@@ -42,6 +49,10 @@
 				/>
 			{/each}
 		</dl>
+		{#if points.length > 2}
+			<Heading text="Consumption over time" />
+			<FuelChart {points} {scale} />
+		{/if}
 	</div>
 
 	{#if car.fuelings.length}
@@ -50,16 +61,23 @@
 			<ul>
 				{#each shown as fueling, i (i)}
 					<li>
-						<b>{number(fueling.liters, 1)} L</b>
+						<b>{number(fueling.liters, 1)} l</b>
 						{#if fueling.total !== undefined}
 							<b class="total">{money(fueling.total, fueling.currency)}</b>
 						{/if}
 						<p>{[fueling.on, kmText(fueling)].filter(Boolean).join(', ')}</p>
 						{#if fueling.pricePerLiter !== undefined}
-							<p class="total">{money(fueling.pricePerLiter, fueling.currency, 2)}/L</p>
+							<p
+								class="total"
+								style:color={scaleColor(fueling.pricePerLiter, prices.get(fueling.currency))}
+							>
+								{money(fueling.pricePerLiter, fueling.currency, 2)}/l
+							</p>
 						{/if}
 						{#if fueling.consumption !== undefined}
-							<p class="used">{consumptionText(fueling.consumption)}</p>
+							<p style:color={scaleColor(fueling.consumption, scale)}>
+								{consumptionText(fueling.consumption)}
+							</p>
 						{/if}
 					</li>
 				{/each}
@@ -76,17 +94,17 @@
 			<dl>
 				{#each years as year (year.year)}
 					{const fuel = $derived(fuelOf(year.costs))}
-					<Row
-						label={year.year}
-						value={costsText(year.costs)}
-						note={[
-							year.km !== undefined && `${number(year.km)} km`,
-							year.consumption !== undefined && consumptionText(year.consumption),
-							fuel && `${fuel} for fuel`
-						]
-							.filter(Boolean)
-							.join(', ')}
-					/>
+					{#snippet note()}
+						{#if year.km !== undefined}{number(year.km)} km{/if}{#if year.consumption !== undefined}{year.km ===
+							undefined
+								? ''
+								: ', '}<span style:color={scaleColor(year.consumption, scale)}>
+								{consumptionText(year.consumption)}
+							</span>{/if}{#if fuel}{year.km === undefined && year.consumption === undefined
+								? ''
+								: ', '}{fuel} for fuel{/if}
+					{/snippet}
+					<Row label={year.year} value={costsText(year.costs)} {note} />
 				{/each}
 			</dl>
 		{/if}
@@ -153,9 +171,6 @@
 	.total {
 		grid-column: 2;
 		text-align: right;
-	}
-	.used {
-		color: var(--fuel);
 	}
 	.sums {
 		padding-bottom: 20px;

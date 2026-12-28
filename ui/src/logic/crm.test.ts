@@ -137,7 +137,7 @@ describe('what’s due', () => {
 				last: { on: '2025-03-20', km: 109000, km_estimated: true },
 				cost_estimate: 1500
 			})
-		).toBe('Replace. Last 2025-03-20, about 109\u2009000 km. About 1\u2009500 SEK.');
+		).toBe('Replace. Last 2025-03-20, about 109\u2009000 km. About 1\u2009500 kr.');
 		expect(note({ cost_estimate: 0 })).toBe('Free.');
 		expect(note({})).toBe('');
 	});
@@ -145,9 +145,9 @@ describe('what’s due', () => {
 
 describe('words and numbers', () => {
 	it('formats money', () => {
-		expect(money(12345.6, 'SEK')).toBe('12\u2009346 SEK');
+		expect(money(12345.6, 'SEK')).toBe('12\u2009346 kr');
 		expect(money(18.4, 'EUR')).toBe('18.40 EUR');
-		expect(money(1.5, 'SEK', 2)).toBe('1.50 SEK');
+		expect(money(1.5, 'SEK', 2)).toBe('1.50 kr');
 		expect(costText(0, 'SEK')).toBe('Free');
 	});
 	it('names categories and km', () => {

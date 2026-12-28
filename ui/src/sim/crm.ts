@@ -73,6 +73,8 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 	const fuelings = Array.from({ length: 70 }, (_, i) => {
 		const liters = 28 + ((i * 7.3) % 12);
 		const price = 17 + ((i * 1.7) % 3);
+		const month = new Date(now - (12 + i * 13) * day).getUTCMonth();
+		const cold = Math.cos((month / 12) * 2 * Math.PI);
 		return {
 			on: on(-6 - i * 13),
 			km: 379_800 - i * 610,
@@ -81,7 +83,7 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 			price_per_liter: i === 4 ? undefined : price,
 			total: i === 4 ? undefined : liters * price,
 			currency: 'SEK',
-			consumption: i % 5 === 2 ? undefined : 4.8 + ((i * 0.37) % 1.4)
+			consumption: i % 5 === 2 ? undefined : 5.3 + cold * 0.8 + ((i * 0.37) % 0.8)
 		};
 	});
 	const year = new Date(now).getFullYear();

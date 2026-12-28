@@ -25,6 +25,8 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **One energy state feeds the words and the picture**, so they can't disagree. Two edges per threshold, and a new state counts from its second reading. Braking shows at once. Any of speed, rpm, and current missing or old means unknown, with nothing lit. What the state can't tell is in [hybrid-view.md](../docs/research/hybrid-view.md).
 - **Colors mean one thing each**: amber is fuel, blue leaves the battery, green goes in, coral is trouble, and pale yellow (`--soon`) will need something before long. On Drive the light under the car has the same colors.
 - **A trip's details count as open for `settingsOpen`**, so Android's Back closes them. The Software page lies over the settings, so Back leads there first.
+- **The fuel numbers' green, yellow, and red** (`logic/fuel.ts`, `--scale-*`) compare with the car's own history: its lowest tenth is all green, its median yellow, its highest tenth all red. The consumption chart has the same colors by height, and puts each value halfway between its two fuelings. The average has no color, since it'd always be yellow.
+- **SEK is written “kr”, and liters “l”.** (David, 2026-12-29)
 - **What comes from the CRM is a copy** (`logic/crm.ts`): colored by its `tone`, "about" when it's an estimate, and with its age only after a day, or after an hour when the last try failed. Days left go on counting while it gets older. Without a connected CRM (`live.crm` is null), nothing hints at it.
 - **What's `bad` in the CRM counts in Service's headline**, or it'd say "All good" above something overdue. What's `warn` doesn't.
 - **On the road, the CRM's parts lose their buttons**: no Fuel switch, no unfolding.
