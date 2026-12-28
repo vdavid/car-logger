@@ -1,0 +1,133 @@
+package com.veszelovszki.car.core
+
+import com.veszelovszki.car.elm.HeardLine
+
+sealed interface Answer {
+    /** The bytes after the service and PID echo. */
+    class Data(val bytes: ByteArray) : Answer
+
+    /** The ECU said no, with this ISO 14229 code. */
+    data class Refused(val code: Int) : Answer
+
+    /** Nobody answered, for example `NO DATA`. */
+    data object Silence : Answer
+
+    /** Something came, and it isn't a whole, matching answer. */
+    data class Broken(val why: String) : Answer
+}
+
+/** Exactly one of [num] and [text]. */
+data class Reading(val key: String, val num: Double? = null, val text: String? = null)
+
+sealed interface Decoded {
+    data class Value(val reading: Reading) : Decoded
+    data class Dropped(val why: String) : Decoded
+}
+
+/**
+ * Reads the adapter's lines with headers on, spaces off, and formatting on (`ATH1`, `ATS0`, `ATCAF1`), which still
+ * shows the ISO-TP length bytes. Anything doubtful yields nothing. `catalog/validate/catalog.go` is the reference for [value].
+ */
+object Decoder {
+    /** An 11-bit CAN ID and one to eight bytes. */
+    private val frame = Regex("([0-7][0-9A-F]{2})((?:[0-9A-F]{2}){1,8})")
+    private val nobody = setOf("NO DATA", "UNABLE TO CONNECT", "CAN ERROR", "BUS INIT: ERROR", "BUS INIT: ...ERROR")
+
+    /** Whether any ECU said anything, even a refusal. */
+    fun carSpoke(lines: List<String>) = lines.any { frame.matches(it) }
+
+    fun answer(query: Ask.Query, lines: List<String>): Answer {
+        if (lines.all { it in nobody }) return Answer.Silence
+        // An unreadable line could be a mangled frame of this very answer, so the rest can't be trusted either.
+        val frames = lines.map { frame.matchEntire(it) ?: return Answer.Broken("unreadable line \"$it\"") }
+        val expectedId = "%03X".format(query.header.toInt(16) + 8)
+        val own = frames.filter { it.groupValues[1] == expectedId }.map { bytes(it.groupValues[2]) }
+        if (own.isEmpty()) return Answer.Silence
+
+        val command = bytes(query.command)
+        val service = command[0]
+        val echo = command.copyOf().also { it[0] = (service + 0x40).toByte() }
+        val messages = (reassemble(own) ?: return Answer.Broken("incomplete frames"))
+            // 7F xx 78 means "wait for it", and the real answer follows.
+            .filterNot { it.size == 3 && it[0] == NEGATIVE && it[1] == service && it[2].toInt() == 0x78 }
+        val message = messages.singleOrNull() ?: return Answer.Broken("${messages.size} answers")
+        return when {
+            message.size == 3 && message[0] == NEGATIVE && message[1] == service ->
+                Answer.Refused(message[2].toInt() and 0xFF)
+            message.size > echo.size && message.copyOf(echo.size).contentEquals(echo) ->
+                Answer.Data(message.copyOfRange(echo.size, message.size))
+            else -> Answer.Broken("an answer to something else")
+        }
+    }
+
+    /** The latest whole frame under [canId]. */
+    fun broadcast(canId: String, lines: List<HeardLine>): ByteArray? = lines.asReversed().firstNotNullOfOrNull { line ->
+        frame.matchEntire(line.text)?.takeIf { line.whole && it.groupValues[1] == canId }?.let { bytes(it.groupValues[2]) }
+    }
+
+    /** ISO 15765-2. Returns null unless every message is complete and in order. */
+    private fun reassemble(frames: List<ByteArray>): List<ByteArray>? {
+        val messages = mutableListOf<ByteArray>()
+        var pending: ByteArray? = null
+        var filled = 0
+        var next = 1
+        for (bytes in frames) {
+            val low = bytes[0].toInt() and 0x0F
+            when ((bytes[0].toInt() and 0xF0) shr 4) {
+                0 -> {
+                    if (pending != null || low !in 1..7 || !holds(bytes, low)) return null
+                    messages += bytes.copyOfRange(1, 1 + low)
+                }
+                1 -> {
+                    if (pending != null || bytes.size != 8) return null
+                    val total = (low shl 8) or (bytes[1].toInt() and 0xFF)
+                    if (total < 8) return null
+                    pending = ByteArray(total).also { bytes.copyInto(it, 0, 2) }
+                    filled = 6
+                    next = 1
+                }
+                2 -> {
+                    val message = pending ?: return null
+                    val rest = minOf(7, message.size - filled)
+                    if (low != next || !holds(bytes, rest)) return null
+                    bytes.copyInto(message, filled, 1, 1 + rest)
+                    filled += rest
+                    next = (next + 1) % 16
+                    if (filled == message.size) {
+                        messages += message
+                        pending = null
+                    }
+                }
+                else -> return null
+            }
+        }
+        return if (pending == null) messages else null
+    }
+
+    /** One length byte and [payload] bytes, exact or padded to a full frame. Any other size lost something on the way. */
+    private fun holds(frame: ByteArray, payload: Int) = frame.size == payload + 1 || frame.size == 8
+
+    fun value(signal: Signal, data: ByteArray): Decoded {
+        val end = signal.bitOffset + signal.bitLength
+        if (end > data.size * 8) return Decoded.Dropped("the answer is too short")
+        var raw = 0L
+        for (bit in signal.bitOffset until end) {
+            raw = (raw shl 1) or ((data[bit / 8].toInt() shr (7 - bit % 8)) and 1).toLong()
+        }
+        if (signal.signed && (raw shr (signal.bitLength - 1)) == 1L) raw -= 1L shl signal.bitLength
+        if (raw == signal.nullRaw) return Decoded.Dropped("null")
+        if (signal.map.isNotEmpty()) {
+            val text = signal.map[raw] ?: return Decoded.Dropped("unmapped $raw")
+            return Decoded.Value(Reading(signal.key, text = text))
+        }
+        val num = raw * signal.mul / signal.div + signal.add
+        if (!num.isFinite() || signal.min != null && num < signal.min || signal.max != null && num > signal.max) {
+            return Decoded.Dropped("$num is out of range")
+        }
+        return Decoded.Value(Reading(signal.key, num = num))
+    }
+
+    private fun bytes(hex: String) = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    private const val NEGATIVE: Byte = 0x7F
+}

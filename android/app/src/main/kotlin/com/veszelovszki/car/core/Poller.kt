@@ -1,0 +1,251 @@
+package com.veszelovszki.car.core
+
+import com.veszelovszki.car.elm.CommandRefused
+import com.veszelovszki.car.elm.ElmSession
+import java.io.IOException
+
+/** What the poller hears, on its own thread. `ts` is wall clock. */
+interface PollerEvents {
+    fun live(isLive: Boolean)
+    fun answered(ts: Long)
+    fun readings(ts: Long, tier: Tier, readings: List<Reading>)
+    fun log(line: String)
+}
+
+/**
+ * Asks the car for everything in the catalog over one adapter session. Speed goes first whenever it's due, since
+ * [MotionRule] lives on it. The rest go by how many of their intervals they've waited, so a slow adapter slows every tier
+ * alike and starves none.
+ */
+class Poller(
+    private val session: ElmSession,
+    private val catalog: Catalog,
+    private val motion: MotionRule,
+    private val clock: Clock,
+    private val events: PollerEvents,
+) {
+    enum class End { ADAPTER_GONE, CAR_ASLEEP, STOPPED }
+
+    private class Schedule {
+        var lastRun: Long? = null
+        var failures = 0
+
+        /** One failure can be a hiccup. Two in a row mean the car doesn't know the request. */
+        val seemsUnsupported get() = failures >= 2
+    }
+
+    private val schedules = catalog.requests.associateWith { Schedule() }
+
+    /** Whether the car answers. Until it does, only the speed gets asked, and rarely: the adapter outlives the ignition. */
+    private var live = false
+    private var silentSince = clock.mono()
+    private var misses = 0
+    private var refusedSetups = 0
+    private var moved = false
+
+    /** By key, so a signal that never makes sense doesn't flood the log. */
+    private val lastDrops = mutableMapOf<String, String>()
+
+    private var seenManualSetups = 0
+    private var handsOffAt = 0L
+
+    /** Returns once the adapter is gone, [stop] says so, or the car was silent for long and nobody's [watching]. */
+    fun run(stop: () -> Boolean, watching: () -> Boolean): End {
+        events.live(false)
+        try {
+            while (true) {
+                if (session.isClosed) return End.ADAPTER_GONE
+                if (stop()) {
+                    finish()
+                    return End.STOPPED
+                }
+                if (!live && clock.mono() - silentSince >= ASLEEP_AFTER_MS && !watching()) return End.CAR_ASLEEP
+                val next = next()
+                if (next == null) clock.sleep(if (live) IDLE_MS else SILENT_IDLE_MS) else ask(next)
+            }
+        } catch (e: IOException) {
+            events.log("Lost the adapter: ${e.message}")
+            session.close()
+            return End.ADAPTER_GONE
+        } finally {
+            motion.speedLost()
+        }
+    }
+
+    /** The last look before a clean stop. */
+    private fun finish() {
+        if (!live) return
+        ask(catalog.speed)
+        for (request in catalog.requests) {
+            if (request.tier == Tier.once && !schedules.getValue(request).seemsUnsupported && allowed(request)) ask(request)
+        }
+    }
+
+    private fun next(): Request? {
+        val now = clock.mono()
+        val byHand = handsOn(now)
+        val speedEvery = when {
+            live -> catalog.speed.tier.intervalMs
+            now - silentSince < EAGER_FOR_MS -> EAGER_PROBE_MS
+            else -> LAZY_PROBE_MS
+        }
+        if (schedules.getValue(catalog.speed).lastRun.let { it == null || now - it >= speedEvery }) return catalog.speed
+        if (!live || byHand) return null
+
+        if (moved && motion.isParked()) {
+            // The best moment for an odometer that may only be read while parked: the car may be off soon.
+            moved = false
+            for ((request, schedule) in schedules) {
+                if (request.tier == Tier.once && !schedule.seemsUnsupported) schedule.lastRun = null
+            }
+        }
+        return catalog.requests
+            .filter { !it.isSpeed && allowed(it) }
+            .map { it to waited(it, now) }
+            .filter { (_, waited) -> waited >= 1 }
+            .maxByOrNull { (_, waited) -> waited }?.first
+    }
+
+    /** In intervals. */
+    private fun waited(request: Request, now: Long): Double {
+        val schedule = schedules.getValue(request)
+        val lastRun = schedule.lastRun ?: return Double.MAX_VALUE
+        val base = request.tier.intervalMs
+        val interval = (base shl (schedule.failures - 1).coerceIn(0, 20)).coerceAtMost(MAX_BACKOFF_MS)
+        return (now - lastRun).toDouble() / interval
+    }
+
+    private fun allowed(request: Request) = request.status != Status.candidate || motion.isParked()
+
+    /**
+     * Someone sets up the adapter by hand over the debug server. Leave it alone, apart from the speed, until a minute
+     * after their last change, then bring it back to the known state.
+     */
+    private fun handsOn(now: Long): Boolean {
+        val setups = session.manualSetups
+        if (setups != seenManualSetups) {
+            seenManualSetups = setups
+            handsOffAt = now + HANDS_ON_MS
+        }
+        if (setups == 0) return false
+        if (now < handsOffAt) return true
+        events.log("Resetting the adapter after manual setup")
+        session.initialize()
+        return false
+    }
+
+    private fun ask(request: Request) {
+        val schedule = schedules.getValue(request)
+        schedule.lastRun = clock.mono()
+        try {
+            when (val ask = request.ask) {
+                is Ask.Query -> query(request, ask, schedule)
+                is Ask.Listen -> listen(request, ask, schedule)
+            }
+            refusedSetups = 0
+        } catch (_: CommandRefused) {
+            // The car started moving, or the adapter was reset by hand. The next round sorts it out.
+            if (request.isSpeed) missed()
+        } catch (e: IOException) {
+            // The adapter answered a setup command with nonsense. A few in a row call for a fresh connection.
+            if (session.isClosed || ++refusedSetups >= MAX_REFUSED_SETUPS) throw e
+            events.log("$request: ${e.message}")
+            if (request.isSpeed) missed()
+        }
+    }
+
+    private fun query(request: Request, ask: Ask.Query, schedule: Schedule) {
+        val reply = session.request(ask.header, ask.command)
+        val ts = clock.wall()
+        if (reply.timedOut) {
+            events.log("$request timed out")
+            schedule.failures++
+            if (request.isSpeed) motion.speedLost()
+            return missed()
+        }
+        if (Decoder.carSpoke(reply.lines)) heard(ts) else missed()
+
+        val answer = Decoder.answer(ask, reply.lines)
+        if (request.isSpeed && answer !is Answer.Data) motion.speedLost()
+        when (answer) {
+            is Answer.Data -> {
+                schedule.failures = 0
+                val readings = decode(request, answer.bytes)
+                if (request.isSpeed) speed(readings.singleOrNull()?.num)
+                events.readings(ts, request.tier, readings)
+            }
+            is Answer.Broken -> events.log("$request: ${answer.why}")
+            // While the car is off, silence says nothing about the request.
+            Answer.Silence, is Answer.Refused -> if (live) {
+                schedule.failures++
+                if (schedule.failures == 2) events.log("$request isn't answered ($answer), asking less often")
+            }
+        }
+    }
+
+    private fun listen(request: Request, ask: Ask.Listen, schedule: Schedule) {
+        val reply = session.listen(ask.canId, LISTEN_MS)
+        val ts = clock.wall()
+        if (reply.bufferFull) events.log("$request: the adapter's buffer was full")
+        val data = Decoder.broadcast(ask.canId, reply.lines)
+        if (data == null) {
+            schedule.failures++
+            return
+        }
+        schedule.failures = 0
+        events.readings(ts, request.tier, decode(request, data))
+    }
+
+    private fun decode(request: Request, data: ByteArray): List<Reading> = request.signals.mapNotNull { signal ->
+        when (val decoded = Decoder.value(signal, data)) {
+            is Decoded.Value -> decoded.reading
+            is Decoded.Dropped -> {
+                if (lastDrops.put(signal.key, decoded.why) != decoded.why) events.log("Dropped ${signal.key}: ${decoded.why}")
+                null
+            }
+        }
+    }
+
+    private fun speed(kmh: Double?) {
+        if (kmh == null) return motion.speedLost()
+        if (kmh > 0) moved = true
+        motion.speedRead(kmh)
+    }
+
+    private fun heard(ts: Long) {
+        misses = 0
+        if (!live) {
+            live = true
+            for ((request, schedule) in schedules) {
+                schedule.failures = 0
+                if (!request.isSpeed) schedule.lastRun = null
+            }
+            events.live(true)
+        }
+        events.answered(ts)
+    }
+
+    private fun missed() {
+        if (!live) return
+        if (++misses < MISSES_UNTIL_SILENT) return
+        live = false
+        silentSince = clock.mono()
+        motion.speedLost()
+        events.live(false)
+    }
+
+    private companion object {
+        const val IDLE_MS = 50L
+        const val SILENT_IDLE_MS = 500L
+        const val LISTEN_MS = 300L
+        const val EAGER_PROBE_MS = 5_000L
+        const val EAGER_FOR_MS = 120_000L
+        const val LAZY_PROBE_MS = 20_000L
+        const val MISSES_UNTIL_SILENT = 3
+        /** Then the adapter gets let go, for the sake of both batteries. */
+        const val ASLEEP_AFTER_MS = 600_000L
+        const val MAX_BACKOFF_MS = 600_000L
+        const val HANDS_ON_MS = 60_000L
+        const val MAX_REFUSED_SETUPS = 3
+    }
+}

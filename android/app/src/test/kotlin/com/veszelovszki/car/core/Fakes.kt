@@ -1,0 +1,171 @@
+package com.veszelovszki.car.core
+
+import com.sun.net.httpserver.HttpServer
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.GZIPInputStream
+
+/** Time passes only when someone sleeps or the adapter works, so a whole drive takes a second. */
+class FakeClock(start: Long = 1_798_473_600_000) : Clock {
+    private val wall = AtomicLong(start)
+    private val mono = AtomicLong(5_000)
+    override fun wall() = wall.get()
+    override fun mono() = mono.get()
+    override fun sleep(millis: Long) = pass(millis)
+    fun pass(millis: Long) {
+        wall.addAndGet(millis)
+        mono.addAndGet(millis)
+    }
+
+    fun setWall(value: Long) = wall.set(value)
+}
+
+/** The frames of an ISO-TP answer from the ECU behind [header], padded as Toyota does. [payload] includes the echo. */
+fun frames(header: String, payload: String): List<String> {
+    val id = "%03X".format(header.toInt(16) + 8)
+    val size = payload.length / 2
+    if (size <= 7) return listOf(id + "%02X".format(size) + payload.padEnd(14, '0'))
+    val rest = payload.drop(12).chunked(14).mapIndexed { i, part -> id + "2%X".format((i + 1) % 16) + part.padEnd(14, '0') }
+    return listOf(id + "1%03X".format(size) + payload.take(12)) + rest
+}
+
+/** What the adapter does with one command, other than answering it. */
+enum class Trouble { DROPS_MID_ANSWER, GARBAGE, SILENT, SLOW, CUT_SHORT }
+
+/**
+ * An ELM327 on streams. [car] returns the payload, echo included, or null for NO DATA. Refuses to run anything the gate
+ * should have stopped.
+ */
+class FakeElm(
+    private val clock: FakeClock,
+    private val car: (header: String, command: String) -> String?,
+    private val broadcasts: (canId: String) -> List<String> = { emptyList() },
+    private val trouble: (command: String) -> Trouble? = { null },
+) {
+    val sent = CopyOnWriteArrayList<Pair<String, String>>()
+    @Volatile var filter = ""
+    @Volatile var isListening = false
+    private var header = "7DF"
+    private val bytes = LinkedBlockingQueue<Int>()
+    private val typed = StringBuilder()
+
+    fun disconnect() = bytes.put(-1)
+    private fun say(text: String) = text.forEach { bytes.put(it.code) }
+
+    val input = object : InputStream() {
+        private var ended = false
+        override fun read(): Int = if (ended) -1 else bytes.take().also { ended = it < 0 }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val byte = read()
+            if (byte < 0) return -1
+            b[off] = byte.toByte()
+            return 1
+        }
+    }
+
+    val output = object : OutputStream() {
+        override fun write(b: Int) = when (b.toChar()) {
+            ' ' -> {
+                isListening = false
+                say("STOPPED\r\r>")
+            }
+            '\r' -> run(typed.toString().also { typed.clear() })
+            else -> typed.append(b.toChar()).let { }
+        }
+    }
+
+    private fun run(command: String) {
+        check(!isListening) { "$command while listening" }
+        clock.pass(if (command.startsWith("AT")) 30 else 70)
+        sent += header to command
+        when {
+            command == "ATZ" -> {
+                header = "7DF"
+                filter = ""
+                say("ATZ\r\r\rELM327 v2.1\r\r>")
+            }
+            command == "ATMA" -> {
+                isListening = true
+                clock.pass(300)
+                say(broadcasts(filter).joinToString("") { it + "\r" })
+            }
+            command.startsWith("AT") -> {
+                if (command.startsWith("ATSH")) header = command.drop(4)
+                if (command.startsWith("ATCRA")) filter = command.drop(5)
+                if (command == "ATAR") filter = ""
+                say("OK\r\r>")
+            }
+            else -> {
+                check(command.take(2) in setOf("01", "02", "03", "07", "09", "0A", "21", "22")) { "not read-only: $command" }
+                val lines = if (filter.isEmpty()) car(header, command)?.let { frames(header, it) } else null
+                val whole = (lines ?: listOf("NO DATA")).joinToString("\r")
+                when (trouble(command)) {
+                    null -> say("$whole\r\r>")
+                    Trouble.DROPS_MID_ANSWER -> { say(whole.take(6)); disconnect() }
+                    Trouble.GARBAGE -> say("\u0000${whole.take(5)}#%${whole.drop(6)}\r<RX ERROR\r\r>")
+                    Trouble.CUT_SHORT -> say("${whole.dropLast(4)}\r\r>")
+                    Trouble.SILENT -> say(whole.take(4))
+                    Trouble.SLOW -> { clock.pass(2_500); say("$whole\r\r>") }
+                }
+            }
+        }
+    }
+}
+
+/** The server's contract for uploads, in memory. */
+class FakeServer : AutoCloseable {
+    val samples = sortedMapOf<Long, String>()
+    val requests = CopyOnWriteArrayList<List<Long>>()
+    val devices = mutableSetOf<String>()
+
+    /** Overrides the answer before anything is stored. */
+    @Volatile var refuse: (List<JSONObject>) -> Pair<Int, String>? = { null }
+
+    /** Commits, then drops the connection without an answer. */
+    @Volatile var swallowAnswers = 0
+
+    private val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        createContext("/v1/samples") { exchange ->
+            val upload = JSONObject(GZIPInputStream(exchange.requestBody).readBytes().decodeToString())
+            val array = upload.getJSONArray("samples")
+            val batch = List(array.length()) { array.getJSONObject(it) }
+            val (status, body) = if (exchange.requestHeaders.getFirst("Authorization") != "Bearer secret") {
+                401 to "{}"
+            } else synchronized(samples) { refuse(batch) ?: store(upload.getString("device"), batch) }
+            if (status == 200 && swallowAnswers > 0) {
+                swallowAnswers--
+                exchange.close()
+                return@createContext
+            }
+            exchange.sendResponseHeaders(status, body.length.toLong())
+            exchange.responseBody.use { it.write(body.toByteArray()) }
+        }
+        start()
+    }
+    val url = "http://127.0.0.1:${http.address.port}"
+
+    private fun store(device: String, batch: List<JSONObject>): Pair<Int, String> {
+        devices += device
+        requests += batch.map { it.getLong("seq") }
+        batch.firstOrNull { samples[it.getLong("seq")].let { old -> old != null && old != it.toString() } }
+            ?.let { return 409 to """{"error":"different content","seq":${it.getLong("seq")}}""" }
+        for (sample in batch) samples[sample.getLong("seq")] = sample.toString()
+        return 200 to """{"acked_through":999999999,"stored":${batch.size},"duplicates":0}"""
+    }
+
+    fun all() = samples.values.map(::JSONObject)
+    override fun close() = http.stop(0)
+}
+
+/** What a power cut leaves: the files as they are on disk, with the old process never closing them. */
+fun crashCopy(db: File, into: File): File {
+    into.mkdirs()
+    for (suffix in listOf("", "-wal")) File(db.path + suffix).let { if (it.exists()) it.copyTo(File(into, db.name + suffix)) }
+    return File(into, db.name)
+}

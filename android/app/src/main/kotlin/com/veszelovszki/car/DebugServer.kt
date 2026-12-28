@@ -1,8 +1,10 @@
 package com.veszelovszki.car
 
+import com.veszelovszki.car.elm.CommandGate
 import com.veszelovszki.car.elm.CommandRefused
 import com.veszelovszki.car.elm.ElmReply
 import com.veszelovszki.car.elm.ElmSession
+import com.veszelovszki.car.elm.GateResult
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -15,11 +17,15 @@ import java.util.concurrent.Semaphore
 import kotlin.concurrent.thread
 
 /**
+ * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
+ * The session refuses untried hex while the car moves.
+ *
  * Line protocol on loopback. Data lines start with `< ` (`STATUS` sends bare JSON), and every answer ends with a
  * line that is `OK` or starts with `ERR `. Any app on the phone can reach loopback, hence the token.
  */
 class DebugServer(private val token: String, private val port: Int = 27418) : Closeable {
     private val server = ServerSocket()
+    private var rawHeader = FUNCTIONAL
     private val slots = Semaphore(4)
 
     fun start() {
@@ -70,14 +76,25 @@ class DebugServer(private val token: String, private val port: Int = 27418) : Cl
             val argument = line.substringAfter(' ', "")
             when (command) {
                 "STATUS" -> answer(status(), "OK")
+                "STATE" -> answer(AppState.toJson(System.currentTimeMillis()), "OK")
                 "LOG" -> answer(*AppState.lastLines(200).map { "< $it" }.toTypedArray(), "OK")
-                "RAW" -> answer(*ask { it.send(argument) })
+                "RAW" -> answer(*ask { raw(it, argument) })
                 "REQ" -> answer(*ask { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "LISTEN" -> answer(*listen(argument))
                 "QUIT" -> return answer("OK")
                 else -> answer("ERR unknown command")
             }
         }
+    }
+
+    private fun raw(session: ElmSession, argument: String): ElmReply {
+        val allowed = CommandGate.check(argument) as? GateResult.Allowed ?: return session.send(argument) // Refuses it.
+        val command = allowed.command
+        if (!command.startsWith("AT")) return session.request(rawHeader, command)
+        val reply = session.send(command)
+        if (command.startsWith("ATSH") && reply.isOk) rawHeader = command.drop(4)
+        if (command in setOf("ATZ", "ATWS", "ATD")) rawHeader = FUNCTIONAL
+        return reply
     }
 
     private fun ask(block: (ElmSession) -> ElmReply): Array<String> {
@@ -125,5 +142,10 @@ class DebugServer(private val token: String, private val port: Int = 27418) : Cl
             if (line.length == 1024) throw IOException("line too long")
             line.append(byte.toChar())
         }
+    }
+
+    private companion object {
+        /** Every ECU listens to it. */
+        const val FUNCTIONAL = "7DF"
     }
 }

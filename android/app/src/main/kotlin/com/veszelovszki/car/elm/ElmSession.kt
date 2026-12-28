@@ -45,6 +45,8 @@ class ElmSession(
     private val input: InputStream,
     private val output: OutputStream,
     private val timeouts: ElmTimeouts = ElmTimeouts(),
+    /** Asked right before any hex goes out, with the header if known. A reason refuses it. The app passes `MotionRule`. */
+    private val mayAsk: (header: String?, command: String) -> String? = { _, _ -> null },
     private val onEvent: (ElmEvent) -> Unit = {},
 ) : Closeable {
     private val lock = ReentrantLock(true)
@@ -53,6 +55,10 @@ class ElmSession(
 
     /** Hex is refused until the adapter confirms `ATCAF1`. [CommandGate] says why. */
     private var formattingConfirmed = false
+
+    /** Counts settings changed by hand since [initialize]. Not zero: the adapter isn't in its known state. */
+    @Volatile var manualSetups = 0
+        private set
 
     val isClosed get() = closed.count == 0L
 
@@ -70,13 +76,17 @@ class ElmSession(
             val reply = send(command)
             if (!reply.isOk) throw IOException("$command answered ${reply.lines}, timed out: ${reply.timedOut}")
         }
+        manualSetups = 0
         reset.lines.lastOrNull() ?: "unknown"
     }
 
     /** Sends one command after the gate allows it. Throws [CommandRefused] or [IOException]. */
     fun send(raw: String): ElmReply {
         val command = gate(raw)
-        return lock.withLock { exchange(command) }
+        return lock.withLock {
+            if (command.startsWith("AT") && command !in questions) manualSetups++
+            exchange(command)
+        }
     }
 
     /** Sets the header, then sends, with no other caller in between. The header stays set afterwards. */
@@ -86,7 +96,7 @@ class ElmSession(
         return lock.withLock {
             val reply = exchange(setHeader)
             if (!reply.isOk) throw IOException("$setHeader answered ${reply.lines}")
-            exchange(command)
+            exchange(command, header.uppercase())
         }
     }
 
@@ -171,10 +181,11 @@ class ElmSession(
         throw CommandRefused(command, reason)
     }
 
-    private fun exchange(command: String): ElmReply {
+    private fun exchange(command: String, header: String? = null): ElmReply {
         if (isClosed) throw IOException("adapter disconnected")
         val isAt = command.startsWith("AT")
         if (!isAt && !formattingConfirmed) refuse(command, "send ATCAF1 first, the adapter was reset")
+        if (!isAt) mayAsk(header, command)?.let { refuse(command, it) }
         if (command in resets) formattingConfirmed = false
 
         received.clear()
@@ -259,6 +270,7 @@ class ElmSession(
         const val MONITOR = "ATMA"
         const val MAX_LISTEN_MS = 30_000L
         val CAN_ID = Regex("[0-9A-Fa-f]{3}")
+        val questions = setOf("ATI", "AT@1", "ATRV", "ATDP", "ATDPN")
         val resets = setOf("ATZ", "ATWS", "ATD")
 
         fun parse(command: String, text: String): List<String> {
