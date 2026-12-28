@@ -86,7 +86,7 @@
 					label="Learning the door signals"
 					note={car.settings.learnDoors && car.learningPaused
 						? 'Something went wrong, so I’ll try again next time'
-						: 'I listen for a moment now and then while parked'}
+						: 'I listen for a moment now and then while the car is on'}
 					on={car.settings.learnDoors}
 					onchange={(on) => native?.saveSetting('learnDoors', on)}
 				/>
