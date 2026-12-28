@@ -68,6 +68,11 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <service
+            android:name=".CrmJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Play services reach it through the app's own PendingIntent. -->
         <receiver
             android:name=".VehicleReceiver"

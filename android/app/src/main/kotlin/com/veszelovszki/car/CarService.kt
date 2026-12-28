@@ -53,6 +53,9 @@ class CarService : Service() {
     @Volatile private var stopAsked = false
     @Volatile private var hopeUntil = 0L
 
+    /** Set once the car has answered, so a search that finds nothing costs no fetch. */
+    @Volatile private var drove: Car? = null
+
     private val bluetoothEvents = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
         override fun onReceive(context: Context, intent: Intent) {
@@ -172,6 +175,7 @@ class CarService : Service() {
         AppState.setLink(Phase.STOPPED, ending)
         if (!stopSelfResult(lastStartId)) return work()
         UploadJob.schedule(this)
+        drove?.let { CrmJob.schedule(this, it) }
     }
 
     /** Returns why it ended, in words for the user. */
@@ -237,7 +241,10 @@ class CarService : Service() {
             AppState.adapter = null
             connector.close()
             recorder.closed(wasLost)
-            if (recorder.wasLive) hope()
+            if (recorder.wasLive) {
+                hope()
+                drove = car
+            }
         }
     }
 

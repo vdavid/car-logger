@@ -24,7 +24,7 @@ import android.webkit.WebViewClient
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.webkit.WebViewAssetLoader
-import com.veszelovszki.car.core.Store
+import com.veszelovszki.car.core.CrmCopy
 import com.veszelovszki.car.core.Tile
 import java.io.ByteArrayInputStream
 import kotlin.concurrent.thread
@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private var pushedAt = 0L
     private var pushedTrips: String? = null
     private var tripsAt = 0L
+    private var pushedCrm: String? = null
 
     /** Set by the page's own disconnect button, so coming back to the app doesn't undo it. */
     private var disconnected = false
@@ -70,6 +71,11 @@ class MainActivity : Activity() {
                     web?.evaluateJavascript("window.car?.receiveTrips?.($trips)", null)
                 }
             }
+            val crm = AppState.crm?.page
+            if (pageReady && crm != null && crm !== pushedCrm) {
+                pushedCrm = crm
+                web?.evaluateJavascript("window.car?.receiveCrm?.($crm)", null)
+            }
             handler.postDelayed(this, PUSH_EVERY_MS)
         }
     }
@@ -90,7 +96,7 @@ class MainActivity : Activity() {
         // Also without a service, the page gets the last known odometer and the upload's state.
         thread(name = "open") {
             try {
-                Car.get(this)
+                Car.get(this).crm.refresh(CrmCopy.FRESH_MS, AppState::mayBeDriving)
             } catch (e: RuntimeException) {
                 AppState.log("Couldn't open the stored readings: $e")
             }
@@ -171,6 +177,7 @@ class MainActivity : Activity() {
             pageReady = true
             pushedVersion = -1
             pushedTrips = null
+            pushedCrm = null
         }
 
         @JavascriptInterface fun connect() = runOnUiThread { if (canConnect()) this@MainActivity.connect() else askPermission() }
@@ -252,15 +259,8 @@ class MainActivity : Activity() {
      * means that nobody's driving.
      */
     private val askQuestions = Runnable {
-        if (!canConnect() || mayBeDriving()) return@Runnable
+        if (!canConnect() || AppState.mayBeDriving()) return@Runnable
         if (!AdapterLink.askOnce(this) && !askAboutVehicles()) askAboutLocation()
-    }
-
-    /** The adapter can drop out on the road. A car that's off says so by being silent while the adapter answers. */
-    private fun mayBeDriving() = when (AppState.link.phase) {
-        Phase.LIVE -> true
-        Phase.ADAPTER_ONLY -> false
-        else -> System.currentTimeMillis() - (AppState.store?.lastAnswerAt ?: 0) in 0..Store.TRIP_GAP_MS
     }
 
     private fun askAboutVehicles(): Boolean {
@@ -339,7 +339,7 @@ class MainActivity : Activity() {
     @Deprecated("The replacement needs a library")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (!mayBeDriving() && !askAboutVehicles()) askAboutLocation()
+        if (!AppState.mayBeDriving() && !askAboutVehicles()) askAboutLocation()
     }
 
     private fun canConnect() =

@@ -6,3 +6,7 @@
 # A reading from your dashboard, and when you took it. A new install checks the car's first odometer answer against it.
 #odometerBaselineKm=123456
 #odometerBaselineAt=2026-12-28T12:00:00+01:00
+
+# Your CRM's address, if it has a page like docs/architecture.md describes under "The CRM's copy". The app then also shows
+# maintenance, the service log, fuelings, and costs, read-only. The page's token goes in crm-car-token.txt.
+#crmUrl=https://crm.example.com

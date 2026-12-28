@@ -11,3 +11,4 @@ debug-token.txt
 *.db
 .claude/worktrees/
 upload-token.txt
+crm-car-token.txt

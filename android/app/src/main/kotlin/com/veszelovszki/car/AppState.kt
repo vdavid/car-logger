@@ -4,6 +4,7 @@ import com.veszelovszki.car.core.Candidates
 import com.veszelovszki.car.core.Capture
 import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.core.Catalog
+import com.veszelovszki.car.core.CrmCopy
 import com.veszelovszki.car.core.MapTiles
 import com.veszelovszki.car.core.Parking
 import com.veszelovszki.car.core.Reading
@@ -49,6 +50,9 @@ object AppState {
     @Volatile var parking: Parking? = null
     @Volatile var tiles: MapTiles? = null
 
+    /** Private: only the page gets what's in it, through its own message. Never put it in [toJson] or [log]. */
+    @Volatile var crm: CrmCopy? = null
+
     /** The running service's. */
     @Volatile var capture: Capture? = null
 
@@ -63,6 +67,13 @@ object AppState {
         private set
 
     val status get() = link.phase.word + (link.detail?.let { ": $it" } ?: "")
+
+    /** The adapter can drop out on the road. A car that's off says so by being silent while the adapter answers. */
+    fun mayBeDriving() = when (link.phase) {
+        Phase.LIVE -> true
+        Phase.ADAPTER_ONLY -> false
+        else -> System.currentTimeMillis() - (store?.lastAnswerAt ?: 0) in 0..Store.TRIP_GAP_MS
+    }
 
     /** [detail] is for David, in plain words. Technical ones go to [log]. */
     @Synchronized

@@ -6,6 +6,7 @@ import com.veszelovszki.car.core.Baseline
 import com.veszelovszki.car.core.Candidates
 import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.core.Catalog
+import com.veszelovszki.car.core.CrmCopy
 import com.veszelovszki.car.core.MapTiles
 import com.veszelovszki.car.core.Parking
 import com.veszelovszki.car.core.ParkingRecord
@@ -25,6 +26,7 @@ class Car private constructor(context: Context) {
     val candidates = Candidates(store.trials(), AppState::log, store::save)
 
     val tiles = MapTiles(File(context.cacheDir, "tiles"), BuildConfig.VERSION_NAME, PhoneClock, AppState::log)
+    val crm = CrmCopy(File(context.filesDir, "crm.json"), BuildConfig.CRM_URL, BuildConfig.CRM_CAR_TOKEN, PhoneClock, AppState::log)
     val parking = Parking(
         PhoneClock, PhoneLocator(context), store.parking(), store.lastAnswerAt, store.lastOdometer()?.second, ::save, AppState::touch,
     )
@@ -59,6 +61,7 @@ class Car private constructor(context: Context) {
             AppState.candidates = it.candidates
             AppState.tiles = it.tiles
             AppState.parking = it.parking
+            AppState.crm = it.crm
             it.recall()
         }
     }

@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
@@ -17,6 +18,7 @@ import com.google.android.gms.common.internal.safeparcel.SafeParcelableSerialize
 import com.google.android.gms.location.ActivityTransitionEvent
 import com.google.android.gms.location.ActivityTransitionResult
 import com.google.android.gms.location.DetectedActivity
+import com.veszelovszki.car.core.CrmCopy
 import com.veszelovszki.car.core.Fix
 import com.veszelovszki.car.core.Locator
 import com.veszelovszki.car.core.Parking
@@ -274,6 +276,28 @@ class LifecycleTest {
         assertFalse(JSONObject(AppState.toJson(2_000, withSpot = true)).has("parked"))
         assertFalse(AppState.lastLines(500).any { "51.5" in it })
         AppState.parking = null
+    }
+
+    @Test fun `the CRM's copy reaches the page's own message and nothing else`() {
+        val file = File.createTempFile("crm", ".json").also { it.deleteOnExit() }
+        file.writeText(
+            """1000
+{"generated_at":"2026-03-10T12:00:00Z","maintenance":[],"service":[{"on":"2026-01-01","category":"service/wash","comment":"private words"}],
+"fuelings":[],"summary":{"per_km":[],"categories":[],"years":[]}}""",
+        )
+        AppState.crm = CrmCopy(file, "https://crm.example.com", "private-token", PhoneClock, AppState::log)
+        assertTrue("private words" in AppState.crm!!.page!!)
+        assertFalse("private" in AppState.toJson(2_000, withSpot = true))
+        assertFalse(AppState.lastLines(500).any { "private" in it })
+        AppState.crm = null
+    }
+
+    @Test fun `without the CRM's settings, a drive schedules no fetch`() {
+        val jobs = app.getSystemService(JobScheduler::class.java)
+        val car = Car.get(app)
+        CrmJob.schedule(app, car)
+        assertEquals(car.crm.isOn, jobs.getPendingJob(2) != null)
+        jobs.cancel(2)
     }
 
     @Test fun `walking directions open Google Maps, or whatever there is`() {

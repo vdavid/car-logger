@@ -38,6 +38,11 @@ val serverUrl: String = localSetting("serverUrl").trimEnd('/').also {
     if (it.isEmpty()) logger.warn("No serverUrl in android/local.settings: this build won't upload")
 }
 
+/** Where the owner's CRM answers `/api/v1/car/phone`. Without it or its token, the app never mentions maintenance, costs, or a CRM. */
+val crmUrl: String = localSetting("crmUrl").trimEnd('/').also {
+    require(it.isEmpty() || Regex("https://[A-Za-z0-9.:/_-]+").matches(it)) { "crmUrl in android/local.settings should start with https://" }
+}
+
 /** A reading taken from the dashboard, and when. 0 without one: the first reading then passes unchecked. */
 val baselineKm: Int = localSetting("odometerBaselineKm").ifEmpty { "0" }.toInt()
 val baselineTs: Long = localSetting("odometerBaselineAt").let { if (it.isEmpty()) Instant.EPOCH else OffsetDateTime.parse(it).toInstant() }.toEpochMilli()
@@ -49,6 +54,17 @@ val uploadToken: String = rootProject.file("upload-token.txt").let { file ->
         "android/upload-token.txt should hold the server's write token and nothing else"
     }
     if (token.isEmpty()) logger.warn("No android/upload-token.txt: this build won't upload")
+    token
+}
+
+/** Opens that one page of the CRM and nothing else. */
+val crmCarToken: String = rootProject.file("crm-car-token.txt").let { file ->
+    val token = if (file.exists()) file.readText().trim() else ""
+    require(Regex("[A-Za-z0-9._~+/=-]*").matches(token)) {
+        "android/crm-car-token.txt should hold the CRM's car token and nothing else"
+    }
+    if (token.isEmpty() && crmUrl.isNotEmpty()) logger.warn("No android/crm-car-token.txt: this build won't show the CRM's car data")
+    if (token.isNotEmpty() && crmUrl.isEmpty()) logger.warn("No crmUrl in android/local.settings: this build won't show the CRM's car data")
     token
 }
 
@@ -67,6 +83,8 @@ android {
         buildConfigField("String", "BUILT", "\"${LocalDate.now()}\"")
         buildConfigField("String", "UPLOAD_TOKEN", "\"$uploadToken\"")
         buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
+        buildConfigField("String", "CRM_URL", "\"$crmUrl\"")
+        buildConfigField("String", "CRM_CAR_TOKEN", "\"$crmCarToken\"")
         buildConfigField("int", "ODOMETER_BASELINE_KM", "$baselineKm")
         buildConfigField("long", "ODOMETER_BASELINE_TS", "${baselineTs}L")
     }
@@ -114,7 +132,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
 }
 
-// Tests run with the real upload token in BuildConfig. This keeps them off the real server, whatever they do.
+// Tests run with the real tokens in BuildConfig. This keeps them off the real server, whatever they do.
 tasks.withType<Test>().configureEach {
     systemProperty("https.proxyHost", "127.0.0.1")
     systemProperty("https.proxyPort", "9")
