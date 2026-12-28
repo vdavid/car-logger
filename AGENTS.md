@@ -39,7 +39,8 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
 - **The app never says "I"**, only "the app" or no subject. (2026-12-28)
 - **The source is public, the app isn't published.** The git history stays as it is. (2026-12-28)
 - **Away from the car, the app shows where it's parked**, the last values, and the last trip. Maps come from OpenStreetMap, and only while someone looks at them: their policy forbids fetching ahead. (2026-12-28)
-- **Still open: an emergency braking display.** David asked for one. The advice so far is an event in the trip log afterwards, since the car warns sooner and a phone would pull the eyes off the road.
+- **No emergency braking alert**: the car warns sooner, and a phone would pull the eyes off the road. (2026-12-28)
+- **Maintenance, the service log, fuelings, and costs live in PersonalCRM.** The app shows a read-only copy, kept for offline, and never edits them. No fueling entry in the app either. (2026-12-28)
 
 ## How we work
 
