@@ -24,6 +24,12 @@ Changes:
 
 The app shows this credit in its settings. If you reuse the model, show it too.
 
+## The map
+
+The little map of the parking spot is from [OpenStreetMap](https://www.openstreetmap.org/copyright): data © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). The app fetches the tiles from OpenStreetMap's own servers under their [tile usage policy](https://operations.osmfoundation.org/policies/tiles/), and shows the credit on the map. No map data is in this repo; the simulator's tiles are made up.
+
+If you share your own copy of the app, change its User-Agent in `MapTiles.kt` to point to you.
+
 ## Where the signals come from
 
 - **[OBDb](https://github.com/OBDb)** ([Prius v](https://github.com/OBDb/Toyota-Prius-v), [Auris](https://github.com/OBDb/Toyota-Auris), [Prius](https://github.com/OBDb/Toyota-Prius), [Lexus CT 200h](https://github.com/OBDb/Lexus-CT-200h)), CC BY-SA 4.0. Request definitions, plus answers recorded from real cars. The biggest source by far. ❤️

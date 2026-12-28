@@ -52,11 +52,11 @@ const screens: Record<Phase, Screen> = {
 	},
 	live: { status: 'Connected' },
 	stopped: {
-		status: 'Paused',
+		status: 'Not connected',
 		message: {
-			title: 'Logging is paused',
-			body: 'The app looks for the car when you open it, and when the phone notices you’re driving.',
-			action: { label: 'Start logging', call: 'connect' }
+			title: 'The car isn’t connected',
+			body: 'The app looks for it when you open the app, and when the phone notices you’re driving.',
+			action: { label: 'Look for the car', call: 'connect' }
 		}
 	}
 };
@@ -76,6 +76,33 @@ export function autoStartLine(state: CarState['autoStart']): { text: string; fix
 				text: 'This needs permission to notice that you’re in a vehicle. Android calls it “physical activity”.',
 				fix: 'Allow it'
 			};
+		default:
+			return { text: 'Checking with Android' };
+	}
+}
+
+/** The settings' lines about the parking spot. */
+export function locationLine(state: CarState['location']): { text: string; fix?: string } {
+	switch (state) {
+		case 'on':
+			return { text: 'On. The app notes it at the end of a drive, on this phone only.' };
+		case 'not-always':
+			return {
+				text: 'Works only while the app is open. For the other drives, pick “Allow all the time”.',
+				fix: 'Allow it'
+			};
+		case 'not-precise':
+			return {
+				text: 'The phone shares only a rough location, too rough to find a car. This needs the precise one.',
+				fix: 'Allow it'
+			};
+		case 'no-permission':
+			return {
+				text: 'With your phone’s location, the app can show where the car is parked.',
+				fix: 'Allow it'
+			};
+		case 'off':
+			return { text: 'Location is off on this phone.', fix: 'Turn it on' };
 		default:
 			return { text: 'Checking with Android' };
 	}

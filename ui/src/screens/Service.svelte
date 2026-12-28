@@ -2,21 +2,28 @@
 	import type { Live } from '../live.svelte';
 	import { parseFaults } from '../logic/faultNames';
 	import { ago, ageOf, faults, number, numberOr, upload } from '../logic/format';
+	import { clockTime, dayName } from '../logic/trips';
 	import { lowVolts, spreadOf, wideSpread } from '../logic/troubles';
 	import Row from '../ui/Row.svelte';
 
 	let { live }: { live: Live } = $props();
-	const summary = $derived(faults(live.get('mil'), live.get('fault_count')));
-	const codes = $derived(live.get('fault_codes'));
+	const mil = $derived(live.last('mil'));
+	const faultCount = $derived(live.last('fault_count'));
+	const summary = $derived(faults(mil, faultCount));
+	const codes = $derived(live.last('fault_codes'));
 	const named = $derived(codes.kind === 'missing' ? [] : parseFaults(codes.text ?? ''));
 	const bad = $derived(summary.bad || named.length > 0);
 	/** No codes counts only when the car said so. */
 	const clean = $derived(!bad && (summary.text === 'None' || codes.kind !== 'missing'));
-	const codesAge = $derived(summary.age ?? ageOf(codes));
+	/** When the oldest of what the verdict rests on was read. Undefined while all of it is live. */
+	const checkedAt = $derived.by(() => {
+		const ages = [mil, faultCount, codes].flatMap((r) => (r.kind === 'old' ? [r.age] : []));
+		return (bad || clean) && ages.length ? live.now - Math.max(...ages) : undefined;
+	});
 
-	const low = $derived(live.get('hv_block_min_v'));
-	const high = $derived(live.get('hv_block_max_v'));
-	const count = $derived(live.get('hv_block_count'));
+	const low = $derived(live.last('hv_block_min_v'));
+	const high = $derived(live.last('hv_block_max_v'));
+	const count = $derived(live.last('hv_block_count'));
 	const spread = $derived(
 		low.kind === 'missing' || high.kind === 'missing'
 			? undefined
@@ -29,16 +36,18 @@
 	/** The scale ends at twice the limit, so the limit is in the middle. */
 	const spreadShare = $derived(spread ? Math.min(1, spread.volts / (2 * wideSpread)) : 0);
 
-	const volts = $derived(live.get('battery_12v'));
+	const volts = $derived(live.last('battery_12v'));
 	const weak = $derived(volts.kind === 'live' && (volts.num ?? 0) < lowVolts);
-	const cleared = $derived(live.get('since_codes_cleared_km'));
+	const cleared = $derived(live.last('since_codes_cleared_km'));
 	const sent = $derived(live.car ? upload(live.car.upload, live.now) : undefined);
 	const issues = $derived((bad ? 1 : 0) + (spread?.wide ? 1 : 0) + (weak ? 1 : 0));
 	const title = $derived(
 		issues
 			? `${['One thing', 'Two things', 'Three things'][issues - 1]} to look at`
 			: clean
-				? 'All good'
+				? checkedAt === undefined
+					? 'All good'
+					: 'All good at the last check'
 				: 'Not checked yet'
 	);
 	const lasting = (ms: number) => `For ${ago(Math.max(1000, ms)).replace(' ago', '')}`;
@@ -47,9 +56,13 @@
 
 <div class="service">
 	<section class="verdict">
-		<h1 class={{ warn: issues }}>{title}</h1>
-		{#if codesAge}
-			<p>Checked {codesAge}</p>
+		<h1 class={{ warn: issues, then: checkedAt !== undefined }}>{title}</h1>
+		{#if checkedAt !== undefined}
+			<p>
+				Last check: {dayName(checkedAt, live.now)}, {clockTime(checkedAt)} ({ago(
+					live.now - checkedAt
+				)})
+			</p>
 		{:else if !issues && !clean}
 			<p>The app checks when the car is on.</p>
 		{/if}
@@ -68,7 +81,7 @@
 				label="Fault codes"
 				value={summary.bad ? summary.text : named.length ? String(named.length) : 'None'}
 				warn={bad}
-				old={!bad && !!codesAge}
+				old={!bad && checkedAt !== undefined}
 				note={cleared.kind === 'missing' ? undefined : `Cleared ${numberOr(cleared)} km ago`}
 			/>
 		{:else if cleared.kind !== 'missing'}
@@ -124,6 +137,10 @@
 		font-weight: 500;
 		line-height: 1.1;
 		letter-spacing: -0.02em;
+	}
+	/* From an earlier day, so it doesn't shout. */
+	h1.then {
+		font-size: 32px;
 	}
 	.verdict {
 		padding: 4px 0 26px;

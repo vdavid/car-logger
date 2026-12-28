@@ -1,13 +1,20 @@
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
+	import { MediaQuery } from 'svelte/reactivity';
 	import type { Live } from '../live.svelte';
 	import { doorsLine, openings, openness } from '../logic/doors';
 	import { liveText } from '../logic/reading';
-	import Notice from '../ui/Notice.svelte';
+	import Parked from '../ui/Parked.svelte';
+	import SpotMap from '../ui/SpotMap.svelte';
 	import Tile from '../ui/Tile.svelte';
 	import Total from '../ui/Total.svelte';
 
 	let { live, host }: { live: Live; host?: Attachment<HTMLElement> } = $props();
+	/** The car isn't there, so the screen is about where it is and how it was. On the road, a dropout doesn't count. */
+	const away = $derived(live.phase !== undefined && live.phase !== 'live' && !live.driving);
+	const wide = new MediaQuery('orientation: landscape');
+	/** On its side the phone has room for one picture, and the map says more than the car. */
+	const bigMap = $derived(away && wide.current ? live.car?.parked?.spot : undefined);
 	const doorsKnown = $derived(live.phase === 'live' && openings.some(({ key }) => live.has(key)));
 	const doors = $derived(doorsLine(openness(live.car, live.now)));
 
@@ -35,12 +42,16 @@
 <div class="car">
 	<section class="total"><Total {live} /></section>
 
-	<div class="stage" {@attach host}></div>
+	{#if bigMap}
+		<div class="big-map"><SpotMap spot={bigMap} /></div>
+	{:else}
+		<div class="stage" {@attach host}></div>
+	{/if}
 	{#if doorsKnown}<p class={['doors', { warn: doors.open }]}>{doors.text}</p>{/if}
 
 	<div class="facts">
-		{#if live.words.message}
-			<Notice {live} />
+		{#if away}
+			<Parked {live} map={!wide.current} />
 		{:else if live.car}
 			<dl class="tiles">
 				<Tile label="Outside" reading={live.get('outside_c')} unit="°C" />
@@ -85,6 +96,10 @@
 		grid-area: stage;
 		min-height: 0;
 		margin: 0 calc(-1 * var(--gap));
+	}
+	.big-map {
+		grid-area: stage;
+		padding-bottom: 16px;
 	}
 	.doors {
 		grid-area: doors;

@@ -18,6 +18,13 @@ export interface Signal {
 	tier: Tier;
 }
 
+/** Where the car is: somewhere within `radiusM` of it. Never leaves the phone. */
+export interface Spot {
+	lat: number;
+	lon: number;
+	radiusM: number;
+}
+
 export type Setting = 'keepScreenOn' | 'learnDoors';
 
 export interface CarState {
@@ -34,6 +41,10 @@ export interface CarState {
 	autoStart?: 'on' | 'off' | 'no-permission';
 	/** Listening for the door signals went wrong, so it's off until the next start. */
 	learningPaused?: boolean;
+	/** Missing while the car answers, and when nobody knows. The spot is missing without a good location. */
+	parked?: { at: number; spot?: Spot };
+	/** Whether the app may note the spot: `not-always` is only while it's open. Missing until somebody looked. */
+	location?: 'on' | 'not-always' | 'not-precise' | 'no-permission' | 'off';
 }
 
 /** `endedAt` is missing while it runs, the others when the phone couldn't tell. */
@@ -63,6 +74,12 @@ export interface CarNative {
 	settingsOpen(open: boolean): void;
 	sendNow(): void;
 	fixAutoStart(): void;
+	/** Goes wherever the missing piece of `location` can be fixed. */
+	fixLocation(): void;
+	/** Walking directions to `parked.spot`, in a map app. */
+	openDirections(): void;
+	/** OpenStreetMap's copyright page. */
+	openMapCredit(): void;
 	openLog(): void;
 }
 

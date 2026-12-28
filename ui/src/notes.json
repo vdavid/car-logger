@@ -1,9 +1,17 @@
 [
 	{
-		"version": "0.5.2",
+		"version": "0.6.0",
 		"notes": [
-			"The texts read better: it’s “the app” now, where it used to say “I”."
+			"When the car isn’t connected, the Car screen shows when it was parked, and its last total km, battery charge, and fuel, with their age.",
+			"A small map shows where the car is. Tap it for walking directions. For this, the app asks for your location once, and the spot stays on your phone.",
+			"If you park in a garage, the map shows the last place the phone was sure of, with a circle for how rough that is.",
+			"The last trip is on the Car screen too: how long it was, and how much of it was electric.",
+			"Service remembers its last check and its date, also after a restart."
 		]
+	},
+	{
+		"version": "0.5.2",
+		"notes": ["The texts read better: it’s “the app” now, where it used to say “I”."]
 	},
 	{
 		"version": "0.5.1",

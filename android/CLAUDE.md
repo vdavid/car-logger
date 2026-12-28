@@ -23,7 +23,21 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is twelve commands.
 - `FaultCodes`: services 03 and 07 aren't in the catalog, since its signals can't express a list. Empty text only when the ECUs said "none". Silence gives no text, and a line in the log.
 - `TripMeter` works on every reading, before the store skips unchanged ones. The row is saved with each sample, and every 10 s without one, so a crash costs that much. Trips never get deleted.
-- Version 2 of the database built its first trips from the samples that hadn't been uploaded yet. The oldest of those may miss its beginning.
+- Version 3 of the database added `last_values` and `parking`, filled from the samples and trips that were there. `StoreTest` has version 2 as it shipped.
+- Version 2 built its first trips from the samples that hadn't been uploaded yet. The oldest of those may miss its beginning.
+
+## The parking spot
+
+- `Parking` decides, `PhoneLocator` asks Android, and `Recorder` tells it about speeds, the odometer, and the end of a session. One row in the database keeps it.
+- **Nobody announces the end of a drive**, so the location goes on in 30 s bursts whenever the car slows below 15 km/h after going faster, and once per standstill without a good fix. After the car is gone, up to a minute more. Never at speed.
+- `radiusM` is honesty: a fix's accuracy, plus what the car drove since (a garage without GPS), plus what the phone may have walked since the last answer. The smallest one wins. Over 500 m there's no spot.
+- **Only a car that stood still is parked.** One lost at speed leaves nothing. One lost at a red light counts, until the phone moves on faster than walking, or the car answers again and moves.
+- Switching the car on without moving keeps the old spot and time. An odometer that gained more than we saw it drive drops the spot: someone drove without this phone.
+- While the car stands, the row says so. If Android stops the process then, the next start takes the car's last answer as the parking time.
+- **No `location` service type.** With "all the time" granted it isn't needed. Without that, Android refuses to start a service of that type from the background, so it could only do harm. "While using" covers only drives that end with the app open.
+- Android ignores a request that has the background permission together with the others. So there are two steps, and the second opens a settings page. After two refusals it answers at once without showing anything; `MainActivity` tells by the time.
+- **Coordinates and tile numbers never go into a log**, not even in an exception's text: `ActivityNotFoundException` and file errors quote them.
+- `MapTiles` follows [the tile policy](https://operations.osmfoundation.org/policies/tiles/): no fetching ahead or in the background, our own User-Agent, the server's caching times. `useCaches = false` would send the `no-cache` it forbids. Tests never touch the real server.
 
 ## Passive capture
 
@@ -49,6 +63,6 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - Seqs come from `AUTOINCREMENT`, and the device UUID lives in the same file, so they're lost together or not at all. Backups and phone-to-phone transfer are off for the same reason.
 - `clock.mono()` is `elapsedRealtime`. `System.nanoTime` stops during sleep, and every interval would be wrong.
 - Back is caught only while the settings, their Software page, or a trip are open (`settingsOpen`). The page decides what it closes. It's released when the page dies, or Back would do nothing.
-- `shouldInterceptRequest` must never return null: null means "load it from the network".
+- `shouldInterceptRequest` must never return null: null means "load it from the network". It may block, so the map's tiles are fetched there.
 - `onRenderProcessGone` must be handled, or a crashed page takes the service's process with it.
 - Tests get the real upload token through BuildConfig, so the Gradle test tasks point HTTPS at a dead proxy. Use `FakeServer`.

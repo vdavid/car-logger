@@ -18,6 +18,12 @@ const page = await browser.newPage({ viewport: { width: 448, height: 997 } });
 const problems = [];
 page.on('pageerror', (error) => problems.push(String(error)));
 page.on('console', (message) => message.type() === 'error' && problems.push(message.text()));
+/** One gray dot. The real tile server is only ever asked by the phone. */
+const png = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==',
+	'base64'
+);
+let tiles = 0;
 await page.route('**/*', async (route) => {
 	const url = new URL(route.request().url());
 	if (url.pathname === '/favicon.ico') return route.fulfill({ status: 204 });
@@ -26,6 +32,10 @@ await page.route('**/*', async (route) => {
 		return route.abort();
 	}
 	const file = url.pathname.replace('/assets/ui/', '');
+	if (/^\/assets\/ui\/tiles\/16\/\d+\/\d+\.png$/.test(url.pathname)) {
+		tiles++;
+		return route.fulfill({ body: png, contentType: 'image/png' });
+	}
 	const body = await readFile(new URL(`../dist/${file}`, import.meta.url));
 	await route.fulfill({ body, contentType: types[file.split('.').pop()] });
 });
@@ -34,7 +44,8 @@ await page.addInitScript(() => {
 	window.CarNative = Object.fromEntries(
 		[
 			'ready connect disconnect openBluetoothSettings setKeepScreenOn',
-			'saveSetting settingsOpen sendNow fixAutoStart openLog'
+			'saveSetting settingsOpen sendNow fixAutoStart openLog',
+			'fixLocation openDirections openMapCredit'
 		]
 			.flatMap((names) => names.split(' '))
 			.map((name) => [name, (...args) => window.calls.push([name, ...args].join(' '))])
@@ -53,9 +64,9 @@ await page.addInitScript(() => {
 	};
 });
 await page.goto(`${origin}/assets/ui/index.html`);
-const send = (phase, more = {}) =>
+const send = (phase, more = {}, parked = undefined) =>
 	page.evaluate(
-		([phase, more]) => {
+		([phase, more, parked]) => {
 			const now = Date.now();
 			const fast = Object.entries(more).map(([key, num]) => [key, { num, ts: now, tier: 'fast' }]);
 			window.car.receive({
@@ -68,10 +79,12 @@ const send = (phase, more = {}) =>
 				upload: { pending: 5 },
 				app: { version: '0.4.0', built: '2026-12-28' },
 				settings: { keepScreenOn: true, learnDoors: true },
-				autoStart: 'no-permission'
+				autoStart: 'no-permission',
+				location: 'off',
+				parked
 			});
 		},
-		[phase, more]
+		[phase, more, parked]
 	);
 /** How often the 3D car is drawn in two seconds of steady driving. */
 const driving = { speed_kmh: 60, rpm: 1800, hv_current_a: -30 };
@@ -83,6 +96,17 @@ const draws = async () => {
 	}
 	return (await page.evaluate(() => window.frames3d)) - before;
 };
+// Without the car: a map of a few tiles, its credit, and the way there.
+await send(
+	'stopped',
+	{},
+	{ at: Date.now() - 3_600_000, spot: { lat: 51.508, lon: -0.1281, radiusM: 10 } }
+);
+await page.getByText('Parked 1 h ago').waitFor();
+await page.getByRole('button', { name: 'Walking directions' }).click();
+await page.getByRole('button', { name: '© OpenStreetMap contributors' }).click();
+await page.getByRole('button', { name: 'Look for the car' }).click();
+if (tiles < 1 || tiles > 6) problems.push(`${tiles} map tiles`);
 await send('bluetooth-off');
 await page.waitForSelector('[data-ready=true]');
 await page.getByRole('button', { name: 'Open Bluetooth settings' }).click();
@@ -101,7 +125,7 @@ const settings = await page.locator('dialog').innerText();
 if (!settings.includes('CC BY 4.0')) problems.push('No credit in the settings');
 if (!/Software\s+0\.4\.0/.test(settings)) problems.push('No version');
 if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
-for (const name of ['Send now', 'Allow it', 'Text log', 'Stop logging'])
+for (const name of ['Send now', 'Allow it', 'Turn it on', 'Text log', 'Stop logging'])
 	await page.getByRole('button', { name }).click();
 await page.getByRole('switch', { name: 'Keep the screen on' }).click();
 // Back goes from the Software page to the settings, and from there out. Android hears of neither step but the last.
@@ -155,8 +179,8 @@ expect('Energy, reduced motion', await draws(), 0, 1);
 const contexts = await page.evaluate(() => window.contexts);
 if (contexts !== 1) problems.push(`${contexts} WebGL contexts`);
 const expected =
-	'ready, setKeepScreenOn false, settingsOpen false, openBluetoothSettings, setKeepScreenOn true, settingsOpen true, ' +
-	'sendNow, fixAutoStart, openLog, disconnect, saveSetting keepScreenOn false, settingsOpen false';
+	'ready, setKeepScreenOn false, settingsOpen false, openDirections, openMapCredit, connect, openBluetoothSettings, setKeepScreenOn true, settingsOpen true, ' +
+	'sendNow, fixAutoStart, fixLocation, openLog, disconnect, saveSetting keepScreenOn false, settingsOpen false';
 if (calls !== expected) problems.push(`Called: ${calls}`);
 await browser.close();
 console.log(problems.length ? problems.join('\n') : 'The build works.');

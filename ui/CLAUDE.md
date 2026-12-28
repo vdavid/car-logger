@@ -13,7 +13,7 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - `src/live.svelte.ts`: the last state from the phone, run through `logic/`. Every screen reads it.
 - `src/App.svelte`: header, navigation, and the one 3D car. `src/screens/`: one file per screen, one grid per orientation. `src/ui/`: small shared pieces.
 - `src/notes.json`: what's new per version, newest first, for the Software page (`Software.svelte`). **A version bump needs notes there**, or `pnpm test` fails: two to five short bullets about what David notices, claiming only what works. He reviews them.
-- `src/car/`: `scene.ts` (both looks of the car), `hybrid.ts` (the parts and flows inside the glass one), `CarView.svelte` (canvas, touch, names of the parts). `src/sim/`: the scripted scenes, dev only. `energy-tour` plays every energy state, `energy-hovering` must not flicker.
+- `src/car/`: `scene.ts` (both looks of the car), `hybrid.ts` (the parts and flows inside the glass one), `CarView.svelte` (canvas, touch, names of the parts). `src/sim/`: the scripted scenes, dev only, with made-up map tiles (`tiles.ts`) around a famous square: never a real place of David's. `energy-tour` plays every energy state, `energy-hovering` must not flicker.
 
 ## Decisions
 
@@ -27,6 +27,9 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **A trip's details count as open for `settingsOpen`**, so Android's Back closes them. The Software page lies over the settings, so Back leads there first.
 - **Keys the contract doesn't have yet**: `tire_fl_bar` (`fr`, `rl`, `rr`), `belt_driver` and `belt_passenger` (`on`, `off`), `lights` (`off`, `position`, `low`, `high`). The screens show them once they arrive.
 - **On the road nothing asks for a tap**: the settings lose their buttons (the Software row only shows the version) and keep their switches, and they close by themselves when the car sets off. Also, doors move without easing. A lost link keeps the driving screen for five minutes. Without a gear signal, standing still for 90 s is parked, so a red light doesn't swap the screen.
+- **Without the car, the Car screen is about where it is and how it was** (`Parked.svelte`, words in `logic/parked.ts`): the parking time, the map, the last values, the last drive. "Parked" takes the phone's `parked`; without it, it's "Last connected". On its side, the map takes the 3D car's place. Troubles that need David (`needsHim`) come first, and nothing else has a message there.
+- **`live.last()` keeps a value forever, `live.get()` drops it** once it says nothing about now. `last` is for the screens that say its age next to it: Car without the car, and Service. Neither calls it live without the link.
+- **The map asks for the tiles in sight and nothing more**, since the tile server forbids fetching ahead. Its credit stays visible on it. A missing tile gets another try every 30 s.
 - **`connect()` is also the "Allow access" button**: the bridge has no call of its own for the permission.
 - **Kilowatts** are current times the blocks' voltage, or the nominal 201.6 V until those arrive.
 
