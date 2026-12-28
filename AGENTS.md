@@ -1,0 +1,23 @@
+# car-logger
+
+Reads David's 2019 Toyota Prius Plus through a Bluetooth OBD-II adapter, shows it live on his phone in a Tesla-like UI, and
+keeps the history on the NAS, where PersonalCRM and others read it on demand.
+
+- `android/`: the phone app (Kotlin). Owns the adapter, the polling, the offline store, and the upload. Hosts the UI in a WebView.
+- `ui/`: the UI (Svelte, TypeScript, three.js), built to static files that ship inside the APK. No network of its own.
+- `server/`: the Go backend with SQLite, on the NAS. Takes uploads, answers reads.
+- `catalog/signals.json`: every signal: how to ask for it, how to decode it, and whether it's verified on this car.
+- [docs/architecture.md](docs/architecture.md): the contracts between the pieces. **Read it before changing any of them.**
+
+## Rules
+
+- **The car is read-only.** Every command to the adapter passes the one safety gate in `android/`: OBD services 01, 02, 03, 07, 09,
+  0A, 21, and 22, plus an allowlist of AT commands. Service 04 clears fault codes and must never be reachable.
+- **Unverified commands run only while parked.** In motion, the app sends only signals marked `verified`, and standard service 01 ones.
+- **Nothing needs a tap while driving**, and the UI never asks for one.
+- **Offline is the normal case.** Every sample is stored on the phone first. A sample leaves the phone's store only after the
+  server confirmed it.
+- **Show unknown as unknown.** A value that never arrived, or is stale, never looks like a live one. An unknown door isn't a closed door.
+- **Never in git**: the plate, the VIN, tokens, signing keys, recorded logs. The repo is private, and the rule holds anyway.
+- The 3D model is CC BY 4.0: its credit line stays reachable in the UI.
+- pnpm for JS, Go for scripts. Pin versions that are at least three days old.

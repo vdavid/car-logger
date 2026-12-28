@@ -1,0 +1,77 @@
+# Architecture
+
+```
+car ── OBDII adapter ──(Bluetooth SPP)── android service ── phone's SQLite ──(HTTPS, tailnet)── server ── SQLite on the NAS
+                                              │                                                    │
+                                              └── state JSON ── UI in a WebView                    └── reads ── PersonalCRM
+```
+
+The Android foreground service is the core. It works with the screen off, with no UI open, and with no network.
+
+## Catalog (`catalog/signals.json`)
+
+`{ "version": 1, "requests": [ Request ] }`. One request can yield several signals.
+
+- `Request`: `header` (`"7E0"`), `command` (`"2128"`), `tier`, `status`, `source` (where the definition came from), `signals`.
+- `tier`: `fast` (about 1 s), `medium` (10 s), `slow` (60 s), `once` (at connect, then every 5 minutes and just before a clean stop).
+- `status`: `standard` (service 01, defined by SAE), `verified` (compared with this car), `candidate` (from another Prius; parked only).
+- `Signal`: `key` (snake_case with its unit, `odometer_km`), `name`, `unit`, `bit_offset`, `bit_length`, `signed`, `mul`, `div`, `add`,
+  optional `min`/`max` (outside them the sample is dropped and logged), optional `map` (raw number to text), optional `null_raw`.
+- Bit offsets count from the first data byte after the service and PID echo. Big-endian. Value = raw * mul / div + add.
+
+`odometer_km` is the one signal that must never be wrong: it can't go down, and it can't jump by more than 700 km in a day.
+A reading that breaks either is kept as `odometer_km_rejected`.
+
+## Sample
+
+`{ "seq": 123, "ts": 1798473600123, "trip": "<uuid>", "key": "odometer_km", "num": 380123 }`
+
+- `seq` rises by one per device and never repeats. `ts` is Unix milliseconds. Exactly one of `num` and `text`.
+- A trip starts at the first answer from the car and ends after five minutes without one.
+- The phone stores a value when it changes, and at least once a minute while it keeps arriving.
+
+## Server API
+
+Base: `https://car.example.com:<port>`. JSON, UTF-8, `Authorization: Bearer`. Two tokens: `write` can only post samples;
+`read` can only read. Each is refused on the other's routes.
+
+- `POST /v1/samples` (write): `{ "device": "pixel", "samples": [...] }`, at most 5,000, gzip accepted. All or nothing, idempotent on
+  `(device, seq)`. Answers `{ "acked_through": <the highest seq below which nothing is missing>, "stored": n, "duplicates": n }`.
+  The same `(device, seq)` with different content is a 409 that names the seq.
+- `GET /v1/state` (read): the latest value of every signal: `{ "signals": { "<key>": { "num"|"text", "ts" } }, "last_seen": ts }`.
+- `GET /v1/odometer` (read): `{ "km": 380123, "ts": ... }`, 404 when there's none.
+- `GET /v1/odometer/days?from=YYYY-MM-DD&to=YYYY-MM-DD` (read): first and last reading per day, Europe/Stockholm.
+- `GET /v1/trips?from&to` (read): start, end, first and last odometer.
+- `GET /v1/samples?key&from&to&limit&after` (read): raw samples, paged.
+- `GET /healthz`: no token, no data.
+
+## UI bridge
+
+The page is served from the APK (`https://appassets.androidplatform.net/`), with all other network requests blocked.
+
+- Native to page: `window.car.receive(state)` with the whole state, at most five times a second.
+- Page to native: `window.CarNative.ready()`, `.connect()`, `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)`.
+
+```ts
+interface CarState {
+  now: number                       // ms, the phone's clock
+  link: {
+    phase: 'no-permission' | 'bluetooth-off' | 'not-paired' | 'connecting' | 'adapter-only' | 'live' | 'stopped'
+    detail?: string                 // plain words for the user
+    since: number
+  }
+  signals: Record<string, { num?: number; text?: string; ts: number; tier: 'fast' | 'medium' | 'slow' | 'once' }>
+  upload: { pending: number; lastSuccess?: number; error?: string }
+  trip?: { id: string; startedAt: number; startKm?: number }
+}
+```
+
+`adapter-only` means the adapter answers and the car doesn't (ignition off).
+
+## Signal keys the UI knows
+
+`speed_kmh`, `rpm`, `coolant_c`, `outside_c`, `engine_load_pct`, `battery_12v`, `odometer_km`, `fuel_pct`, `gear` (`P R N D B`),
+`hv_soc_pct`, `hv_current_a` (positive is discharging), `hv_block_min_v`, `hv_block_max_v`, `door_fl`, `door_fr`, `door_rl`, `door_rr`,
+`tailgate`, `hood` (each `open` or `closed`), `mil` (`on` or `off`), `fault_count`. Any may be missing.
+
+No source for the door signals is known yet. They're in the contract so the UI is ready, and they stay unknown until one is found.
