@@ -18,6 +18,12 @@
 	let attempt = $state(0);
 	let losses = 0;
 
+	/** From `ui/.env.local`. The dev server needs `&plate` too, so screenshots stay blank unless asked. */
+	const plate =
+		import.meta.env.DEV && !new URLSearchParams(location.search).has('plate')
+			? ''
+			: (import.meta.env.VITE_PLATE ?? '');
+
 	const calm = () => driving || matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const home = $derived(driving ? drivingView : viewOf(doors));
 
@@ -39,6 +45,7 @@
 				if (abort.signal.aborted) return;
 				made = await createCarScene({
 					canvas,
+					plate,
 					view: home,
 					width: box.clientWidth,
 					height: box.clientHeight,

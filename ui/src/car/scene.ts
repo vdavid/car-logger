@@ -24,6 +24,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { openings, type Openness, type OpeningNode } from '../logic/doors';
 import { distance, ease, nearestTurn, turned, verticalFovDegrees, type View } from './camera';
+import { createPlates } from './plate';
 import modelUrl from '../../model/prius-plus.glb?url';
 
 /** What the model file says about its author. The license wants it shown. */
@@ -49,6 +50,8 @@ export interface CarScene {
 
 interface Options {
 	canvas: HTMLCanvasElement;
+	/** What's on the license plates; '' leaves them blank. */
+	plate: string;
 	view: View;
 	width: number;
 	height: number;
@@ -133,7 +136,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		owned.push(...ground.owned);
 		scene.add(...ground.meshes);
 
-		const plates = createPlates();
+		const plates = createPlates(options.plate, renderer.capabilities.getMaxAnisotropy());
 		owned.push(...plates.owned);
 		scene.add(plates.front, plates.rear);
 		// The rear one hangs on the tailgate, so it goes up with it.
@@ -402,26 +405,4 @@ function createGround() {
 		2
 	);
 	return { meshes: [pool.mesh, shadow.mesh], owned: [...pool.owned, ...shadow.owned] };
-}
-
-/** Blank plates in their holders. The number stays out of the repo and the app. */
-function createPlates() {
-	const face = new MeshStandardMaterial({ color: '#d9dbda', roughness: 0.8 });
-	const holder = new MeshStandardMaterial({ color: '#0c0c0c', roughness: 0.8 });
-	const plane = new PlaneGeometry(0.52, 0.11);
-	const box = new BoxGeometry(0.535, 0.125, 0.03);
-	const plate = (y: number, z: number, lean: number, turn: number) => {
-		const back = new Mesh(box, holder);
-		back.position.set(0, y, z);
-		back.rotation.set(-lean, turn, 0);
-		const front = new Mesh(plane, face);
-		front.position.z = 0.016;
-		back.add(front);
-		return back;
-	};
-	return {
-		front: plate(0.488, 2.323, 0.06, 0),
-		rear: plate(0.877, -2.172, 0, Math.PI),
-		owned: [face, holder, plane, box]
-	};
 }

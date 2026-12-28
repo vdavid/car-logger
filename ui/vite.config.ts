@@ -12,6 +12,16 @@ export default defineConfig({
 	plugins: [
 		svelte(),
 		{
+			name: 'plate',
+			apply: 'build',
+			configResolved({ env, logger }) {
+				if (!env.VITE_PLATE?.trim())
+					logger.warn(
+						'\nWARNING: VITE_PLATE is not set, so the car gets blank license plates. Put it in ui/.env.local.\n'
+					);
+			}
+		},
+		{
 			// The dev server injects inline styles, so the policy is in the built page only.
 			name: 'content-security-policy',
 			apply: 'build',

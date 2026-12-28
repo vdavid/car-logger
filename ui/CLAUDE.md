@@ -27,5 +27,5 @@ pnpm shots <dir> [scene]  # still screenshots, both ways up, with `pnpm dev` run
 - **A black car is drawn by its reflections**: change its looks in `createStudio`, not in the paint. The panels below the horizon are what lights its flanks.
 - **The lamps are never lit**: no signal tells us whether they're on.
 - **The CSP is in the built page only** (`vite.config.ts`), so check the build after adding anything that loads. The model's decoder needs `wasm-unsafe-eval`.
-- **The plates stay blank**, in the app and in screenshots.
+- **The plate's text is never in git.** `src/car/plate.ts` draws it from `VITE_PLATE` in the gitignored `ui/.env.local`, which each worktree needs its own copy of. Without it, `pnpm build` warns and the plates are blank. The dev server draws it only with `&plate` in the URL, so `pnpm shots` stays blank. `dist/` and the APK do hold it.
 - The info panel's credit comes from the model file. CC BY needs it there.
