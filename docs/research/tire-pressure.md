@@ -28,7 +28,7 @@ No. The Pixel has no radio for 315 or 433 MHz, so it needs extra hardware. It ca
   - One seller's table has a 433 MHz row naming the PMV-C010 (qqrdajin.com, Prius Prime 2016–2018).
   - A UK 433 MHz decoder prints "PMV-C010" as its sensor type (`JSMSolns/TPMS_Toyota_UK_Decoder`, `src/ToyotaRead.h`).
   - Ours came from AliExpress, so the label may not match what's inside.
-- **The order names part 42607-06020** (order email, 2024-08-26), which sellers list as 315 MHz. That makes 315 MHz likely for ours. The listing page itself hasn't been checked.
+- **The order names part 42607-06020** (order email, 2024-08-26), which sellers list as 315 MHz. **The listing itself says 315 MHz** (David checked it, 2026-12-28), and lists US, Chinese, and Japanese cars. So ours are 315 MHz.
 - **Modulation**: not found for this part. The FCC test report exists, but its PDF wouldn't download. The PMV-C210 and PMV-107J both use FSK **[relative]**.
 
 ### How often it sends
@@ -69,6 +69,7 @@ Prices marked "estimate" are mine. Dollar and euro prices are converted at rough
 ### c. Receiver in the car, passing readings on over Bluetooth
 
 - **Parts**: ESP32, CC1101 module, antenna, 12 V supply. **Price**: 200–400 kr (estimate). **Effort**: one or two weekends, plus a Bluetooth reader in the app.
+- **An open project targets exactly our summer sensor**: `yevdev/toyo-lex-esp32-tpms` (ESP32 and CC1101, 315 MHz, names FCC ID `PAXPMVC010`). `adamrunner/esp32-4runner-tpms` does the same for a 4Runner with decoders from rtl_433. Neither has been tried here.
 - **Works for both sets** without registering anything, since we know or can learn the IDs.
 - **Could fail**: summer and winter sensors are probably on different bands, so it has to retune or use two radios. The antenna suits one band. It also needs power without draining the 12 V battery.
 - **The warning light keeps blinking in summer.**

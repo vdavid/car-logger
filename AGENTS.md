@@ -24,3 +24,9 @@ keeps the history on the NAS, where PersonalCRM and others read it on demand.
 - **Never in git**: the plate, the VIN, tokens, signing keys, recorded logs. The repo is private, and the rule holds anyway.
 - The 3D model is CC BY 4.0: its credit line stays reachable in the UI.
 - pnpm for JS, Go for scripts. Pin versions that are at least three days old.
+
+## Decisions by David
+
+- **Five screens**: Drive, Car, Energy, Trips, Service. Driving opens Drive, parking opens Car. (2026-12-28)
+- **The app stays read-only**, unless a way turns up that surely controls only the intended thing. (2026-12-28)
+- The car has heated seats and the Toyota Safety Sense camera.
