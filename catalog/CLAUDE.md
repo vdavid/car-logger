@@ -15,7 +15,7 @@
 
 The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 by itself (`A6`). Its `ATRV` read 16.1 V while the car said 14.65 V: don't trust `ATRV`.
 
-- **7E0 `2128` answers**, 24 bits. The value fits the CRM's log (139 km over its estimate from six days before). Not compared with the dashboard yet, so it's `tried`, like `2192` and `218A`.
+- **7E0 `2128` answers**, 24 bits. The value fits the owner's own log. Not compared with the dashboard yet, so it's `tried`, like `2192` and `218A`.
 - 7E0 `01A0`: NO DATA, so there's no `01A6`. `0131` answers.
 - 7E2 `2192` answers with 8 blocks of about 25.7 V: the lithium pack, as expected.
 - 7E2 `218A` answers, about +2 A with the engine off. That fits positive for discharging, but one reading doesn't prove it.

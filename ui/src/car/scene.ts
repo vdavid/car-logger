@@ -1,6 +1,6 @@
 /**
  * The WebGL half of `CarView.svelte`, behind a dynamic import. It draws a frame only when something changed. The one
- * exception is the glass car while energy flows, at 30 frames a second. Adapted from PersonalCRM's `web/src/lib/car/scene.ts`.
+ * exception is the glass car while energy flows, at 30 frames a second.
  */
 import {
 	ACESFilmicToneMapping,

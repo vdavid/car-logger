@@ -1,7 +1,7 @@
 /**
  * Renders stills of the model in a headless browser, to look at after a build:
  *
- *   node stills.mjs [<crm.glb>]    # screenshots/: each part open, all open, and closed (beside the CRM's file, if given)
+ *   node stills.mjs [<another.glb>]    # screenshots/: each part open, all open, and closed (beside the other file, if given)
  *
  * `stills(shots, outdir)` takes others: `{ name, file, beside?, from: [x,y,z], at?, fov?, open?: { node: 0..1 }, only?,
  * hide?, paint?: { pattern: color } }`.

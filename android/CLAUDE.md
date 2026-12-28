@@ -3,10 +3,10 @@
 The core: reads the car, stores every sample, uploads, and hosts the UI. Contracts are in [docs/architecture.md](../docs/architecture.md).
 
 - Build and test from `android/`: `./gradlew testDebugUnitTest assembleDebug lintDebug` (Java 21).
-- Gitignored inputs: `debug-token.txt` (required), `upload-token.txt` (missing: uploads are off and the state says so), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
+- Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains both), `upload-token.txt` (without it or the address, uploads are off and the state says so), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
-- Talk to a running app with `scripts/car.sh`: `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <2A|40> <hex>` (the tire pressure or body ECU behind 750), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
+- Talk to a running app with `scripts/car.sh` (over SSH to the phone, or `CAR_PHONE=adb` over USB): `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <2A|40> <hex>` (the tire pressure or body ECU behind 750), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
 
 ## Safety
 
@@ -38,7 +38,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - **A classic Bluetooth adapter never announces itself**, and Android has no passive way to notice one: "presence" for a classic device means someone connected to it. No Bluetooth audio in the car is paired with the phone either.
 - **So `VehicleWatch` starts the search**, on Play services' "entered a vehicle" transition. A search that finds nothing silences it for 30 minutes, and it never extends a running one, or a train ride would keep the service alive. Refusing the permission costs only this.
 - Reboots, updates, and force stops drop that registration (Android cancels a stopped app's PendingIntents), so every app start, `BOOT_COMPLETED`, and `MY_PACKAGE_REPLACED` registers again. The PendingIntent has to be mutable, and explicit.
-- A new database starts with one real odometer reading as a baseline (`BASELINE_KM`), so a wrong first reading can't become the truth.
+- A new database starts with one real odometer reading as a baseline (`odometerBaselineKm` in `local.settings`), so a wrong first reading can't become the truth. Without that setting, the first reading passes unchecked.
 - **Background start**: the companion association (one tap) plus `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND` allows it at any time. An activity transition and `BOOT_COMPLETED` are exemptions of their own, and `connectedDevice` isn't among the types barred there.
 - The service's own attempts raise `ACL_CONNECTED` as well. Counting them as a sign of the car would keep it trying forever.
 - **The link's `detail` and the upload's `error` are for David**: plain words, no exception text. `LinkFailure.message` and `AppState.log` take the technical part.

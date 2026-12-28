@@ -35,6 +35,8 @@ jobs:
 
   image:
     needs: test
+    # A fork can't push to this registry name.
+    if: github.repository == 'vdavid/car-logger'
     runs-on: ubuntu-latest
     permissions:
       contents: read

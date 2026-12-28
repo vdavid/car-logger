@@ -1,9 +1,9 @@
 # Architecture
 
 ```
-car ── OBDII adapter ──(Bluetooth SPP)── android service ── phone's SQLite ──(HTTPS, tailnet)── server ── SQLite on the NAS
+car ── OBDII adapter ──(Bluetooth SPP)── android service ── phone's SQLite ──(HTTPS, private net)── server ── SQLite on the NAS
                                               │                                                    │
-                                              └── state JSON ── UI in a WebView                    └── reads ── PersonalCRM
+                                              └── state JSON ── UI in a WebView                    └── reads ── other tools
 ```
 
 The Android foreground service is the core. It works with the screen off, with no UI open, and with no network.
@@ -39,7 +39,7 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 
 ## Server API
 
-Base: `https://car.example.com:18446`. JSON, UTF-8, `Authorization: Bearer`. Port 18446. Two tokens: `write` can only post samples;
+Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local.settings` says. HTTPS only. JSON, UTF-8, `Authorization: Bearer`. Two tokens: `write` can only post samples;
 `read` can only read. Each is refused on the other's routes.
 
 - `POST /v1/samples` (write): `{ "device": "<install uuid>", "samples": [...] }`, at most 5,000 and 4 MB unpacked, gzip accepted. All or

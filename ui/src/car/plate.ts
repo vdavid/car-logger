@@ -1,6 +1,6 @@
 /**
  * The car's license plates, drawn at runtime, so the number is never in the model file: a Swedish EU plate, black on
- * white, with the blue band, the stars, and the S on the left. Adapted from PersonalCRM's `web/src/lib/car/plate.ts`.
+ * white, with the blue band, the stars, and the S on the left.
  */
 import {
 	BoxGeometry,

@@ -5,6 +5,7 @@ Svelte, TypeScript, three.js, built to `dist/` with relative URLs for the APK's 
 ```
 pnpm dev                  # http://127.0.0.1:21873/?scene=city, the simulator; &t=8 holds it still at 8 s, &screen=energy opens a screen
 pnpm check && pnpm test && pnpm build && pnpm check-build
+scripts/readme-images.sh  # the README's pictures, in docs/images
 pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` running; `real-driving@energy+tap`, `real-parked+settings`
 ```
 

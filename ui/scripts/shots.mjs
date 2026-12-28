@@ -23,6 +23,9 @@ const all = [
 	'energy-engine@drive energy-braking@drive real-parked+settings real-driving+settings settings-trouble+settings'
 ].flatMap((line) => line.split(' '));
 
+/** `SCALE=2 pnpm shots …` for a sharp picture on a dense screen. */
+const scale = Number(process.env.SCALE ?? 1);
+
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({
 	executablePath:
@@ -33,7 +36,7 @@ for (const [shape, width, height] of [
 	['portrait', 448, 997],
 	['landscape', 997, 448]
 ]) {
-	const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+	const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale });
 	const page = await context.newPage();
 	page.on('pageerror', (error) => console.error(error));
 	page.on('console', (message) => message.type() === 'error' && console.error(message.text()));

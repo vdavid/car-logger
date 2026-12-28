@@ -11,9 +11,9 @@ How sure each claim is:
 ## The short version
 
 - **The car can probably tell us the pressures over OBD.** A 2019 Prius+ owner's screenshot of the Carista app shows live pressures and sensor IDs. Try this first: it's free and read-only.
-- **The summer sensors are probably the wrong radio band.** The PMV-C010 is a 315 MHz part, and the European Prius+ uses 433 MHz. If ours are 315 MHz, the car can't hear them, and registering their IDs won't help.
+- **The summer sensors are on the wrong radio band.** They're PMV-C010, a 315 MHz part, and the European Prius+ uses 433 MHz. The car can't hear them, and registering their IDs won't help.
 - **The car can hold two wheel sets** (confirmed on another 2019 Prius+). Three quick presses of the tire pressure button switch between them.
-- **Find out the summer sensors' frequency before paying anyone to register them.**
+- **Check a sensor's frequency before you buy it, or pay anyone to register it.**
 
 ## 1. Can the phone receive the sensors directly?
 
@@ -23,12 +23,10 @@ No. The Pixel has no radio for 315 or 433 MHz, so it needs extra hardware. It ca
 
 - **Frequency, 314.98 MHz [this part]**: FCC filing `PAXPMVC010`, Pacific Industrial, 2010-04-07. That's its only frequency. Sellers list it as 315 MHz too (42607-06020, 42607-30060, 42607-52020).
 - **The European Prius+ is 433 MHz [this part, from sellers]**: electronicx.de lists 433 MHz for every ZVW40/41 year, replacing 42607-02020, -02021, -02030, and -02031. The matching Pacific sensor is the PMV-C210.
-- **Our photo fits 315 MHz [guess]**: the sensors carry a Chinese radio approval (CMIIT) and what looks like a Japanese one. No CE mark is visible.
 - **What speaks against it**:
   - One seller's table has a 433 MHz row naming the PMV-C010 (qqrdajin.com, Prius Prime 2016–2018).
   - A UK 433 MHz decoder prints "PMV-C010" as its sensor type (`JSMSolns/TPMS_Toyota_UK_Decoder`, `src/ToyotaRead.h`).
-  - Ours came from AliExpress, so the label may not match what's inside.
-- **The order names part 42607-06020** (order email, 2024-08-26), which sellers list as 315 MHz. **The listing itself says 315 MHz** (David checked it, 2026-12-28), and lists US, Chinese, and Japanese cars. So ours are 315 MHz.
+- **Ours are 315 MHz**: the seller's listing says so, and lists US, Chinese, and Japanese cars.
 - **Modulation**: not found for this part. The FCC test report exists, but its PDF wouldn't download. The PMV-C210 and PMV-107J both use FSK **[relative]**.
 
 ### How often it sends
@@ -71,12 +69,12 @@ Prices marked "estimate" are mine. Dollar and euro prices are converted at rough
 - **Parts**: ESP32, CC1101 module, antenna, 12 V supply. **Price**: 200–400 kr (estimate). **Effort**: one or two weekends, plus a Bluetooth reader in the app.
 - **An open project targets exactly our summer sensor**: `yevdev/toyo-lex-esp32-tpms` (ESP32 and CC1101, 315 MHz, names FCC ID `PAXPMVC010`). `adamrunner/esp32-4runner-tpms` does the same for a 4Runner with decoders from rtl_433. Neither has been tried here.
 - **Works for both sets** without registering anything, since we know or can learn the IDs.
-- **Could fail**: summer and winter sensors are probably on different bands, so it has to retune or use two radios. The antenna suits one band. It also needs power without draining the 12 V battery.
+- **Could fail**: summer and winter sensors are on different bands, so it has to retune or use two radios. The antenna suits one band. It also needs power without draining the 12 V battery.
 - **The warning light keeps blinking in summer.**
 
 ### d. Receiver at home
 
-- **Parts**: RTL-SDR on the Raspberry Pi 4, rtl_433, MQTT into Home Assistant. **Price**: about 400 kr. **Effort**: an evening.
+- **Parts**: RTL-SDR on a small computer, rtl_433, MQTT into whatever keeps the numbers. **Price**: about 400 kr. **Effort**: an evening.
 - **Could fail**: range from the parking spot, sleeping sensors, and one stick covers one band at a time. No readings on the road.
 - **The warning light keeps blinking in summer.**
 
@@ -134,7 +132,7 @@ ATAR
 ```
 
 - `ATCEA2A` is the likely sticking point. A `?` means the clone lacks it. An OBDLink adapter is the fallback.
-- `CommandGate` refuses `ATCEA`, and only allows flow control data starting with `30`. Both need a narrow exception for `2A`.
+- In the app, `ElmSession.requestBehind750` does this setup, and both tire requests are raw `candidate`s in the catalog.
 - If CAN stays silent, the ECU may be on K-line, where ScanGauge uses `82 2A F0` with `2138` and `2162`. Many clones do K-line badly.
 - ❌ Reads only, service 21. Don't guess at other services on `750`: the body ECU shares that address.
 
@@ -155,35 +153,22 @@ It writes the IDs into the ECU over OBD. The write request isn't public.
   - **The catch**: it only edits the active set. The 2019 owner couldn't add a second set with it, because the car wouldn't switch to the empty one.
   - Used on ours with the winter set active, it would **overwrite the winter IDs**.
   - Its FAQ lists generic ELM327 v1.4 adapters on Android. Ours claims v2.1, so support is unclear.
-- **Workshop tools**: the Autel TS508 registers over OBD and costs 5,990–7,013 kr in Sweden. Too much for one car. Check that it can fill set 2 on a Prius+.
-- **Our Mini VCI cable is doubtful**: a Prius+ owner and a tool seller both say it can't register sensors on a Prius. The 2019 owner used a VXDIAG VCX Nano. Mini VCI cables have worked on an Avensis and a Sienna.
+- **Workshop tools**: the Autel TS508 registers over OBD and costs 5,990–7,013 kr in Sweden (2026). Too much for one car. Check that it can fill set 2 on a Prius+.
+- **A Mini VCI cable is doubtful**: a Prius+ owner and a tool seller both say it can't register sensors on a Prius. The 2019 owner used a VXDIAG VCX Nano. Mini VCI cables have worked on an Avensis and a Sienna.
 
 **Could our adapter do it?** Possibly, since Carista does it through ELM-type adapters. I'd leave it out of the app. The app is read-only on purpose, the request is unknown, and we'd use it once.
 
 **The risk** is modest: overwritten winter IDs, or a failed registration that leaves the light on. Write down the winter IDs first.
 
-**What a tire shop charges**:
-
-- 249 kr for programming to the car, at one of three shops sampled in October 2026 (gummiverkstad.se)
-- 500 kr for OBD programming with a tire change, at Skanstulls Däck in Stockholm
-- 125 kr for a status check of four sensors, same shop
-- 750 kr per sensor, fitted and programmed with new tires, same shop. Programming into the car is extra.
-- 200–300 kr per wheel for taking the tire off, refitting, and balancing
+**What a tire shop charges** in Sweden (2026): about 250–500 kr for programming a set into the car, and 200–300 kr per wheel for taking the tire off, refitting, and balancing.
 
 ## 5. Recommendation
 
 Use the car's own ECU for both sets, and get the summer wheels onto the right band.
 
 1. **Now, on the winter wheels**: run the parked test. If `2130` answers, winter pressures can go on the screen right away.
-2. **Before spring**: find out the summer sensors' frequency. Cheapest first:
-   - Look at the AliExpress order for "315" or "433".
-   - Ask a tire shop to read them with their tool. An Avensis owner's shop could see the frequency.
-   - Listen with an RTL-SDR on 314.98 and 433.92 MHz.
-3. **If they're 433 MHz**: have a shop register them as the **second** set. About 250–500 kr, once.
-4. **If they're 315 MHz**: replace them with 433 MHz sensors made for the Prius+, and have the shop register those as the second set.
-   - Roughly 1,900–2,500 kr with a set of four from electronicx.de (74.89 €) and a shop doing the rest.
-   - About 3,500 kr if Skanstulls Däck does everything, going by its list prices.
-5. **At each swap after that**: press the button three times, drive a few kilometers, and set the pressures. The light stays off, and the app follows the active set.
+2. **For the 315 MHz summer set**: replace the sensors with 433 MHz ones made for the Prius+, and have a shop register those as the **second** set. Roughly 1,900–2,500 kr with a set of four from electronicx.de (74.89 €). The receiver in option c is cheaper, and more work.
+3. **At each swap after that**: press the button three times, drive a few kilometers, and set the pressures. The light stays off, and the app follows the active set.
 
 **Tell the shop**: "Register these as set 2, and don't overwrite set 1." Forum members report dealers overwriting the first set.
 
@@ -193,7 +178,6 @@ Use the car's own ECU for both sets, and get the summer wheels onto the right ba
 
 ## Still open
 
-- Which band our four summer sensors really use
 - Whether our clone accepts `ATCEA2A`
 - Whether `2130` works on a facelift Prius+, and what `2115` holds
 - The request that returns the registered IDs
@@ -211,4 +195,3 @@ Use the car's own ECU for both sets, and get the summer wheels onto the right ba
 - Mini VCI doubt: blog.obdii365.com, 2024-03-13
 - Carista: carista.com supported cars, pulscar.io/blog/carista-review (prices and adapters, 2026-12-25)
 - Valve caps: github.com/andi38/TPMS
-- Swedish prices: gummiverkstad.se, skanstullsdack.se, prylteknik.se, mellab.se

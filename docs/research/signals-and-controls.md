@@ -1,4 +1,4 @@
-# What the car can tell and do over OBD-II
+# What the car can tell over OBD-II
 
 Researched 2026-12-28 from public sources only. Nothing here was tried on this car except where it says so. What's known from the car itself is in [catalog/CLAUDE.md](../../catalog/CLAUDE.md).
 
@@ -17,22 +17,15 @@ Researched 2026-12-28 from public sources only. Nothing here was tried on this c
 - One filter catches nearly all of it: `ATCF600` with `ATCM7C0` (IDs 0x600 to 0x63F). Our gate already allows both.
 - The best find is `toyota_2017_ref_pt.dbc` in opendbc. It names every bit of these frames, and its page numbers match a real capture from a 2010 Prius. That capture also decodes to a plausible **odometer in 0x611**.
 
-**Needs other hardware:** reliable fast listening while also polling (an OBDLink or vLinker class adapter, or an ESP32 with a CAN transceiver), and any control of the media unit.
+**Needs other hardware:** reliable fast listening while also polling (an OBDLink or vLinker class adapter, or an ESP32 with a CAN transceiver).
 
-**Not found anywhere for this platform:** hood, seat heating state, seat heating control, passenger weight sensor as a value, wipers, and set temperature or A/C control by command.
+**Not found anywhere for this platform:** hood, seat heating state, passenger weight sensor as a value, and wipers.
 
 **Safety display: don't build a live warning.** The warning state probably is on the bus. Through this adapter and a phone it arrives after the car's own beep and flash, and a second screen pulls eyes off the road in the worst second. A log entry afterwards ("braking assist triggered at 14:32") is a good feature.
 
-**Controls: possible, and I'd leave them out of this app.** Locks, horn, headlights, climate fan, and beep settings are proven from the OBD port on a third-generation Prius. The same service 30 also cuts fuel injection, opens brake valves, and tightens belts, sometimes one byte apart.
+**Controls: left out.** See section 3.
 
-**Never, and why:**
-
-- Service 30 to 7B0 (brake valves), 7E0 (fuel cut), 7E2 (traction control off), or 781 (belt motors). A wrong byte or a corrupted Bluetooth write is a safety event.
-- Any forged broadcast frame. The real ECU keeps sending, so receivers get conflicting data; one Prius owner got hazard lights that wouldn't go off.
-- Anything that moves windows with the kids in or near the car.
-- Unlocking by phone, unless the phone and the adapter's Bluetooth are secured. Cheap adapters often accept anyone with a well-known PIN.
-
-**A correction to the brief:** this car probably has the camera and **radar** version of Toyota Safety Sense. The laser version came without adaptive cruise control. See "Safety systems".
+**Camera and radar**: this car probably has the camera and **radar** version of Toyota Safety Sense. The laser version came without adaptive cruise control. See "Safety systems".
 
 ## How to read this
 
@@ -105,7 +98,7 @@ Seen on all three Prius v and on AU 2015 and 2018. The best-supported group here
   - Ask `2113` (12 V, / 10) and `2121` (speed) on 7C0 in the same session. If those are silent too, the clone or its filter is the problem.
   - Five of the six cars also have a recorded `00`, so drop zeros.
 - **`2112`**: byte 1 bit 0x80 passenger belt lamp or buckle, byte 4 bit 0x10 oil pressure. Length runs from five to seven bytes between cars. The oil bit changes in the 2015 Prius v recordings; the belt bit never changes in any. Low.
-- **`2141`**: "distance since oil change", raw × 160.9 km, reset function for US cars. Prius v answers, AU 2015 and 2018 refuse. Low. The CRM's own service log is the better source.
+- **`2141`**: "distance since oil change", raw × 160.9 km. Prius v answers, AU 2015 and 2018 refuse. Low. A service log kept by hand is the better source.
 - **`21A7`, `21AC`**: seat belt and reverse beep settings. High, reads only.
 
 ### Belts and passenger seat
@@ -201,7 +194,6 @@ While it listens, the adapter can't poll. In the app that means short turns: a s
 
 Probably. Confidence medium: no public capture from a Prius+ exists.
 
-- **0x283**, pre-collision command: seen on a 2010 Prius with the older radar option. Miller sent it through the OBD port and the car braked. Bytes 2–3 are braking force; opendbc also has an "active" bit, byte 5 0x02, noted as set 0.5 s before any braking.
 - **0x411**, warnings: byte 0 0x10 is forward collision warning. opendbc reads this one only on newer cars.
 - **0x344**: warning, alarm, and braking flags (byte 2 0x04, 0x02, 0x01) in the Toyota reference file. Which of them means "beep now" isn't documented.
 - **0x412**: lane departure. **0x489 to 0x48B**: road signs, with speed limit in 0x489 byte 2. A **speed limit on the phone** is the most useful find here, and it doesn't need to be fast.
@@ -211,59 +203,25 @@ Probably. Confidence medium: no public capture from a Prius+ exists.
 - The car's own warning is a beep plus a flash on the display. It fires when the system decides.
 - The phone adds the wait for the frame, the clone, Bluetooth, Android, and drawing. I found no measurement for this chain and won't invent one. With polling at our "fast" rate of about a second it's hopeless; with the adapter doing nothing but listening to that ID, the best case is still later than the beep.
 - Giving the adapter to that one frame would stop every other reading, all the time, for something that happens a few times a year.
-- opendbc's half second is before *braking*. A driver who first looks at a phone has used it up.
 - The connection drops without telling anyone. A display that usually warns teaches you to trust it.
 - **Do instead**: log it after the fact, from ABS, stability, and brake assist flags (`215F`, `215A`) and G forces, and show it once parked. A calm lane or speed limit icon is fine if the frames turn up.
 
-## 3. Controls
+## 3. Controls: what we decided, and why
 
-Two mechanisms work through a normal OBD adapter: **active tests** (service 30, what Techstream sends) and **settings** (service 3B, stored in the car). The third, **forged broadcasts**, needs repeated sending with counters and checksums, and an ELM327 isn't built for it.
+**The app only reads.** People have shown that some things can be controlled through the port on a third-generation Prius. We looked, and left all of it out:
 
-### Proven on a third-generation Prius
+- **The commands that move harmless things and the ones that touch brakes, fuel, and belts are the same kind of command**, sometimes one byte apart. A typo, or one corrupted byte on a cheap Bluetooth adapter, is then a safety problem.
+- **Imitating the car's own messages is worse.** The real sender keeps talking, so the receivers get two stories. Owners report warnings that wouldn't go away, and researchers warn of permanent damage.
+- **Nobody documents what happens when it goes wrong** on this generation: how long a command holds, what it does while driving, or how an ECU recovers.
+- **A cheap adapter often accepts anyone** with a well-known PIN. With a read-only app, a stranger in range learns the coolant temperature. With one that controls things, they'd get those too.
+- **The gain is small.** The car has buttons for all of it.
+- **Settings the car stores** (beeps, light timers, auto-lock) are better changed once, parked, with a maintained commercial tool.
 
-- **Lock, unlock, open tailgate**: 750 sub-address 40, service 30, item 11.
-  - Sources: Miller 2010 Prius ("at any time during operation"), a 2014 Prius c owner, StarPilot (an openpilot fork) on newer Toyotas.
-  - ELM327: it should work if the clone knows `ATCEA40`. No report names its adapter. The Prius c owner needed several tries when moving.
-  - ⚠️ Two sources have lock and unlock **the other way round**: Miller and StarPilot agree with each other, and the cydia2020 Arduino project has them swapped, marked untested.
-  - Side effects: that project warns of the car briefly "panicking" about a key inside. Lock state can be read back from 0x638.
-  - Sensible parked, technically. Never driving. Risk: locking the key in, unlocking for a stranger.
-- **Horn**: same address, item 06. It stays on as long as it's repeated and kept sounding after the car was off until told to stop. Never.
-- **Headlights**: same address, item 15, only with the switch in AUTO. Works at any time, so it can turn lights off at night. Never driving; pointless parked.
-- **Climate fan**: 7C4, service 30, item 02, level 0 to 31. Miller's code marks it as working while driving. Nobody documents how long it holds or how it returns to auto. Parked only, if ever. No public command for temperature, A/C on, or defrost.
-- **Battery fan**: 7E2, item 81. Must be repeated to hold. Hybrid Assistant offers it, and says a slow adapter makes the fan go on and off. Its makers use only full speed, since a wrong middle speed at the wrong temperature may shorten battery life. Leave it to the car; this one's battery sits in the center console, so the airflow differs as well.
-- **Reverse and seat belt beeps**: 7C0, service 3B, items AC and A7. Permanent. Many owners did it with cheap ELM327s, sometimes after several tries. An Australian owner believed it didn't work there. The safest write of all, once, parked, with a maintained tool, outside this app. Turning off the **belt** warning is a bad trade with kids in the car.
-- **Carista** sells about 50 such settings for the Prius v: auto-lock, light timers, key behavior, and some climate defaults. Paid, and the sane route if David wants any of these.
+So `CommandGate` lets reading services through and refuses everything else, and this file leaves out how the controlling works. Please keep it that way in your copy.
 
-### Exists, not documented
+**The media unit** answers at 7D0 for diagnosis only. The phone can control its own playback over Bluetooth, no OBD needed.
 
-- **Windows**: a $75 plug-in OBD module for Prius and CT 200h opens and closes all windows from the key. So the port can do it. I found no public message for it, and nothing about pinch protection when closed that way. Never from a phone.
-
-### Not found
-
-- **Seat heating**: no project, no message.
-- **Set temperature**: no project on this platform. A hardware route would mean emulating the control panel.
-
-### Never, on any address
-
-- 7E0 item 1C (fuel cut), 7B0 items 21, 2B, and 2D (brake valves), 7E2 item 61 (traction control off), 781 (belt motors, which Miller found had no restriction while driving), 7C0 item 03 (fake fuel gauge).
-- Miller also warns that one forged frame he used can permanently damage the car.
-
-### What else happens
-
-- **Other traffic**: Miller notes that forged frames compete with the real ones, and that the pre-collision system flags an error and stops listening when the counter is wrong.
-- **Stuck states**: a 2010 Prius owner replayed a few captured frames and couldn't turn the hazard lights off.
-- **Bad adapters**: a third-generation Prius in Hungary showed hybrid, ABS, and stability warnings whenever one cable connected. Two adapters failed on that car and worked on others; the cause was never found.
-- **Session timeouts and ECUs going silent after a test**: no good public source for this generation. Unknown.
-
-### The media unit (Touch 2)
-
-- **Reachable from OBD?** Only for diagnosis. It answers at 7D0 on the Prius v and three Aurises. No public command changes volume, source, or track that way.
-- **Its own bus**: I found nothing public about Touch 2 itself. Toyota units of the time use AVC-LAN for audio, plus CAN for vehicle data ([2010 Prius fault code list](https://attachments.priuschat.com/attachment-files/2019/11/177582_Prius_DTC_Codes2010.pdf), Venza manual index). AVC-LAN is a separate bus from the CAN pair on the OBD port.
-- **What works**:
-  - Bluetooth. The phone is the player, so our app can control its own phone's playback, and the car's next and previous buttons reach it. The car's volume and source stay out of reach.
-  - Steering wheel switches. The Venza manual's index lists them as their own circuit. A small ESP32 can imitate them behind the dashboard; I saw one such project mentioned and didn't open it.
-  - AVC-LAN emulation, as AVCLAN-Mockingboard does for older units. A lot of work, no evidence for Touch 2.
-- Media control isn't worth building on OBD.
+One warning for reading, too: a third-generation Prius showed hybrid, ABS, and stability warnings whenever one particular cable was connected. Two adapters failed on that car and worked on others, and the cause was never found. If your car does that, unplug the adapter.
 
 ## 4. Open source to learn from
 
@@ -271,22 +229,18 @@ Opened on 2026-12-28. "Last" is the last commit or push.
 
 - **[commaai/opendbc](https://github.com/commaai/opendbc)**, MIT, last 2026-12-28. Has what we lack: `toyota_2017_ref_pt.dbc` (all the body and dashboard frames), `toyota_prius_2010_pt.dbc`, `_toyota_2017.dbc`, and support for a 2017 Prius v.
 - **OBDb** [Toyota-Prius-v](https://github.com/OBDb/Toyota-Prius-v), [Toyota-Auris](https://github.com/OBDb/Toyota-Auris), [Toyota-Prius](https://github.com/OBDb/Toyota-Prius), [Lexus-CT-200h](https://github.com/OBDb/Lexus-CT-200h), CC BY-SA 4.0, last 2026-12-27 or later. Raw answers from real cars for nearly every request above. Use them as golden test data, and mind the license.
-- **[vincent1449p's sheet](https://docs.google.com/spreadsheets/d/1Mmlb-SHATQBuTa_3tORdKQatSbvdIouEdMZcasXJghk)**, no license, last change 2019. Techstream names and scales, including the set temperature. Its third tab holds the writes: never import it.
+- **[vincent1449p's sheet](https://docs.google.com/spreadsheets/d/1Mmlb-SHATQBuTa_3tORdKQatSbvdIouEdMZcasXJghk)**, no license, last change 2019. Techstream names and scales, including the set temperature. Its third tab holds commands that write: never import it.
 - **[ScanGauge](https://www.scangauge.com/support/x-gauge-commands/prius/)**, a published list, no license. A second source for the hybrid values.
-- **[Miller and Valasek, 2013](https://testerpresent.com.au/DiagInfo/Adventures%20In%20Automotive%20Networks.pdf)**, with [code](https://github.com/andrewraharjo/CAN-Bus-Hack_Prius_Focus) (MIT, last 2016). A 2010 Prius taken apart: ECU map, broadcasts, active tests.
-- **[brlumen/ddb2cat](https://github.com/brlumen/ddb2cat)**, MIT, last 2026-10-13. Turns a Techstream install's own database into a list of requests, bits, and labels for one car. **The best next step for belts, seat, windows, and wipers**, if David has or wants a legitimate copy of Techstream. Its behind-the-gateway part (750) is untested by its author.
-- **[StarPilot](https://github.com/StarPilotHQ/StarPilot)**, MIT, last 2026-12-28. `door_locks.py` shows careful conditions around a door command: standing still, doors closed, gear just changed.
-- **[cydia2020/toyota-can-bus-multitool](https://github.com/cydia2020/toyota-can-bus-multitool)**, no license seen, last 2023. Arduino, newer Toyotas. Mostly useful for its warnings.
-- **[ptfpinho23/toyota-prius-gen3-tools](https://github.com/ptfpinho23/toyota-prius-gen3-tools)**, no license, last 2026-06-08. One C program that changes the reverse beep through an ELM327, reading before and after.
+- **[Miller and Valasek, 2013](https://testerpresent.com.au/DiagInfo/Adventures%20In%20Automotive%20Networks.pdf)**, with [code](https://github.com/andrewraharjo/CAN-Bus-Hack_Prius_Focus) (MIT, last 2016). A 2010 Prius taken apart: ECU map and broadcasts.
+- **[brlumen/ddb2cat](https://github.com/brlumen/ddb2cat)**, MIT, last 2026-10-13. Turns a Techstream install's own database into a list of requests, bits, and labels for one car. **The best next step for belts, seat, windows, and wipers** for anyone with a legitimate copy of Techstream. Its behind-the-gateway part (750) is untested by its author.
 - **[srktk/prius-obd](https://github.com/srktk/prius-obd)**, no license, last 2026-11-30. A web dashboard for the third generation, standard values only. We're ahead of it.
 - **[drdnar/PriusMonitor](https://github.com/drdnar/PriusMonitor)**, no license, last 2021. Listens to broadcasts. Its IDs look like the second generation's, so don't copy them.
-- **[halleysfifthinc/AVCLAN-Mockingboard](https://github.com/halleysfifthinc/AVCLAN-Mockingboard)**, GPL-3.0, last 2026-12-08. The media bus, with a Wireshark decoder.
 - **[Hybrid Assistant](http://hybridassistant.blogspot.com/p/cars.html)**, free, closed source. Lists the Prius+ with injection volume, engine power, battery power, braking, battery temperature, and fan, so all of these are readable on the platform. Its [adapter page](http://hybridassistant.blogspot.com/p/obd.html) recommends OBDLink or vLinker and calls generic clones slow or unreliable.
 
 Pages used for single facts:
 
-- [Lock capture, 2010 Prius](https://priuschat.com/threads/door-lock-code-via-can.174184/), [locks on a Prius c](https://priuschat.com/threads/door-lock-unlock-with-obd.174414/), [beep settings](https://priuschat.com/threads/custom-pids-disable-reverse-beep-in-engine-link.131416/), [warnings from a bad cable](https://priuschat.com/threads/problem-while-obd-connection.151343/), [what the port shows per generation](https://priuschat.com/threads/read-data-from-canbus.227023/), [passive messages](https://priuschat.com/threads/passive-can-messages.116038/) (has an attached DBC file I didn't open).
-- [Prius+ press pack, 2020](https://media.toyota.co.uk/wp-content/uploads/sites/5/2021/03/1599224530200312MPriusfullreleaseWLTP.pdf), [Safety Sense C and P](https://global.toyota/en/detail/4228443), [Alphard broadcasts](https://www.ryojun.net/blog/2021/09/29/obd-ii-toyota-can%E3%82%A2%E3%83%AB%E3%83%95%E3%82%A1%E3%83%BC%E3%83%8930%E7%B3%BB/), [window module](https://hybridpitrebuilds.com/toyota-obd2-power-window-auto-close-unit-for-prius-ct200h/), [Carista for Prius v](https://carista.com/en-us/apps/supported-cars/toyota/prius-v/1st-gen), [clone test](https://priusapp.com/obd.html), [ELM327 commands by version](https://cdn.sparkfun.com/assets/4/e/5/0/2/ELM327_AT_Commands.pdf), [Venza manual index](https://www.tovenza.com/navigation_multi_info_display-386.html).
+- [Broadcast capture, 2010 Prius](https://priuschat.com/threads/door-lock-code-via-can.174184/), [warnings from a bad cable](https://priuschat.com/threads/problem-while-obd-connection.151343/), [what the port shows per generation](https://priuschat.com/threads/read-data-from-canbus.227023/), [passive messages](https://priuschat.com/threads/passive-can-messages.116038/) (has an attached DBC file I didn't open).
+- [Prius+ press pack, 2020](https://media.toyota.co.uk/wp-content/uploads/sites/5/2021/03/1599224530200312MPriusfullreleaseWLTP.pdf), [Safety Sense C and P](https://global.toyota/en/detail/4228443), [Alphard broadcasts](https://www.ryojun.net/blog/2021/09/29/obd-ii-toyota-can%E3%82%A2%E3%83%AB%E3%83%95%E3%82%A1%E3%83%BC%E3%83%8930%E7%B3%BB/), [clone test](https://priusapp.com/obd.html), [ELM327 commands by version](https://cdn.sparkfun.com/assets/4/e/5/0/2/ELM327_AT_Commands.pdf).
 
 ## Open questions, in the order I'd test them
 
@@ -295,4 +249,4 @@ Pages used for single facts:
 3. Do 7E2 `2161`, `2162`, `2167`, `2168`, `2170`, `2171`, `2174`, `2175`, `2187`, `218E`, and `2198` answer?
 4. Does 7B0 answer? If so, all of its list most likely does.
 5. Do 780 `2104` and 7C4 `2129` answer, or does the car refuse them as the Aurises do?
-6. With the adaptive cruise question settled: are 0x283, 0x411, and 0x489 there?
+6. With the adaptive cruise question settled: are 0x411 and 0x489 there?

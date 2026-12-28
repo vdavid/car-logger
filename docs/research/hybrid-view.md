@@ -1,11 +1,11 @@
 # The hybrid view: energy flowing inside a see-through car
 
-Research from 2026-12-28: David's photos, a throwaway prototype, and what to build. Nothing here is in the app yet.
+Research from 2026-12-28, from photos of the car and a throwaway prototype. The energy view is in the app since (`ui/src/car/hybrid.ts`); the engine bay isn't.
 
 ## Recommendation
 
 1. **Build the energy view.** It works and looks good at phone size. All six states read at a glance, mostly from color and which parts light up.
-2. **Then model the engine bay under the opening hood.** David's photos cover nearly all of what you see from above, and the hood opens onto an empty tub today.
+2. **Then model the engine bay under the opening hood.** The hood opens onto an empty tub today.
 3. **Skip a detailed underbody.** The camera never goes below the ground, and most of the real one is flat black plastic. A plain floor is enough, if anything.
 
 ## The prototype
@@ -14,7 +14,7 @@ Research from 2026-12-28: David's photos, a throwaway prototype, and what to bui
 - The parts are generated in code: 43,000 triangles, no download. The whole prototype is 17 KB of unminified source.
 - Colors: amber is fuel and the engine's force, blue is electricity leaving the battery, green is electricity going in. Blue and green are the app's own `--use` and `--charge`.
 - The battery's cells light up to its charge, and the tank is filled to a level (fixed at 60% in the prototype).
-- Tested as stills only, at 448 × 997 on a Mac. **Not tested: motion, and speed on David's phone.**
+- Tested as stills only, at 448 × 997 on a computer. **Not tested: motion, and speed on the phone.**
 
 What it took to look good, worth keeping:
 
@@ -34,7 +34,7 @@ Weak spots:
 
 ## Where things sit
 
-- **Engine**: across the bay on the car's right (its passenger side here). **Inverter**: on the car's left, above the transaxle. David's photos show both.
+- **Engine**: across the bay on the car's right (its passenger side here). **Inverter**: on the car's left, above the transaxle. Photos of this car show both.
 - **Generator, gears, motor**: in one housing beside the engine, under the inverter. The order from the engine out (generator, gears, motor) is from general knowledge of this transaxle, not checked against a drawing.
 - **Hybrid battery**: under the center console, lithium, 56 cells, 201.6 V. **12 V battery**: right side of the cargo area. **Fuel tank**: 45 L, under the car, with the fuel line along the center. All from [Toyota's rescue guide for the Prius+](https://manuals.plus/m/ba8eb826079601a6e2b27a4eeac84a4fff7545d07100293005ff7c5395315c14).
 - The prototype puts the tank under the second row. That and all sizes are estimates by eye.
@@ -90,36 +90,3 @@ Clutter, leave out:
 - The 12 V battery in the energy view. A small part in the back that never changes, already shown as a number.
 
 Cost to watch: the car alone is most of the 430,000 triangles the prototype draws per frame, partly because the skin is drawn twice. The current view draws only on change, but flows need a running loop. Cap it at 30 frames a second, stop it when nothing flows or the page is hidden, and measure on the phone before polishing.
-
-## David's photos
-
-From Immich, copied to `/private/tmp/claude-501/s/265851923748/scratchpad/hybrid/photos/`, which is temporary. File names start with the date.
-
-- 2023-07-16: the whole engine bay from the front. **The best one to model from.**
-- 2023-07-16: close-up of the inverter's coolant tank, the brake fluid tank, and the orange cables.
-- 2023-07-20: the whole bay again, closer, from slightly to the left.
-- 2023-09-25: the car's left half of the bay, with the fuse box.
-- 2026-11-20: the two tanks again, three years later.
-- 2024-08-20: the black panels under the car, from the side.
-- 2026-03-22, four photos from the oil change: the front subframe, a wide view under the front, the floor panel with the heat shield, and the oil pan with the filter.
-- 2026-11-20, four photos from the brake job: the rear spring and damper, the disc, the caliper, and the knuckle.
-- 2023-08-10: a fresh weld on an exhaust pipe. Unclear if it's this car (it looks rusty for a four-year-old one), so don't model from it.
-
-The other engine bays that turned up (2023-11, 2024-04, 2026-05) belong to other cars, one of them an older Prius.
-
-### Shot list
-
-The first three are enough for the engine bay. Engine off and cool, hood up, daylight without hard shadows.
-
-1. Straight down over the middle of the bay, phone held high, everything from fender to fender in the frame.
-2. From the car's right side, over the fender, across the bay. Then the same from the left. This gives the heights.
-3. The underside of the open hood, and its hinge.
-4. The center console between the front seats, from the back seat, with a tape measure or a phone beside it: how long, wide, and high the battery's housing is.
-5. Only if the underbody gets built: next time it's on a lift, three photos straight up (front, middle, back), and one along the exhaust.
-
-## Files
-
-All temporary, in `/private/tmp/claude-501/s/265851923748/scratchpad/hybrid/`:
-
-- `stills/`: one per state, `all-states.png`, and `closeup-charge.png`.
-- `code/`: `node shoot.mjs <folder>` renders the stills. `node shoot.mjs serve` runs it live at `http://127.0.0.1:21987/?live=1`, where a click shows the next state.
