@@ -13,6 +13,8 @@ The Android foreground service is the core. It works with the screen off, with n
 `{ "version": 1, "requests": [ Request ] }`. One request can yield several signals.
 
 - `Request`: `header` (`"7E0"`), `command` (`"2128"`), `tier`, `status`, `source` (where the definition came from), `signals`.
+- A request with `listen` (`"620"`, a CAN ID) in place of `header` and `command` waits for a frame the car broadcasts by itself. The adapter
+  sends nothing. Bit offsets count from the frame's first data byte.
 - `tier`: `fast` (about 1 s), `medium` (10 s), `slow` (60 s), `once` (at connect, then every 5 minutes and just before a clean stop).
 - `status`: `standard` (service 01, defined by SAE), `verified` (compared with this car), `candidate` (from another Prius; parked only).
 - `Signal`: `key` (snake_case with its unit, `odometer_km`), `name`, `unit`, `bit_offset`, `bit_length`, `signed`, `mul`, `div`, `add`,
@@ -79,4 +81,5 @@ interface CarState {
 `hv_soc_pct`, `hv_current_a` (positive is discharging), `hv_block_min_v`, `hv_block_max_v`, `door_fl`, `door_fr`, `door_rl`, `door_rr`,
 `tailgate`, `hood` (each `open` or `closed`), `mil` (`on` or `off`), `fault_count`. Any may be missing.
 
-No source for the door signals is known yet. They're in the contract so the UI is ready, and they stay unknown until one is found.
+The doors and the gear most likely come from broadcast frames (catalog/CLAUDE.md). Until that's checked on the car, they stay unknown.
+The catalog also has `fuel_l`, `hv_block_count`, and `since_codes_cleared_km`.
