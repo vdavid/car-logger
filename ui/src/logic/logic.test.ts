@@ -5,14 +5,16 @@ import { ago, dash, faults, number, numberOr, odometer, tripKm, upload } from '.
 import { lostFor, nextMode, parked, stillFor } from './mode';
 import { barShare, engineOn, packVolts, powerFlow } from './power';
 import { clock, liveFor, read, shownFor, type Reading } from './reading';
-import { screenFor } from './screen';
+import { autoStartLine, screenFor } from './screen';
 
 const now = 1_798_473_600_000;
 const state = (signals: Record<string, Signal> = {}, phase: Phase = 'live'): CarState => ({
 	now,
 	link: { phase, since: now },
 	signals,
-	upload: { pending: 0 }
+	upload: { pending: 0 },
+	app: { version: '0.4.0', built: '2026-12-28' },
+	settings: { keepScreenOn: true, learnDoors: true }
 });
 const live = (value: number | string): Reading => ({
 	kind: 'live',
@@ -228,5 +230,14 @@ describe('doors', () => {
 		expect(doorsLine(doors('open', 0, ['door_fl', 'hood'])).text).toBe(
 			'Front left door and hood open'
 		);
+	});
+});
+
+describe('starting by itself', () => {
+	it('offers a fix only when something is wrong, and never guesses', () => {
+		expect(autoStartLine('on').fix).toBeUndefined();
+		expect(autoStartLine('off').fix).toBe('Try again');
+		expect(autoStartLine('no-permission').fix).toBe('Allow it');
+		expect(autoStartLine(undefined)).toEqual({ text: 'Checking with Android' });
 	});
 });

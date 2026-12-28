@@ -26,6 +26,9 @@ class Uploader(
     @Volatile var error: String? = if (isOn) null else "Uploads are off: this build has no upload token"
         private set
 
+    @Volatile var isSending = false
+        private set
+
     /** [plain] is for David, [technical] for the log. */
     private class Problem(val plain: String, val technical: String)
 
@@ -35,6 +38,7 @@ class Uploader(
     @Synchronized
     fun sendAll(): Boolean {
         if (!isOn) return false
+        isSending = true
         val problem = try {
             var problem: Problem? = null
             for (second in listOf(false, true)) {
@@ -49,6 +53,8 @@ class Uploader(
             Problem("I can't reach the NAS. I'll keep trying.", e.toString())
         } catch (e: android.database.SQLException) {
             Problem("I can't read the stored readings on this phone.", e.toString())
+        } finally {
+            isSending = false
         }
         if (problem != null && problem.technical != lastProblem) log("Upload: ${problem.technical}")
         lastProblem = problem?.technical

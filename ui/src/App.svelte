@@ -3,13 +3,13 @@
 	import type { CarNative, CarState } from './bridge';
 	import CarView from './car/CarView.svelte';
 	import type { ModelCredit } from './car/scene';
-	import Info from './Info.svelte';
 	import { doorsLine, openings, openness } from './logic/doors';
 	import * as format from './logic/format';
 	import { nextMode, parked, type Mode } from './logic/mode';
 	import { barShare, engineOn, packVolts, powerFlow } from './logic/power';
 	import { clock, read } from './logic/reading';
 	import { screenFor } from './logic/screen';
+	import Settings from './Settings.svelte';
 	import Stat from './Stat.svelte';
 
 	let car = $state.raw<CarState | null>(null);
@@ -17,12 +17,15 @@
 	let now = $state(0);
 	let mode = $state.raw<Mode>(parked);
 	let credit = $state.raw<ModelCredit | null>(null);
-	let info = $state(false);
+	let settings = $state(false);
 
 	function tick() {
 		if (!car) return;
 		now = clock(car, receivedAt, Date.now());
-		mode = nextMode(mode, car, now);
+		const next = nextMode(mode, car, now);
+		// Setting off brings the speed back without a tap.
+		if (next.driving && !mode.driving) settings = false;
+		mode = next;
 	}
 	onMount(() => {
 		window.car = {
@@ -30,6 +33,9 @@
 				car = state;
 				receivedAt = Date.now();
 				tick();
+			},
+			back() {
+				settings = false;
 			}
 		};
 		window.CarNative?.ready();
@@ -43,8 +49,9 @@
 
 	const phase = $derived(car?.link.phase);
 	const driving = $derived(mode.driving);
-	const awake = $derived(phase === 'live' || driving);
+	const awake = $derived((phase === 'live' || driving) && car?.settings.keepScreenOn !== false);
 	$effect(() => window.CarNative?.setKeepScreenOn(awake));
+	$effect(() => window.CarNative?.settingsOpen(settings));
 
 	/** A signal the car never sent leaves no gap. One that stopped coming gets a dash. */
 	const has = (key: string) => car?.signals[key] !== undefined;
@@ -96,10 +103,13 @@
 	<header>
 		<p class={['status', { live: phase === 'live' }]}>{screen.status}</p>
 		{#if driving && faults.bad}<p class="fault">{faults.text}</p>{/if}
-		<button class="info" aria-label="About the app and the car" onclick={() => (info = true)}>
-			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-				<circle cx="12" cy="12" r="9.5" />
-				<path d="M12 11v6M12 7v.5" />
+		<button class="cog" aria-label="Settings" onclick={() => (settings = true)}>
+			<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+				<circle cx="12" cy="12" r="3.2" />
+				<path
+					d="M10.3 2.5h3.4l.5 2.7 1.9.8 2.3-1.6 2.4 2.4-1.6 2.3.8 1.9 2.7.5v3.4l-2.7.5-.8 1.9 1.6 2.3-2.4 2.4-2.3-1.6-1.9.8-.5 2.7h-3.4l-.5-2.7-1.9-.8-2.3 1.6-2.4-2.4 1.6-2.3-.8-1.9-2.7-.5v-3.4l2.7-.5.8-1.9-1.6-2.3 2.4-2.4 2.3 1.6 1.9-.8z"
+					transform="translate(1.2 1.08) scale(.9)"
+				/>
 			</svg>
 		</button>
 	</header>
@@ -242,15 +252,8 @@
 	{/if}
 </main>
 
-{#if info}
-	<Info
-		{credit}
-		uploadError={car?.upload.error}
-		onstop={!driving && phase && phase !== 'stopped' && phase !== 'no-permission'
-			? () => call('disconnect')
-			: undefined}
-		onclose={() => (info = false)}
-	/>
+{#if settings}
+	<Settings {car} {now} {driving} {credit} onclose={() => (settings = false)} />
 {/if}
 
 <style>
@@ -300,7 +303,7 @@
 		color: var(--warn);
 		font-weight: 600;
 	}
-	.info {
+	.cog {
 		display: grid;
 		place-items: center;
 		width: 52px;
@@ -308,11 +311,11 @@
 		padding: 0;
 		background: none;
 	}
-	.info svg {
+	.cog svg {
 		fill: none;
 		stroke: var(--quiet);
-		stroke-width: 2;
-		stroke-linecap: round;
+		stroke-width: 1.8;
+		stroke-linejoin: round;
 	}
 
 	.old {
@@ -561,7 +564,7 @@
 		.stage {
 			margin-right: 0;
 		}
-		/* Under the info button: the car needs the height. */
+		/* Under the cog: the car needs the height. */
 		.driving .stage {
 			margin: 0;
 		}
@@ -571,7 +574,7 @@
 			z-index: 1;
 			pointer-events: none;
 		}
-		.driving .info {
+		.driving .cog {
 			pointer-events: auto;
 		}
 		.driving .big {

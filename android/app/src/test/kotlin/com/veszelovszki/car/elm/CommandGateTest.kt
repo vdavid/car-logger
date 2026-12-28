@@ -49,6 +49,14 @@ class CommandGateTest {
 
     @Test fun `refuses AT commands that could change what gets sent`() = listOf(
         "AT", "ATCAF0", "ATFCSD0104", "ATFCSD04", "ATFCSD30000004", "ATWM0104", "ATPP24SV00", "ATSPA", "ATSPB",
-        "ATSPC", "ATCSM0", "ATCSM", "ATCSM2", "ATMA04", "ATMR04", "ATMT04", "ATCEA", "ATBI", "ATCEA04", "ATSH", "ATSH7E", "ATZ04", "ATRTR", "ATE1", "ATAL", "ATCRA7C80",
+        "ATSPC", "ATCSM0", "ATCSM", "ATCSM2", "ATMA04", "ATMR04", "ATMT04", "ATBI", "ATCEA04", "ATSH", "ATSH7E", "ATZ04", "ATRTR", "ATE1", "ATAL", "ATCRA7C80",
     ).forEach(::refused)
+
+    @Test fun `allows two sub-addresses, and no other`() {
+        listOf("ATCEA", "ATCEA2A", "ATCEA40", "ATFCSD2A300000", "ATFCSD40300000").forEach { allowed(it) }
+        for (value in (0..0xFF) - setOf(0x2A, 0x40)) refused("ATCEA%02X".format(value))
+        for (value in (0..0xFF) - setOf(0x2A, 0x40, 0x30)) refused("ATFCSD%02X300000".format(value))
+        listOf("ATCEA2", "ATCEA2A04", "ATCEA402A", "ATFCSD2A", "ATFCSD2A3000", "ATFCSD2A300001", "ATFCSD2A30000004", "ATFCSD2A040000")
+            .forEach(::refused)
+    }
 }

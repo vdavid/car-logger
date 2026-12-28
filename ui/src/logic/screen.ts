@@ -1,4 +1,4 @@
-import type { CarNative, Phase } from '../bridge';
+import type { CarNative, CarState, Phase } from '../bridge';
 
 export interface Screen {
 	/** A few words for the status line. */
@@ -60,6 +60,26 @@ const screens: Record<Phase, Screen> = {
 		}
 	}
 };
+
+/** The settings' lines about starting by itself. No fix means there's nothing to tap. */
+export function autoStartLine(state: CarState['autoStart']): { text: string; fix?: string } {
+	switch (state) {
+		case 'on':
+			return { text: 'On. When the phone notices you’re in a vehicle, I look for the car.' };
+		case 'off':
+			return {
+				text: 'Off. Android didn’t turn it on, so open me when you drive.',
+				fix: 'Try again'
+			};
+		case 'no-permission':
+			return {
+				text: 'I need permission to notice that you’re in a vehicle. Android calls it “physical activity”.',
+				fix: 'Allow it'
+			};
+		default:
+			return { text: 'Checking with Android' };
+	}
+}
 
 /** On the road there's only the status line: no message, and nothing to tap. */
 export function screenFor(phase: Phase | undefined, driving: boolean): Screen {

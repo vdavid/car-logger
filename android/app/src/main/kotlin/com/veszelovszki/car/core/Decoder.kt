@@ -60,9 +60,13 @@ object Decoder {
         }
     }
 
+    /** The CAN ID and the bytes of a whole frame, as the adapter printed them. */
+    fun frame(line: HeardLine): Pair<String, String>? =
+        if (line.whole) frame.matchEntire(line.text)?.let { it.groupValues[1] to it.groupValues[2] } else null
+
     /** The latest whole frame under [canId]. */
     fun broadcast(canId: String, lines: List<HeardLine>): ByteArray? = lines.asReversed().firstNotNullOfOrNull { line ->
-        frame.matchEntire(line.text)?.takeIf { line.whole && it.groupValues[1] == canId }?.let { bytes(it.groupValues[2]) }
+        frame(line)?.takeIf { (id, _) -> id == canId }?.let { (_, data) -> bytes(data) }
     }
 
     /** ISO 15765-2. Returns null unless every message is complete and in order. */

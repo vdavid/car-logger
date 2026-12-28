@@ -32,10 +32,12 @@ await page.route('**/*', async (route) => {
 await page.addInitScript(() => {
 	window.calls = [];
 	window.CarNative = Object.fromEntries(
-		['ready', 'connect', 'disconnect', 'openBluetoothSettings', 'setKeepScreenOn'].map((name) => [
-			name,
-			(...args) => window.calls.push([name, ...args].join(' '))
-		])
+		[
+			'ready connect disconnect openBluetoothSettings setKeepScreenOn',
+			'saveSetting settingsOpen sendNow fixAutoStart openLog'
+		]
+			.flatMap((names) => names.split(' '))
+			.map((name) => [name, (...args) => window.calls.push([name, ...args].join(' '))])
 	);
 	window.frames3d = 0;
 	const clear = WebGL2RenderingContext.prototype.clear;
@@ -52,7 +54,10 @@ const send = (phase) =>
 			now,
 			link: { phase, since: now },
 			signals: { odometer_km: { num: 380123, ts: now, tier: 'once' } },
-			upload: { pending: 0 }
+			upload: { pending: 5 },
+			app: { version: '0.4.0', built: '2026-12-28' },
+			settings: { keepScreenOn: true, learnDoors: true },
+			autoStart: 'no-permission'
 		});
 	}, phase);
 await send('bluetooth-off');
@@ -68,17 +73,20 @@ for (let i = 0; i < 10; i++) {
 const drawn = (await page.evaluate(() => window.frames3d)) - before;
 if (drawn) problems.push(`${drawn} draws on a still car`);
 if (!before) problems.push('Nothing was drawn');
-await page.getByRole('button', { name: 'About' }).click();
-const about = await page.locator('dialog').innerText();
-if (!about.includes('CC BY 4.0')) problems.push('No credit in the info panel');
-await page.getByRole('button', { name: 'Stop logging' }).click();
-if (process.argv[2]) {
-	await page.getByRole('button', { name: 'About' }).click();
-	await page.screenshot({ path: process.argv[2] });
-}
+await page.getByRole('button', { name: 'Settings' }).click();
+const settings = await page.locator('dialog').innerText();
+if (!settings.includes('CC BY 4.0')) problems.push('No credit in the settings');
+if (!settings.includes('Version 0.4.0, built 2026-12-28')) problems.push('No version');
+if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
+for (const name of ['Send now', 'Allow it', 'Text log', 'Stop logging'])
+	await page.getByRole('button', { name }).click();
+await page.getByRole('switch', { name: 'Keep the screen on' }).click();
+await page.evaluate(() => window.car.back());
+if (await page.locator('dialog').count()) problems.push('Back leaves the settings open');
 const calls = await page.evaluate(() => window.calls.join(', '));
 const expected =
-	'ready, setKeepScreenOn false, openBluetoothSettings, setKeepScreenOn true, disconnect';
+	'ready, setKeepScreenOn false, settingsOpen false, openBluetoothSettings, setKeepScreenOn true, settingsOpen true, ' +
+	'sendNow, fixAutoStart, openLog, disconnect, saveSetting keepScreenOn false, settingsOpen false';
 if (calls !== expected) problems.push(`Called: ${calls}`);
 await browser.close();
 console.log(problems.length ? problems.join('\n') : 'The build works.');

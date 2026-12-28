@@ -1,5 +1,6 @@
 package com.veszelovszki.car
 
+import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.elm.CommandGate
 import com.veszelovszki.car.elm.CommandRefused
 import com.veszelovszki.car.elm.ElmReply
@@ -18,7 +19,7 @@ import kotlin.concurrent.thread
 
 /**
  * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
- * The session refuses untried hex while the car moves.
+ * The session refuses untried hex while the car moves. `REQX <2A|40> <hex>` asks the tire pressure or body ECU behind 750.
  *
  * Line protocol on loopback. Data lines start with `< ` (`STATUS` sends bare JSON), and every answer ends with a
  * line that is `OK` or starts with `ERR `. Any app on the phone can reach loopback, hence the token.
@@ -83,8 +84,11 @@ class DebugServer(
                 "STATE" -> answer(AppState.toJson(System.currentTimeMillis()), "OK")
                 "LOG" -> answer(*AppState.lastLines(200).map { "< $it" }.toTypedArray(), "OK")
                 "JOURNAL" -> answer(*journal(argument))
+                "CAPTURES" -> answer(*captures(argument))
+                "CAPTURE" -> answer(*if (argument.trim().uppercase() == "SUMMARY") captureSummary() else arrayOf("ERR usage: CAPTURE SUMMARY"))
                 "RAW" -> answer(*ask { raw(it, argument) })
                 "REQ" -> answer(*ask { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
+                "REQX" -> answer(*ask { it.requestBehind750(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "LISTEN" -> answer(*listen(argument))
                 "QUIT" -> return answer("OK")
                 else -> answer("ERR unknown command")
@@ -120,6 +124,27 @@ class DebugServer(
             ?: return arrayOf("ERR usage: JOURNAL <1 to $MAX_JOURNAL_LINES>")
         return try {
             (journal.tail(count).map { "< $it" } + "OK").toTypedArray()
+        } catch (e: IOException) {
+            arrayOf("ERR ${e.message}")
+        }
+    }
+
+    /** What the parked car broadcast, see [CaptureLog]. */
+    private fun captures(argument: String): Array<String> {
+        val captures = AppState.captures ?: return arrayOf("ERR not open yet")
+        val count = argument.trim().toIntOrNull()?.takeIf { it in 1..MAX_JOURNAL_LINES }
+            ?: return arrayOf("ERR usage: CAPTURES <1 to $MAX_JOURNAL_LINES>")
+        return try {
+            (captures.tail(count).map { "< $it" } + "OK").toTypedArray()
+        } catch (e: IOException) {
+            arrayOf("ERR ${e.message}")
+        }
+    }
+
+    private fun captureSummary(): Array<String> {
+        val captures = AppState.captures ?: return arrayOf("ERR not open yet")
+        return try {
+            (captures.summary().map { "< $it" } + "OK").toTypedArray()
         } catch (e: IOException) {
             arrayOf("ERR ${e.message}")
         }

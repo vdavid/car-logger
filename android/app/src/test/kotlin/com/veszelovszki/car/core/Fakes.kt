@@ -60,11 +60,23 @@ class DavidsAdapter(private val random: Random) {
 class FakeElm(
     private val clock: FakeClock,
     private val car: (header: String, command: String) -> String?,
-    private val broadcasts: (canId: String) -> List<String> = { emptyList() },
+    /** Everything on the bus during one listen. */
+    private val broadcasts: () -> List<String> = { emptyList() },
     private val trouble: (command: String) -> Trouble? = { null },
     private val davids: DavidsAdapter? = null,
+    /** Another answer to a command, in place of the usual one. */
+    private val setups: (command: String) -> String? = { null },
+    /** Frames that fit in one listen before the buffer is full. */
+    private val buffer: Int = 60,
+    /** Only a reset gets rid of a group's filter. */
+    private val keepsFilters: Boolean = false,
 ) {
     val sent = CopyOnWriteArrayList<Pair<String, String>>()
+
+    /** When each of [sent] went out. */
+    val sentAt = CopyOnWriteArrayList<Long>()
+
+    /** `620/7FF`: the ID and the bits that count. */
     @Volatile var filter = ""
     @Volatile var isListening = false
     private var header = "7DF"
@@ -97,7 +109,14 @@ class FakeElm(
 
     private fun stopListening() {
         isListening = false
+        clock.pass(60)
         say("STOPPED\r\r>")
+    }
+
+    private fun passes(frame: String): Boolean {
+        if (filter.isEmpty()) return true
+        val (id, mask) = filter.split('/').map { it.toInt(16) }
+        return frame.take(3).toInt(16) and mask == id and mask
     }
 
     private fun run(command: String) {
@@ -108,7 +127,10 @@ class FakeElm(
         owesPrompt = davids?.promptsTwice() == true
         check(!isListening) { "$command while listening" }
         clock.pass(if (command.startsWith("AT")) 30 else davids?.answerMs() ?: 70)
+        sentAt += clock.mono()
         sent += header to command
+        val answer = setups(command)
+        if (answer != null) return say("$answer\r\r>")
         when {
             command == "ATZ" -> {
                 header = "7DF"
@@ -116,14 +138,18 @@ class FakeElm(
                 say("ATZ\r\r\rELM327 v2.1\r\r>")
             }
             command == "ATMA" -> {
-                isListening = true
-                clock.pass(300)
-                say(broadcasts(filter).joinToString("") { it + "\r" })
+                clock.pass(400)
+                val heard = broadcasts().filter(::passes)
+                say(heard.take(buffer).joinToString("") { it + "\r" })
+                isListening = heard.size <= buffer
+                if (!isListening) say("BUFFER FULL\r\r>")
             }
             command.startsWith("AT") -> {
                 if (command.startsWith("ATSH")) header = command.drop(4)
-                if (command.startsWith("ATCRA")) filter = command.drop(5)
-                if (command == "ATAR") filter = ""
+                if (command.matches(Regex("ATCRA..."))) filter = command.drop(5) + "/7FF"
+                if (command.startsWith("ATCF")) filter = command.drop(4) + "/7FF"
+                if (command.startsWith("ATCM")) filter = filter.take(4) + command.drop(4)
+                if (command in setOf("ATAR", "ATCRA") && !(keepsFilters && !filter.endsWith("7FF"))) filter = ""
                 say("OK\r\r>")
             }
             else -> {

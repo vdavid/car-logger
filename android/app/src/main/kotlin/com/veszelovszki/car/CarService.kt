@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import com.veszelovszki.car.core.Capture
 import com.veszelovszki.car.core.MotionRule
 import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Poller
@@ -77,6 +78,7 @@ class CarService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        Settings.load(this)
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
@@ -126,6 +128,7 @@ class CarService : Service() {
         worker?.interrupt()
         connector.close()
         uploads?.close()
+        AppState.capture = null
         debugServer?.close()
         releaseWakeLock()
         if (AppState.link.phase !in setOf(Phase.STOPPED, Phase.NO_PERMISSION)) AppState.setLink(Phase.STOPPED)
@@ -148,6 +151,10 @@ class CarService : Service() {
             val ending = try {
                 val car = Car.get(this)
                 if (uploads == null) uploads = UploadLoop(car.store, car.uploader)
+                // One for the whole life of the service, so it remembers its trouble across reconnects.
+                if (AppState.capture == null) {
+                    AppState.capture = Capture(car.captures, PhoneClock, isOn = { Settings.learnDoors }, note = AppState::log)
+                }
                 connectLoop(car)
             } catch (_: InterruptedException) {
                 null // onDestroy
@@ -222,7 +229,7 @@ class CarService : Service() {
                 VehicleWatch.found(this)
                 onReady()
                 uploads?.now()
-                return Poller(session, car.catalog, motion, PhoneClock, recorder)
+                return Poller(session, car.catalog, motion, PhoneClock, recorder, AppState.capture)
                     .run(stop = { stopAsked }, watching = { MainActivity.isVisible })
             }
         } finally {

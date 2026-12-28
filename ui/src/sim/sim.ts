@@ -1,4 +1,5 @@
 /** Dev only: plays the Android half. `?scene=city`, and `&t=8` to hold it still at eight seconds in. */
+import type { CarState } from '../bridge';
 import { scenes } from './scenes';
 
 export function install() {
@@ -7,6 +8,7 @@ export function install() {
 	const scene = scenes[name] ?? scenes['real-parked'];
 	const held = query.has('t') ? Number(query.get('t')) : undefined;
 	const start = Date.now();
+	const settings: CarState['settings'] = { keepScreenOn: true, learnDoors: true };
 	const send = () => {
 		const now = Date.now();
 		if (held !== undefined && name === 'link-lost') {
@@ -14,7 +16,7 @@ export function install() {
 			if (before) window.car?.receive(before);
 		}
 		const state = scene(held ?? (now - start) / 1000, now);
-		if (state) window.car?.receive(state);
+		if (state) window.car?.receive({ ...state, settings: { ...settings } });
 	};
 	const log = (call: string) => () => console.info(`CarNative.${call}()`);
 	window.CarNative = {
@@ -25,7 +27,15 @@ export function install() {
 		connect: log('connect'),
 		disconnect: log('disconnect'),
 		openBluetoothSettings: log('openBluetoothSettings'),
-		setKeepScreenOn: (on) => console.info(`CarNative.setKeepScreenOn(${on})`)
+		setKeepScreenOn: (on) => console.info(`CarNative.setKeepScreenOn(${on})`),
+		saveSetting(name, on) {
+			settings[name] = on;
+			console.info(`CarNative.saveSetting(${name}, ${on})`);
+		},
+		settingsOpen: (open) => console.info(`CarNative.settingsOpen(${open})`),
+		sendNow: log('sendNow'),
+		fixAutoStart: log('fixAutoStart'),
+		openLog: log('openLog')
 	};
 	if (held !== undefined) return;
 

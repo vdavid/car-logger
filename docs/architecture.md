@@ -59,8 +59,12 @@ Base: `https://car.example.com:18446`. JSON, UTF-8, `Authorization: Bearer`. Por
 
 The page is served from the APK (`https://appassets.androidplatform.net/`), with all other network requests blocked.
 
-- Native to page: `window.car.receive(state)` with the whole state, at most five times a second.
-- Page to native: `window.CarNative.ready()`, `.connect()`, `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)`.
+- Native to page: `window.car.receive(state)` with the whole state, at most five times a second. `window.car.back()`: Android's Back, sent only
+  while the settings are open.
+- Page to native: `window.CarNative.ready()`, `.connect()`, `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)` (right now, which
+  the page decides from the state).
+- From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors', bool)` (kept on the phone, comes back in the state),
+  `.sendNow()`, `.fixAutoStart()` (asks for the permission, or registers again), `.openLog()`.
 
 ```ts
 interface CarState {
@@ -71,13 +75,23 @@ interface CarState {
     since: number
   }
   signals: Record<string, { num?: number; text?: string; ts: number; tier: 'fast' | 'medium' | 'slow' | 'once' }>
-  upload: { pending: number; lastSuccess?: number; error?: string }
+  upload: { pending: number; lastSuccess?: number; error?: string; sending?: boolean }
   trip?: { id: string; startedAt: number; startKm?: number }
+  app: { version: string; built: string }   // built: YYYY-MM-DD
+  settings: { keepScreenOn: boolean; learnDoors: boolean }
+  autoStart?: 'on' | 'off' | 'no-permission' // starts by itself in a vehicle; missing until Android answered
+  learningPaused?: boolean          // listening went wrong, so it's off until the service starts again
 }
 ```
 
 `adapter-only` means the adapter answers and the car doesn't (ignition off).
 After an app start, `odometer_km` holds the last accepted reading from earlier runs, with its real `ts`, so it shows as old. No other signal does.
+
+## Passive capture
+
+While the car is on and parked, the phone listens to the car's broadcasts for up to 400 ms about every three seconds, to find the door and gear
+signals. Changed frames go to a file of their own (`captures.jsonl`, `{ "ts", "id", "data" }`), read over the debug server. They never become samples, never
+reach the UI, and never get uploaded.
 
 ## Signal keys the UI knows
 

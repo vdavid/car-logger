@@ -23,6 +23,7 @@ class Poller(
     private val motion: MotionRule,
     private val clock: Clock,
     private val events: PollerEvents,
+    private val capture: Capture? = null,
 ) {
     enum class End { ADAPTER_GONE, CAR_ASLEEP, STOPPED }
 
@@ -56,6 +57,15 @@ class Poller(
     private var seenManualSetups = 0
     private var handsOffAt = 0L
 
+    private var speedMisses = 0
+
+    /** The speed hasn't answered since the last listen, so the adapter may still be filtering. */
+    private var listenUnproven = false
+    private var resetDue = false
+
+    /** Reset because of a listen. If the speed is back now, the listen was the reason. */
+    private var blamesListen = false
+
     /** Returns once the adapter is gone, [stop] says so, or the car was silent for long and nobody's [watching]. */
     fun run(stop: () -> Boolean, watching: () -> Boolean): End {
         events.live(false)
@@ -67,6 +77,16 @@ class Poller(
                     return End.STOPPED
                 }
                 if (!live && clock.mono() - silentSince >= ASLEEP_AFTER_MS && !watching()) return End.CAR_ASLEEP
+                if (resetDue) {
+                    resetDue = false
+                    events.log("No speed since the last listen, resetting the adapter")
+                    session.initialize()
+                }
+                if (capture != null && mayListen(capture)) {
+                    listenUnproven = true
+                    capture.listen(session)
+                    continue
+                }
                 val next = next()
                 if (next == null) clock.sleep(if (live) IDLE_MS else SILENT_IDLE_MS) else ask(next)
             }
@@ -76,6 +96,26 @@ class Poller(
             return End.ADAPTER_GONE
         } finally {
             motion.speedLost()
+        }
+    }
+
+    /** Right after a good speed answer, so the next one isn't late. */
+    private fun mayListen(capture: Capture): Boolean {
+        val lastSpeed = schedules.getValue(catalog.speed).lastRun ?: return false
+        return live && speedMisses == 0 && motion.isParked() && session.manualSetups == 0 &&
+            clock.mono() - lastSpeed <= FRESH_SPEED_MS && capture.isDue()
+    }
+
+    private fun speedAnswered(isData: Boolean) {
+        if (isData) {
+            speedMisses = 0
+            listenUnproven = false
+            if (blamesListen) capture?.giveUp("the car went silent until the adapter was reset")
+            blamesListen = false
+        } else if (++speedMisses >= MISSES_UNTIL_RESET && listenUnproven) {
+            listenUnproven = false
+            blamesListen = true
+            resetDue = true
         }
     }
 
@@ -170,13 +210,19 @@ class Poller(
         val ts = clock.wall()
         if (reply.timedOut) {
             events.log("$request timed out")
-            if (request.isSpeed) motion.speedLost()
+            if (request.isSpeed) {
+                motion.speedLost()
+                speedAnswered(false)
+            }
             return missed(schedule)
         }
         if (Decoder.carSpoke(reply.lines)) heard(ts) else missed(schedule)
 
         val answer = Decoder.answer(ask, reply.lines)
-        if (request.isSpeed && answer !is Answer.Data) motion.speedLost()
+        if (request.isSpeed) {
+            if (answer !is Answer.Data) motion.speedLost()
+            speedAnswered(answer is Answer.Data)
+        }
         when (answer) {
             is Answer.Data -> {
                 schedule.failures = 0
@@ -245,6 +291,7 @@ class Poller(
         suspects += schedule
         if (misses < MISSES_UNTIL_SILENT || clock.mono() - lastHeard < SILENT_AFTER_MS) return
         live = false
+        blamesListen = false // The car is off.
         suspects.clear()
         silentSince = clock.mono()
         motion.speedLost()
@@ -255,6 +302,11 @@ class Poller(
         const val IDLE_MS = 50L
         const val SILENT_IDLE_MS = 500L
         const val LISTEN_MS = 300L
+
+        /** Counts from the question. A listen and its setup take under a second, and the next speed is due after one. */
+        const val FRESH_SPEED_MS = 600L
+        /** Each one is two questions, and David's adapter never drops this many in a row by itself. */
+        const val MISSES_UNTIL_RESET = 3
         const val EAGER_PROBE_MS = 5_000L
         const val EAGER_FOR_MS = 120_000L
         const val LAZY_PROBE_MS = 20_000L

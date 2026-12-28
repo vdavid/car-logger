@@ -2,6 +2,7 @@ package com.veszelovszki.car.core
 
 import com.veszelovszki.car.elm.ElmSession
 import com.veszelovszki.car.elm.ElmTimeouts
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +74,10 @@ class DriveTest {
     private lateinit var file: File
     private lateinit var store: Store
     private var davids: DavidsAdapter? = null
+    private var bus: () -> List<String> = { listOf("6200000000000200000") }
+    private var setups: (String) -> String? = { null }
+    private var keepsFilters = false
+    private var capture: Capture? = null
     private var trouble: (String) -> Trouble? = { null }
     private lateinit var elm: FakeElm
     private lateinit var session: ElmSession
@@ -93,13 +98,13 @@ class DriveTest {
     }
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
-        elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, { command -> trouble(command) }, davids)
+        elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, setups, keepsFilters = keepsFilters)
         val motion = MotionRule(catalog, clock)
         session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), motion::refusal)
         try {
             session.initialize()
             onSession()
-            return Poller(session, catalog, motion, clock, events).run(stop, watching = { false })
+            return Poller(session, catalog, motion, clock, events, capture).run(stop, watching = { false })
         } finally {
             session.close()
             elm.disconnect()
@@ -187,11 +192,11 @@ class DriveTest {
             connect {
                 // A minute of driving, half a minute at a red light.
                 val moving = (clock.mono() - start) / 1_000 % 90 < 60
-                if (moving) speed = 47 else if (speed > 0) { speed = 0; stoppedAt = clock.mono() }
                 for (i in looked until elm.sent.size) {
                     val candidate = elm.sent[i].second in setOf("2128", "ATMA")
                     if (candidate && (speed > 0 || clock.mono() - stoppedAt < 10_000)) tooSoon++
                 }
+                if (moving) speed = 47 else if (speed > 0) { speed = 0; stoppedAt = clock.mono() }
                 looked = elm.sent.size
                 clock.mono() - start >= 600_000
             }
@@ -203,6 +208,103 @@ class DriveTest {
             assertTrue("refused, so rarer", asked("2129") in 3..7)
             store.close()
         }
+    }
+
+    private fun captures() = CaptureLog(File(folder.root, "captures.jsonl")) { log += it }
+    private fun capturing(captures: CaptureLog) = Capture(captures, clock, { true }, { log += it }, listenMs = 5).also { capture = it }
+
+    /** The longest wait for a question about the speed, while the car was live. */
+    private fun longestSpeedGap() = elm.sent.indices.filter { elm.sent[it].second == "010D" }.map { elm.sentAt[it] }
+        .zipWithNext { a, b -> b - a }.max()
+
+    @Test fun `capturing on David's adapter keeps the drive live and the speed fresh`() {
+        for (seed in 1..2) {
+            file = File(folder.root, "capture$seed.db")
+            open()
+            live.clear()
+            log.clear()
+            davids = DavidsAdapter(Random(seed))
+            val captures = captures()
+            val capture = capturing(captures)
+            val start = clock.mono()
+            var stoppedAt = start
+            var tooSoon = 0
+            var looked = 0
+            var tick = 0
+            // A door that opens for half of every minute, a gear with a counter, a busy neighborhood, and one ID from the sweep.
+            bus = {
+                val door = if ((clock.mono() - start) / 30_000 % 2 == 0L) "20" else "00"
+                listOf("6200000000000${door}0000", "3B60000", "2000102") +
+                    List(30) { "127%016X".format(tick++) } + List(40) { "0B0%04X".format(it) } + List(40) { "0B4%04X".format(it) }
+            }
+            connect {
+                val moving = (clock.mono() - start) / 1_000 in 300..400
+                for (i in looked until elm.sent.size) {
+                    if (elm.sent[i].second == "ATMA" && (speed > 0 || clock.mono() - stoppedAt < 10_000)) tooSoon++
+                }
+                if (moving) speed = 47 else if (speed > 0) { speed = 0; stoppedAt = clock.mono() }
+                looked = elm.sent.size
+                clock.mono() - start >= 1_200_000
+            }
+            assertEquals("seed $seed: $log", listOf(false, true), live)
+            assertFalse("$log", capture.isOff)
+            assertEquals(0, tooSoon)
+            assertTrue("${longestSpeedGap()} ms", longestSpeedGap() <= 2_000)
+            assertTrue("listens ${asked("ATMA")}", asked("ATMA") in 280..500)
+            assertTrue("coolant ${asked("0105")}", asked("0105") >= 100)
+            assertEquals("", elm.filter)
+            assertTrue(store.unconfirmed(100_000).all { it.key in setOf("speed_kmh", "rpm", "coolant_c", "odometer_km", "hv_block_min_v", "door_bits") })
+            val byId = captures.summary().map(::JSONObject).associateBy { it.getString("id") }
+            assertEquals(setOf("0B0", "0B4", "127", "3B6", "620", "200"), byId.keys)
+            assertEquals("[5]", byId.getValue("620").getJSONArray("changedBytes").toString())
+            assertEquals(2, byId.getValue("620").getInt("distinct"))
+            assertTrue(byId.getValue("127").getInt("stored") <= 12 * 21 * seed)
+            store.close()
+        }
+    }
+
+    @Test fun `listening trouble ends the capture and nothing else`() {
+        open()
+        val capture = capturing(captures())
+        setups = { if (it == "ATCF127") "?" else null }
+        connect(stop = forSeconds(120))
+        assertTrue(capture.isOff)
+        assertEquals(1, asked("ATCF127"))
+        assertEquals(listOf(false, true), live)
+        assertTrue(longestSpeedGap() <= 2_000)
+        // The next connection doesn't try again.
+        connect(stop = forSeconds(60))
+        assertEquals(0, asked("ATCF127") + asked("ATCF600"))
+    }
+
+    @Test fun `an adapter that keeps the filter gets reset, once`() {
+        open()
+        val capture = capturing(captures())
+        keepsFilters = true
+        connect(stop = forSeconds(120))
+        assertTrue("$log", capture.isOff)
+        assertEquals("at the start, and after the listen", 2, asked("ATZ"))
+        assertTrue("live again", live.last() && asked("0105") > 8)
+    }
+
+    @Test fun `the car going off isn't the capture's fault`() {
+        open()
+        val capture = capturing(captures())
+        connect {
+            if (seconds == 60L) ignition = false
+            if (seconds == 90L) ignition = true
+            seconds >= 150
+        }
+        assertFalse("$log", capture.isOff)
+        assertEquals(listOf(false, true, false, true), live)
+    }
+
+    @Test fun `the switch turns the capture off`() {
+        open()
+        capture = Capture(captures(), clock, { seconds < 60 }, { log += it }, listenMs = 5)
+        connect(stop = forSeconds(120))
+        val lastGroup = elm.sent.indexOfLast { it.second.startsWith("ATCF") }
+        assertTrue((elm.sentAt[lastGroup] - began) / 1_000 in 50..61)
     }
 
     @Test fun `David's adapter still notices when the car goes off`() {

@@ -103,15 +103,56 @@ class ElmSession(
     }
 
     /**
+     * Asks an ECU that shares header 750 with others, by its [subAddress]. One step under the lock, and the adapter never
+     * keeps the sub-address: if that can't be confirmed, the session ends.
+     */
+    fun requestBehind750(subAddress: String, hex: String): ElmReply {
+        val label = "REQX $subAddress $hex"
+        if (subAddress !in SUB_ADDRESSES) refuse(label, "the sub-address must be one of $SUB_ADDRESSES")
+        val command = gate(hex)
+        if (command.startsWith("AT")) refuse(label, "only hex can go to an ECU")
+        // The sub-address takes one of the frame's bytes.
+        if (command.length > MAX_HEX_BEHIND_750) refuse(label, "longer than six bytes")
+        val setups = listOf("ATSH750", "ATFCSH750", "ATFCSD${subAddress}300000", "ATFCSM1").map(::gate)
+        val address = allowed("ATCEA$subAddress")
+        val restores = listOf(allowed("ATCEA"), gate("ATFCSM0"), gate("ATSH7DF"))
+        return lock.withLock {
+            try {
+                for (setup in setups + address) {
+                    exchange(setup).let { if (!it.isOk) throw IOException("$setup answered ${it.lines}") }
+                }
+                // The header alone would let a request that's fine for another ECU behind 750 run in motion.
+                exchange(command, "750/$subAddress")
+            } finally {
+                if (!isClosed) {
+                    val restored = try { restores.all(::restore) } catch (_: IOException) { false }
+                    if (!restored) close()
+                }
+            }
+        }
+    }
+
+    /**
      * Collects what the bus says under [canId] for [millis], sending nothing to the car. Holds the lock throughout, and
      * the adapter never stays listening or filtered: if that can't be confirmed, the session ends.
      */
     fun listen(canId: String, millis: Long): ListenReply {
-        val label = "LISTEN $canId"
-        if (!CAN_ID.matches(canId)) refuse(label, "the CAN ID must be three hex digits")
-        if (millis !in 1..MAX_LISTEN_MS) refuse(label, "the time must be 1 to $MAX_LISTEN_MS ms")
+        if (!CAN_ID.matches(canId)) refuse("LISTEN $canId", "the CAN ID must be three hex digits")
+        return listen(listOf("ATCRA$canId"), null, millis)
+    }
+
+    /** The same for every ID that equals [id] in the bits set in [mask]. */
+    fun listen(id: Int, mask: Int, millis: Long): ListenReply {
+        if (id !in 0..0x7FF || mask !in 0..0x7FF) refuse("LISTEN $id/$mask", "the ID and the mask must fit in 11 bits")
+        // ATAR alone should undo both. ATCRA is for a clone that disagrees.
+        return listen(listOf("ATCF%03X".format(id), "ATCM%03X".format(mask)), "ATCRA", millis)
+    }
+
+    private fun listen(filters: List<String>, extraRestore: String?, millis: Long): ListenReply {
+        if (millis !in 1..MAX_LISTEN_MS) refuse("LISTEN", "the time must be 1 to $MAX_LISTEN_MS ms")
         val silent = gate("ATCSM1")
-        val filter = gate("ATCRA$canId")
+        filters.forEach(::gate)
+        extraRestore?.let(::gate)
         val restore = gate("ATAR")
         return lock.withLock {
             try {
@@ -120,15 +161,33 @@ class ElmSession(
                 if (!reply.isOk && (reply.timedOut || reply.lines != listOf("?"))) {
                     throw IOException("$silent answered ${reply.lines}")
                 }
-                exchange(filter).let { if (!it.isOk) throw IOException("$filter answered ${it.lines}") }
+                for (filter in filters) {
+                    exchange(filter).let { if (!it.isOk) throw IOException("$filter answered ${it.lines}") }
+                }
                 monitor(millis)
             } finally {
                 if (!isClosed) {
-                    val restored = try { exchange(restore).isOk } catch (_: IOException) { false }
+                    val restored = try {
+                        extraRestore?.let(::exchange)
+                        restore(restore)
+                    } catch (_: IOException) {
+                        false
+                    }
                     if (!restored) close()
                 }
             }
         }
+    }
+
+    /** Tries again, since an adapter that's still listening takes the first command as the signal to stop. */
+    private fun restore(command: String): Boolean {
+        repeat(MAX_STOP_TRIES) {
+            val reply = exchange(command)
+            if (reply.isOk) return true
+            // The rest of an answer that came apart must not pass for the next one. With a line handler, a busy bus can't stretch it.
+            if (!isClosed) readUntilPrompt(timeouts.strayMs, StringBuilder()) {}
+        }
+        return false
     }
 
     private fun monitor(millis: Long): ListenReply {
@@ -155,10 +214,9 @@ class ElmSession(
             }
             if (!stopped) {
                 stopped = true
-                // David's adapter ignores the space, which any ELM327 should stop at. It takes a CR. An idle adapter would
-                // repeat ATMA at a bare CR, hence the space first and the few tries.
-                write(" ")
-                var quiet = readUntilPrompt(timeouts.strayMs, pending, onLine)
+                // Any character should stop it, but David's adapter ignores all except a CR. If it has stopped by itself this very
+                // moment, the CR repeats ATMA instead, and [restore] ends that.
+                var quiet = false
                 var tries = 0
                 while (!quiet && tries++ < MAX_STOP_TRIES) {
                     write("\r")
@@ -183,9 +241,15 @@ class ElmSession(
         received.offer(END)
     }
 
-    private fun gate(raw: String): String = when (val result = CommandGate.check(raw)) {
-        is GateResult.Allowed ->
-            if (result.command == MONITOR) refuse(raw, "only listen() may use it") else result.command
+    private fun gate(raw: String): String {
+        val command = allowed(raw)
+        if (command == MONITOR) refuse(raw, "only listen() may use it")
+        if (command.startsWith("ATCEA")) refuse(raw, "only requestBehind750() may use it")
+        return command
+    }
+
+    private fun allowed(raw: String): String = when (val result = CommandGate.check(raw)) {
+        is GateResult.Allowed -> result.command
         is GateResult.Refused -> refuse(raw, result.reason)
     }
 
@@ -290,6 +354,10 @@ class ElmSession(
     private companion object {
         const val END = -1
         const val MONITOR = "ATMA"
+
+        /** Tire pressure and body. [CommandGate] says why there can't be others. */
+        val SUB_ADDRESSES = setOf("2A", "40")
+        const val MAX_HEX_BEHIND_750 = 12
         const val MAX_LISTEN_MS = 30_000L
         const val MAX_STRAY_PROMPTS = 3
         const val MAX_STOP_TRIES = 3
