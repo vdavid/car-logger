@@ -16,7 +16,8 @@ The Android foreground service is the core. It works with the screen off, with n
 - A request with `listen` (`"620"`, a CAN ID) in place of `header` and `command` waits for a frame the car broadcasts by itself. The adapter
   sends nothing. Bit offsets count from the frame's first data byte.
 - `tier`: `fast` (about 1 s), `medium` (10 s), `slow` (60 s), `once` (at connect, then every 5 minutes and just before a clean stop).
-- `status`: `standard` (service 01, defined by SAE), `verified` (compared with this car), `candidate` (from another Prius; parked only).
+- `status`: `standard` (service 01, defined by SAE), `verified` (value compared with this car), `tried` (this car answered it parked, and the value is
+  plausible but not compared), `candidate` (from another Prius, never answered here). Only `candidate` is limited to a parked car.
 - `Signal`: `key` (snake_case with its unit, `odometer_km`), `name`, `unit`, `bit_offset`, `bit_length`, `signed`, `mul`, `div`, `add`,
   optional `min`/`max` (outside them the sample is dropped and logged), optional `map` (raw number to text), optional `null_raw`.
 - Bit offsets count from the first data byte after the service and PID echo. Big-endian. Value = raw * mul / div + add.

@@ -16,7 +16,7 @@
       ]
     },
     {
-      "header": "7E2", "command": "218A", "tier": "fast", "status": "candidate",
+      "header": "7E2", "command": "218A", "tier": "fast", "status": "tried",
       "source": "Scale: vincent1449p's gen 3 sheet (Power Resource IB) and OBDb Prius v agree, OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Sign (positive is discharging): UNCERTAIN, only indirect sources, see CLAUDE.md. All recordings are from NiMH cars.",
       "signals": [
         { "key": "hv_current_a", "name": "Hybrid battery current", "unit": "A", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 100, "add": -327.68, "min": -250, "max": 250 }
@@ -44,7 +44,7 @@
       ]
     },
     {
-      "header": "7E2", "command": "2192", "tier": "medium", "status": "candidate",
+      "header": "7E2", "command": "2192", "tier": "medium", "status": "tried",
       "source": "vincent1449p's gen 3 sheet and OBDb Prius v agree, and OBDb has replies from a 2012 Prius v. Those cars have 14 NiMH blocks of about 14 V. Expect 8 blocks of about 25 V here: a lithium 2012 Prius plug-in reads that way with the same scale on 2181 (PriusChat thread 104779, post 42).",
       "signals": [
         { "key": "hv_block_min_v", "name": "Weakest battery block", "unit": "V", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 5, "max": 40 },
@@ -90,7 +90,7 @@
       ]
     },
     {
-      "header": "7E0", "command": "2128", "tier": "once", "status": "candidate",
+      "header": "7E0", "command": "2128", "tier": "once", "status": "tried",
       "source": "OBDb only (CC BY-SA 4.0), no second definition found. Sources disagree on whether this car answers: the European 2015, 2017, and 2018 Auris do, in km, while the 2012, 2014, and 2015 Prius v don't. See CLAUDE.md.",
       "signals": [
         { "key": "odometer_km", "name": "Odometer", "unit": "km", "bit_offset": 0, "bit_length": 24, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 999999, "null_raw": 16777215 }

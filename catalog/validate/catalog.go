@@ -54,7 +54,7 @@ var (
 	commandPattern = regexp.MustCompile(`^(01[0-9A-F]{2}|03|07|09[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})$`)
 
 	tiers    = []string{"fast", "medium", "slow", "once"}
-	statuses = []string{"standard", "verified", "candidate"}
+	statuses = []string{"standard", "verified", "tried", "candidate"}
 
 	openClosed = []string{"open", "closed"}
 	// What the UI expects from the text signals.

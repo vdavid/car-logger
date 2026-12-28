@@ -6,14 +6,14 @@
 - After any edit, from `catalog/`: `go run ./validate` and `go test ./...` (Go 1.27.5: `mise x go@1.27.5 -- go …`).
 - `validate/catalog.go` `Decode` is the reference decoder, and its golden tests are what the Kotlin one should match. Every signal needs a golden decode.
 - A new service 01 PID also needs its answer length in `standardLengths`.
-- A Toyota-specific request becomes `verified` only after its value matched this car. Say in `source` when and against what.
+- A Toyota-specific request becomes `tried` once this car answered it parked, and `verified` only after its value matched this car. Say in `source` when and against what.
 - Never add services beyond 01, 03, 07, 09, 21, and 22. The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
 
 ## What this car answered (2026-12-28, parked, READY, engine off)
 
 The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 by itself (`A6`). Its `ATRV` read 16.1 V while the car said 14.65 V: don't trust `ATRV`.
 
-- **7E0 `2128` answers**, 24 bits. The value fits the CRM's log (139 km over its estimate from six days before). Not compared with the dashboard yet, so it stays `candidate`.
+- **7E0 `2128` answers**, 24 bits. The value fits the CRM's log (139 km over its estimate from six days before). Not compared with the dashboard yet, so it's `tried`, like `2192` and `218A`.
 - 7E0 `01A0`: NO DATA, so there's no `01A6`. `0131` answers.
 - 7E2 `2192` answers with 8 blocks of about 25.7 V: the lithium pack, as expected.
 - 7E2 `218A` answers, about +2 A with the engine off. That fits positive for discharging, but one reading doesn't prove it.
