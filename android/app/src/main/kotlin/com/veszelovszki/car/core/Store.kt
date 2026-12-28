@@ -47,7 +47,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
     @Volatile var lastUpload: Long? = null
         private set
 
-    private var lastAnswer = 0L
+    @Volatile private var lastAnswer = 0L
 
     private var meter: TripMeter? = null
     @Volatile private var pastTrips = emptyList<TripSummary>()
@@ -210,7 +210,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
     }
 
     /** When the car last answered. 0 before it ever did. */
-    val lastAnswerAt: Long @Synchronized get() = lastAnswer
+    val lastAnswerAt: Long get() = lastAnswer
 
     /** The oldest samples the server never confirmed. */
     fun unconfirmed(limit: Int): List<Sample> = samples("confirmed_at IS NULL", emptyArray(), limit)
