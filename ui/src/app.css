@@ -1,0 +1,59 @@
+:root {
+	--page: #0b0d10;
+	--ink: #f3f5f6;
+	--quiet: #98a1a9;
+	/** A value too old to trust, always next to its age. */
+	--old: #7a838b;
+	--line: #252a30;
+	--raised: #171b20;
+	--charge: #4fd1a1;
+	--use: #7db4f5;
+	--warn: #ffb547;
+	color-scheme: dark;
+	background: var(--page);
+	color: var(--ink);
+	font-family: Roboto, system-ui, sans-serif;
+	font-size: 17px;
+	line-height: 1.35;
+	font-variant-numeric: tabular-nums;
+	-webkit-tap-highlight-color: transparent;
+}
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+html,
+body,
+#app {
+	height: 100%;
+	margin: 0;
+	user-select: none;
+	overscroll-behavior: none;
+}
+p,
+h1,
+h2,
+dl,
+dd {
+	margin: 0;
+	font-weight: inherit;
+	font-size: inherit;
+}
+button {
+	min-height: 52px;
+	padding: 0 24px;
+	border: 0;
+	border-radius: 10px;
+	background: var(--ink);
+	color: var(--page);
+	font: inherit;
+	font-weight: 600;
+}
+button:active {
+	opacity: 0.8;
+}
+:focus-visible {
+	outline: 2px solid var(--use);
+	outline-offset: 2px;
+}
