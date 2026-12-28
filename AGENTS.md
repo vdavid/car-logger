@@ -18,7 +18,7 @@ keeps the history on the NAS, where PersonalCRM and others read it on demand.
 - **Unverified commands run only while parked.** In motion, the app sends only signals marked `verified`, and standard service 01 ones.
 - **Nothing needs a tap while driving**, and the UI never asks for one.
 - **Offline is the normal case.** Every sample is stored on the phone first. A sample leaves the phone's store only after the
-  server confirmed it.
+  server confirmed it twice, an hour apart (docs/architecture.md says why).
 - **Show unknown as unknown.** A value that never arrived, or is stale, never looks like a live one. An unknown door isn't a closed door.
 - **Never in git**: the plate, the VIN, tokens, signing keys, recorded logs. The repo is private, and the rule holds anyway.
 - The 3D model is CC BY 4.0: its credit line stays reachable in the UI.

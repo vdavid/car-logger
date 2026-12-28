@@ -38,7 +38,9 @@ Base: `https://car.example.com:18446`. JSON, UTF-8, `Authorization: Bearer`. Por
 `read` can only read. Each is refused on the other's routes.
 
 - `POST /v1/samples` (write): `{ "device": "<install uuid>", "samples": [...] }`, at most 5,000 and 4 MB unpacked, gzip accepted. All or
-  nothing, idempotent on `(device, seq)`. **A 200 means every sample in that request is committed**, so the phone deletes exactly those.
+  nothing, idempotent on `(device, seq)`. A 200 means every sample in that request is committed,
+  but **the NAS can lose its last seconds in a crash** (its share runs with `sync=disabled`). So the phone sends each sample twice, the second
+  time at least an hour after the first 200, and deletes exactly what the second 200 covered. Resending is free, since uploads are idempotent.
   The answer's `{ "acked_through", "stored", "duplicates" }` is for diagnosis; the phone never deletes by `acked_through`, because one gap
   would hold everything after it back.
   - 400 for an invalid sample and 409 for the same `(device, seq)` with different content both name the `seq`. The phone moves that one

@@ -23,8 +23,8 @@ The Go backend: one binary, one SQLite file. The contract is `../docs/architectu
 
 ## Traps
 
-- **Restoring a backup older than the last ack leaves a gap the phone can't fill**: it already deleted those samples, so `acked_through` stays
-  below the gap for good and the phone keeps everything after it.
+- **Restoring an older backup can leave a gap the phone can't fill**, since it deletes a sample after its second 200 (docs/architecture.md). `acked_through` then
+  stays there for good. That's harmless: nothing decides by it.
 - Migrations are numbered files that run once, counted in `user_version`. Add a new one; don't edit one that's on the NAS.
 - Reads go through the `query_only` pool. The write pool has one connection, so a second query inside `ingest` must use its `tx`, or it deadlocks.
 - The data directory needs to be writable by `1000:100`, and on a local disk: WAL doesn't work over a network share.
