@@ -10,3 +10,4 @@ debug-token.txt
 *.jsonl
 *.db
 .claude/worktrees/
+upload-token.txt
