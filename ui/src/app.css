@@ -10,6 +10,8 @@
 	--use: #7db4f5;
 	--fuel: #ffb547;
 	--warn: #ff8a70;
+	/** Needs something before long. Paler than the fuel's amber. */
+	--soon: #f7e08c;
 	color-scheme: dark;
 	background: var(--page);
 	color: var(--ink);

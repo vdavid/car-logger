@@ -3,6 +3,7 @@
  * screen and stay there, and `&trips=none` for a phone without any.
  */
 import type { CarState } from '../bridge';
+import { simCrm } from './crm';
 import { scenes, simTrips } from './scenes';
 
 export function install() {
@@ -29,6 +30,8 @@ export function install() {
 			window.car?.receiveTrips(
 				query.get('trips') === 'none' || name === 'fresh' ? [] : simTrips(Date.now(), running)
 			);
+			const crm = simCrm(name, Date.now());
+			if (crm) window.car?.receiveCrm(crm);
 			setInterval(send, held === undefined ? 200 : 1000);
 		},
 		connect: log('connect'),

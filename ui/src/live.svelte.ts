@@ -1,4 +1,5 @@
-import type { CarState, TripSummary } from './bridge';
+import type { CarState, Crm, TripSummary } from './bridge';
+import { crmCar } from './logic/crm';
 import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/energy';
 import { nextMode, parked, type Mode } from './logic/mode';
 import { choose, firstScreen, navigate, type Navigation, type ScreenName } from './logic/navigate';
@@ -13,6 +14,10 @@ export class Live {
 	car = $state.raw<CarState | null>(null);
 	/** Null until the phone has sent them. */
 	summaries = $state.raw<TripSummary[] | null>(null);
+	/** Null unless the owner connected a CRM. */
+	crm = $state.raw<Crm | null>(null);
+	/** What it says about the car. An old copy, never a live value. */
+	records = $derived(crmCar(this.crm?.car));
 	now = $state(0);
 	mode = $state.raw<Mode>(parked);
 	nav = $state.raw<Navigation>(firstScreen);

@@ -104,6 +104,39 @@ Service checks (`LAST_VALUES` in `Store.kt`). No other signal does.
 **The parking spot never leaves the phone.** It's in the page's state only: the debug server's `STATE` has `parked` without it, and it's never a sample, a log line,
 or a capture. Two things tell others roughly where it is, both because David looks: the map's tiles come from OpenStreetMap, and directions open in a map app.
 
+## The CRM's copy
+
+Optional: maintenance, the service log, fuelings, and costs from the owner's CRM, read-only. It's on with both `crmUrl` in `android/local.settings` and the
+token in `android/crm-car-token.txt`. Without them the page never hears of it, and shows nothing about it.
+
+`GET <crmUrl>/api/v1/car/phone`, `Authorization: Bearer`, gzip welcome. The phone takes at most 1 MB unpacked. Unknown fields are ignored, and `?` marks what
+may be missing. Days are `YYYY-MM-DD`, money is a number in the `currency` next to it.
+
+- `generated_at` (RFC 3339, UTC), `odometer?`: `{ km, estimated, read_on }`.
+- `maintenance`, in the order to show: `{ id, name, action?, state, tone, last?, next?, cost_estimate?, currency }`. `state` is `overdue`, `soon`, `ok`, `no_record`,
+  or `off`. `tone` is `bad`, `warn`, or `calm`, and **colors come from it, never from `state`**. `last`: `{ on, km?, km_estimated? }`. `next`: `{ on?, on_estimated?, km?,
+  days_left?, km_left? }`, negative once it's past. `on_estimated` means that the km run out first, and the day is a guess from them.
+- `service`, newest first: `{ on, km?, km_estimated?, category, comment?, cost?, currency }`. `category` is `group/what`. `comment` is free text with line breaks and
+  Markdown links, and may be missing from all of them.
+- `fuelings`, newest first: `{ on, km?, km_estimated?, liters, price_per_liter?, total?, currency, consumption? }` (liters per 100 km).
+- `summary`: `{ consumption?, per_km: [{ currency, total, fuel }], categories: [{ category, amount, currency }], years: [{ year, km?, liters, consumption?, costs:
+  [{ currency, total, fuel }] }] }`. Years are oldest first.
+
+The phone fetches it when the app gets opened and the copy is older than 15 minutes, and once after a trip, as soon as there's a network. Never while the car
+answers or did in the last five minutes, and one try each time. Only a whole, well-formed answer replaces the last good one, which stays on the phone for offline.
+
+Native to page: `window.car.receiveCrm(crm)` after `ready()` and whenever it changed:
+
+```ts
+interface Crm {
+  fetchedAt?: number   // missing, like car, until the first good answer
+  problem?: string     // plain words for why the last try failed
+  car?: unknown        // the answer; ui/src/logic/crm.ts reads it, and checks every field
+}
+```
+
+**It's private**: it's in no other message, not in the debug server's answers, the text log, or an upload. The app never sends anything back.
+
 ## Passive capture
 
 While the car is on, parked or driving, the phone listens to the car's broadcasts for up to 400 ms about every three seconds, to find the door and gear

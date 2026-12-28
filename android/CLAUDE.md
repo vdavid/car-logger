@@ -3,7 +3,7 @@
 The core: reads the car, stores every sample, uploads, and hosts the UI. Contracts are in [docs/architecture.md](../docs/architecture.md).
 
 - Build and test from `android/`: `./gradlew testDebugUnitTest assembleDebug lintDebug` (Java 21).
-- Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains both), `upload-token.txt` (without it or the address, uploads are off and the state says so), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
+- Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains every line), `upload-token.txt` (without it or the address, uploads are off and the state says so), `crmUrl` in `local.settings` with `crm-car-token.txt` (without both, nothing mentions the CRM), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
 - A new `versionName` needs notes at the top of `../ui/src/notes.json`, for the Software page. `pnpm test` in `ui/` fails without them.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
@@ -39,6 +39,14 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - **Coordinates and tile numbers never go into a log**, not even in an exception's text: `ActivityNotFoundException` and file errors quote them.
 - `MapTiles` follows [the tile policy](https://operations.osmfoundation.org/policies/tiles/): no fetching ahead or in the background, our own User-Agent, the server's caching times. `useCaches = false` would send the `no-cache` it forbids. Tests never touch the real server.
 
+## The CRM's copy
+
+- `CrmCopy` fetches and keeps it. `MainActivity` asks for it when the app opens, `CrmJob` after a trip. Both use threads of their own, so the adapter and the uploads never wait.
+- **Its content is private**: it goes to the page through `CrmCopy.page` and `receiveCrm`, and never into `AppState.toJson`, a log line, or an exception's text (JSON errors quote what they read).
+- **The page gets the JSON written again, never the server's own text**: it goes in as a script, and Android's `JSONObject` accepts anything after the closing brace.
+- "Never while driving" is `AppState.mayBeDriving`: the car answers, or did in the last five minutes. Setting off ends a running fetch. An app opened on the road for the first time that day can still start one before the adapter answers.
+- A crash while writing leaves `crm.json.new` behind, which nobody reads. Don't write `crm.json` in place.
+
 ## Passive capture
 
 `Capture` picks what to listen to: the body frames 0x600–0x63F every other time, 0x127 (gear), and a sweep over all other IDs that goes on where the last stop ended. `Poller` runs it right after a good speed answer, parked or driving, so the speed stays fresh. `CaptureLog` keeps only changed bytes, at most 3 per ID and listen and 12 per minute, because of the counters.
@@ -65,4 +73,4 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - Back is caught only while the settings, their Software page, or a trip are open (`settingsOpen`). The page decides what it closes. It's released when the page dies, or Back would do nothing.
 - `shouldInterceptRequest` must never return null: null means "load it from the network". It may block, so the map's tiles are fetched there.
 - `onRenderProcessGone` must be handled, or a crashed page takes the service's process with it.
-- Tests get the real upload token through BuildConfig, so the Gradle test tasks point HTTPS at a dead proxy. Use `FakeServer`.
+- Tests get the real tokens through BuildConfig, so the Gradle test tasks point HTTPS at a dead proxy. Use `FakeServer`.

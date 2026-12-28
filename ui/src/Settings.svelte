@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { CarState } from './bridge';
+	import type { CarState, Crm } from './bridge';
 	import type { ModelCredit } from './car/scene';
 	import * as format from './logic/format';
 	import { autoStartLine, locationLine, screenFor } from './logic/screen';
@@ -8,6 +8,8 @@
 
 	interface Props {
 		car: CarState | null;
+		/** Null when no CRM is connected, and then the settings don't mention one. */
+		crm: Crm | null;
 		now: number;
 		/** On the road, the buttons that ask for something are gone. */
 		driving: boolean;
@@ -15,7 +17,7 @@
 		onsoftware: () => void;
 		onclose: () => void;
 	}
-	let { car, now, driving, credit, onsoftware, onclose }: Props = $props();
+	let { car, crm, now, driving, credit, onsoftware, onclose }: Props = $props();
 
 	const native = window.CarNative;
 	const phase = $derived(car?.link.phase);
@@ -74,6 +76,20 @@
 					<button class="second" onclick={() => native?.fixLocation()}>{location.fix}</button>
 				{/if}
 			</section>
+
+			{#if crm}
+				<section>
+					<div class="words">
+						<h3>Maintenance and costs</h3>
+						<p>
+							{crm.fetchedAt === undefined
+								? 'Nothing from the CRM yet'
+								: `Updated from the CRM ${format.ago(Math.max(0, now - crm.fetchedAt))}`}
+						</p>
+						{#if crm.problem}<p class="quiet">{crm.problem}</p>{/if}
+					</div>
+				</section>
+			{/if}
 		</div>
 
 		<div>

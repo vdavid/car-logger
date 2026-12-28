@@ -4,7 +4,10 @@
 	import { ago, ageOf, faults, number, numberOr, upload } from '../logic/format';
 	import { clockTime, dayName } from '../logic/trips';
 	import { lowVolts, spreadOf, wideSpread } from '../logic/troubles';
+	import { copyAge } from '../logic/crm';
+	import Maintenance from '../ui/Maintenance.svelte';
 	import Row from '../ui/Row.svelte';
+	import ServiceLog from '../ui/ServiceLog.svelte';
 
 	let { live }: { live: Live } = $props();
 	const mil = $derived(live.last('mil'));
@@ -40,10 +43,15 @@
 	const weak = $derived(volts.kind === 'live' && (volts.num ?? 0) < lowVolts);
 	const cleared = $derived(live.last('since_codes_cleared_km'));
 	const sent = $derived(live.car ? upload(live.car.upload, live.now) : undefined);
-	const issues = $derived((bad ? 1 : 0) + (spread?.wide ? 1 : 0) + (weak ? 1 : 0));
+	const records = $derived(live.records);
+	const age = $derived(copyAge(live.crm, live.now));
+	/** What the CRM calls bad counts too, or the headline would say that all is good above something overdue. */
+	const overdue = $derived(records?.maintenance.filter(({ tone }) => tone === 'bad').length ?? 0);
+	const issues = $derived((bad ? 1 : 0) + (spread?.wide ? 1 : 0) + (weak ? 1 : 0) + overdue);
+	const counts = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 	const title = $derived(
 		issues
-			? `${['One thing', 'Two things', 'Three things'][issues - 1]} to look at`
+			? `${counts[issues - 1] ?? issues} ${issues === 1 ? 'thing' : 'things'} to look at`
 			: clean
 				? checkedAt === undefined
 					? 'All good'
@@ -55,80 +63,94 @@
 </script>
 
 <div class="service">
-	<section class="verdict">
-		<h1 class={{ warn: issues, then: checkedAt !== undefined }}>{title}</h1>
-		{#if checkedAt !== undefined}
-			<p>
-				Last check: {dayName(checkedAt, live.now)}, {clockTime(checkedAt)} ({ago(
-					live.now - checkedAt
-				)})
-			</p>
-		{:else if !issues && !clean}
-			<p>The app checks when the car is on.</p>
+	<div>
+		<section class="verdict">
+			<h1 class={{ warn: issues, then: checkedAt !== undefined }}>{title}</h1>
+			{#if checkedAt !== undefined}
+				<p>
+					Last check: {dayName(checkedAt, live.now)}, {clockTime(checkedAt)} ({ago(
+						live.now - checkedAt
+					)})
+				</p>
+			{:else if !issues && !clean}
+				<p>The app checks when the car is on.</p>
+			{/if}
+			{#if named.length}
+				<ul>
+					{#each named as { code, name } (code)}
+						<li><b>{name}</b> <span>{code}</span></li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+		{#if records?.maintenance.length}
+			<Maintenance car={records} now={live.now} driving={live.driving} {age} />
 		{/if}
-		{#if named.length}
-			<ul>
-				{#each named as { code, name } (code)}
-					<li><b>{name}</b> <span>{code}</span></li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
+	</div>
 
-	<dl>
-		{#if bad || clean}
+	<div>
+		<dl>
+			{#if bad || clean}
+				<Row
+					label="Fault codes"
+					value={summary.bad ? summary.text : named.length ? String(named.length) : 'None'}
+					warn={bad}
+					old={!bad && checkedAt !== undefined}
+					note={cleared.kind === 'missing' ? undefined : `Cleared ${numberOr(cleared)} km ago`}
+				/>
+			{:else if cleared.kind !== 'missing'}
+				<Row label="Fault codes cleared" value="{numberOr(cleared)} km ago" />
+			{/if}
+			{#if spread}
+				<Row
+					label="Battery blocks"
+					value="{number(spread.volts, 2)} V apart"
+					warn={spread.wide && !spread.age}
+					old={!!spread.age}
+					note="{count.kind === 'missing'
+						? 'All'
+						: `All ${numberOr(count)}`} between {spread.text}. {spread.age
+						? `Read ${spread.age}`
+						: spread.wide
+							? 'Worth a look'
+							: 'Nicely even'}"
+				>
+					<div class={['scale', { wide: spread.wide }]} aria-hidden="true">
+						<i style:width="{spreadShare * 100}%"></i>
+					</div>
+				</Row>
+			{/if}
+			{#if volts.kind !== 'missing'}
+				<Row
+					label="12 V battery"
+					value="{numberOr(volts, 1)} V"
+					warn={weak}
+					old={volts.kind === 'old'}
+					note={ageOf(volts) ?? (weak ? 'Low, so charge it soon' : undefined)}
+				/>
+			{/if}
 			<Row
-				label="Fault codes"
-				value={summary.bad ? summary.text : named.length ? String(named.length) : 'None'}
-				warn={bad}
-				old={!bad && checkedAt !== undefined}
-				note={cleared.kind === 'missing' ? undefined : `Cleared ${numberOr(cleared)} km ago`}
+				label="Connection"
+				value={live.words.status}
+				note={live.car?.link.detail ??
+					(live.car ? lasting(live.now - live.car.link.since) : undefined)}
 			/>
-		{:else if cleared.kind !== 'missing'}
-			<Row label="Fault codes cleared" value="{numberOr(cleared)} km ago" />
-		{/if}
-		{#if spread}
-			<Row
-				label="Battery blocks"
-				value="{number(spread.volts, 2)} V apart"
-				warn={spread.wide && !spread.age}
-				old={!!spread.age}
-				note="{count.kind === 'missing'
-					? 'All'
-					: `All ${numberOr(count)}`} between {spread.text}. {spread.age
-					? `Read ${spread.age}`
-					: spread.wide
-						? 'Worth a look'
-						: 'Nicely even'}"
-			>
-				<div class={['scale', { wide: spread.wide }]} aria-hidden="true">
-					<i style:width="{spreadShare * 100}%"></i>
-				</div>
-			</Row>
-		{/if}
-		{#if volts.kind !== 'missing'}
-			<Row
-				label="12 V battery"
-				value="{numberOr(volts, 1)} V"
-				warn={weak}
-				old={volts.kind === 'old'}
-				note={ageOf(volts) ?? (weak ? 'Low, so charge it soon' : undefined)}
+			{#if sent}
+				<Row
+					label="Upload"
+					value={live.car?.upload.sending ? 'Sending now' : sent.main}
+					note={live.car?.upload.error ?? (sent.note ? capital(sent.note) : undefined)}
+				/>
+			{/if}
+		</dl>
+		{#if records?.service.length}
+			<ServiceLog
+				entries={records.service}
+				driving={live.driving}
+				age={records.maintenance.length ? undefined : age}
 			/>
 		{/if}
-		<Row
-			label="Connection"
-			value={live.words.status}
-			note={live.car?.link.detail ??
-				(live.car ? lasting(live.now - live.car.link.since) : undefined)}
-		/>
-		{#if sent}
-			<Row
-				label="Upload"
-				value={live.car?.upload.sending ? 'Sending now' : sent.main}
-				note={live.car?.upload.error ?? (sent.note ? capital(sent.note) : undefined)}
-			/>
-		{/if}
-	</dl>
+	</div>
 </div>
 
 <style>

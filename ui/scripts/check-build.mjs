@@ -173,6 +173,40 @@ expect('Energy, hidden', await draws(), 0, 0);
 await hide(false);
 await open('Trips');
 expect('Trips', await draws(), 0, 0);
+
+// A connected CRM: nothing about it shows before it's there, and a comment is only ever text.
+const has = (text) => page.getByText(text).count();
+if (await page.getByRole('button', { name: 'Fuel', exact: true }).count())
+	problems.push('A fuel view without a CRM');
+await page.evaluate(() =>
+	window.car.receiveCrm({
+		fetchedAt: Date.now(),
+		car: {
+			generated_at: new Date().toISOString(),
+			maintenance: [{ name: 'oil change', state: 'soon', tone: 'warn', next: { km_left: 500 } }],
+			service: [
+				{
+					on: '2026-01-02',
+					category: 'service/wash',
+					comment: '<img src=x onerror=alert(1)> see [the bill](https://example.com)'
+				}
+			],
+			fuelings: [{ on: '2026-01-02', liters: 30, currency: 'SEK' }],
+			summary: { consumption: 5, per_km: [], categories: [], years: [] }
+		}
+	})
+);
+if (await page.getByRole('button', { name: 'Fuel', exact: true }).count())
+	problems.push('On the road, Trips asks for a tap');
+await page.locator('nav').getByRole('button', { name: 'Service' }).click();
+if (!(await has('500 km left'))) problems.push('What’s due is missing');
+if (!(await has('<img src=x onerror=alert(1)> see the bill')))
+	problems.push('A comment isn’t text');
+await page.evaluate(() =>
+	window.car.receiveCrm({ fetchedAt: 1, car: { service: 'odd', summary: 3 } })
+);
+if (await has('Service log')) problems.push('An odd answer shows something');
+
 await page.emulateMedia({ reducedMotion: 'reduce' });
 await open('Energy');
 expect('Energy, reduced motion', await draws(), 0, 1);

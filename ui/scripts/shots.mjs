@@ -1,6 +1,7 @@
 // Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [shot ...]`.
 // A shot is `scene@screen+action`: without `@screen` the app picks it. Actions: `settings` opens them, `software` opens their Software page, `tap` taps the car
-// (Energy's close-up), `first` opens the newest trip that ended.
+// (Energy's close-up), `first` opens the newest trip that ended, `fuel` switches Trips to Fuel, `rest` unfolds Service's other maintenance, and `log` shows the
+// whole service log.
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { chromium } from 'playwright-core';
@@ -12,7 +13,8 @@ const at = {
 	'real-driving': 14,
 	motorway: 12,
 	fault: 14,
-	'link-lost': 13
+	'link-lost': 13,
+	'crm-driving': 14
 };
 const all = [
 	'real-driving real-parked real-driving@energy real-driving@energy+tap real-driving@trips real-parked@trips+first real-parked@service',
@@ -21,7 +23,9 @@ const all = [
 	'city@drive motorway fault fault@service link-lost link-lost@energy stale-values everything everything@energy open-tailgate open-all',
 	'energy-standing@energy energy-electric@energy energy-engine@energy energy-engine-charging@energy energy-both@energy',
 	'energy-braking@energy energy-coasting@energy energy-warming-up@energy energy-standing-charging@energy energy-stale@energy',
-	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-driving+settings settings-trouble+settings'
+	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-driving+settings settings-trouble+settings',
+	'crm-due@service crm-due@service+rest crm-fine@service crm-long@service+log crm-quiet@service+log crm-old@service crm-old@trips+fuel crm-due@trips crm-due@trips+fuel',
+	'crm-due@trips+first crm-empty@service crm-driving@service crm-driving@trips crm-due+settings crm-empty+settings'
 ].flatMap((line) => line.split(' '));
 
 /** `SCALE=2 pnpm shots …` for a sharp picture on a dense screen. */
@@ -57,6 +61,12 @@ for (const [shape, width, height] of [
 			await page.getByRole('button', { name: 'Settings' }).click();
 		if (action === 'software') await page.getByRole('button', { name: 'Software' }).click();
 		if (action === 'first') await page.locator('.trip').first().click();
+		if (action === 'fuel') await page.getByRole('button', { name: 'Fuel', exact: true }).click();
+		if (action === 'rest') await page.getByRole('button', { name: 'Everything else' }).click();
+		if (action === 'log') {
+			await page.getByRole('button', { name: 'Show all' }).click();
+			await page.getByRole('heading', { name: 'Service log' }).evaluate((h) => h.scrollIntoView());
+		}
 		if (action === 'tap') {
 			await page.locator('.car canvas').click();
 			await page.waitForTimeout(1500);

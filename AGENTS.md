@@ -24,7 +24,7 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
   server confirmed it twice, an hour apart (docs/architecture.md says why).
 - **Show unknown as unknown.** A value that never arrived, or is stale, never looks like a live one. An unknown door isn't a closed door.
 - **Never in git**: the plate, the VIN, tokens, server addresses, signing keys, recorded logs, real places (coordinates, addresses, map tile numbers), photos that show the plate, or anything else personal. The repo is public. What belongs to one owner
-  goes in a gitignored file: `android/local.settings`, the two token files next to it, and `ui/.env.local`.
+  goes in a gitignored file: `android/local.settings`, the three token files next to it, and `ui/.env.local`.
 - The 3D model is CC BY 4.0: its credit line stays reachable in the UI. [CREDITS.md](CREDITS.md) says what came from where. The code is proprietary ([LICENSE](LICENSE)): don't copy it into another project without David's explicit permission. `catalog/` and `docs/research/` are CC BY-SA 4.0. Never copy code or data
   from a project without checking its license there first.
 - pnpm for JS, Go for scripts. Pin versions that are at least three days old.

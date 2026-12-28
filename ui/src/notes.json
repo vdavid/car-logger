@@ -1,5 +1,14 @@
 [
 	{
+		"version": "0.7.0",
+		"notes": [
+			"Service shows what’s due on the car, with the days or km left, and the service log with its costs and comments.",
+			"Trips has a Fuel view: every fueling, the average consumption, and what the car costs per km, per year, and per category.",
+			"All of it comes from your CRM. The app shows a copy and never changes it, so you keep logging things in your notes.",
+			"The copy works offline. It updates when you open the app, and after a drive."
+		]
+	},
+	{
 		"version": "0.6.0",
 		"notes": [
 			"When the car isn’t connected, the Car screen shows when it was parked, and its last total km, battery charge, and fuel, with their age.",

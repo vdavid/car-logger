@@ -318,6 +318,21 @@ export const scenes: Record<string, SceneMaker> = {
 	everything: (t, now) =>
 		make(now, 'live', { ...everything, ...closed }, { trip: trip(now, t, 23) }),
 	'parked-live': (t, now) => make(now, 'live', { ...ready, ...closed }, { trip: trip(now, t, 23) }),
+	/** A connected CRM. `crm.ts` says what's in it, by the scene's name. */
+	...Object.fromEntries(
+		['due', 'fine', 'long', 'quiet'].map((name): [string, SceneMaker] => [
+			`crm-${name}`,
+			(t, now) => make(now, 'live', real, { trip: trip(now, t, 23) })
+		])
+	),
+	...Object.fromEntries(
+		['old', 'empty'].map((name): [string, SceneMaker] => [
+			`crm-${name}`,
+			(_, now) =>
+				make(now, 'stopped', real, { ...away, age: 3 * hour, parked: square(now - 3 * hour) })
+		])
+	),
+	'crm-driving': (t, now) => make(now, 'live', { ...real, ...city(t) }, { trip: trip(now, t, 6) }),
 	city: (t, now) => make(now, 'live', { ...ready, ...city(t) }, { trip: trip(now, t, 6) }),
 	motorway: (t, now) =>
 		make(

@@ -63,6 +63,18 @@ export interface TripSummary {
 	socEnd?: number;
 }
 
+/**
+ * The phone's copy of what the owner's CRM knows about the car. Only arrives when that's set up. `car` is the CRM's answer as
+ * it came: `logic/crm.ts` reads it, and nothing else does.
+ */
+export interface Crm {
+	/** When the phone got `car`. Both are missing until the first good answer. */
+	fetchedAt?: number;
+	/** Plain words for why the last try failed. */
+	problem?: string;
+	car?: unknown;
+}
+
 export interface CarNative {
 	ready(): void;
 	connect(): void;
@@ -88,6 +100,7 @@ declare global {
 		car?: {
 			receive(state: CarState): void;
 			receiveTrips(trips: TripSummary[]): void;
+			receiveCrm(crm: Crm): void;
 			back(): void;
 		};
 		CarNative?: CarNative;

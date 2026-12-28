@@ -27,6 +27,7 @@
 		window.car = {
 			receive: (state) => live.receive(state),
 			receiveTrips: (trips) => (live.summaries = trips),
+			receiveCrm: (crm) => (live.crm = crm),
 			back() {
 				if (settings === 'software') settings = 'open';
 				else if (settings === 'open') settings = 'closed';
@@ -133,6 +134,7 @@
 {#if settings !== 'closed'}
 	<Settings
 		car={live.car}
+		crm={live.crm}
 		now={live.now}
 		driving={live.driving}
 		{credit}
