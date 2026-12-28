@@ -1,0 +1,28 @@
+package com.veszelovszki.car
+
+import android.content.Context
+import com.veszelovszki.car.core.Catalog
+import com.veszelovszki.car.core.PhoneClock
+import com.veszelovszki.car.core.Store
+import com.veszelovszki.car.core.Uploader
+import java.io.File
+
+/** What lives as long as the process. Opening it touches the disk, so never call [get] on the main thread. */
+class Car private constructor(context: Context) {
+    val store = Store.open(File(context.filesDir, "samples.db"), AppState::log)
+    val uploader = Uploader(store, SERVER, BuildConfig.UPLOAD_TOKEN, PhoneClock, AppState::log)
+    val catalog = Catalog.parse(context.assets.open("signals.json").use { it.readBytes().decodeToString() })
+
+    companion object {
+        private const val SERVER = "https://car.example.com:18446"
+        private var car: Car? = null
+
+        /** One per process: two stores on one file would disagree about what's pending. */
+        @Synchronized
+        fun get(context: Context): Car = car ?: Car(context.applicationContext).also {
+            car = it
+            AppState.store = it.store
+            AppState.uploader = it.uploader
+        }
+    }
+}

@@ -1,0 +1,108 @@
+package com.veszelovszki.car.core
+
+import com.veszelovszki.car.elm.CommandGate
+import com.veszelovszki.car.elm.GateResult
+import org.json.JSONObject
+
+/** The names are the catalog's and the UI's words. */
+@Suppress("EnumEntryName")
+enum class Tier(val intervalMs: Long) { fast(1_000), medium(10_000), slow(60_000), once(300_000) }
+
+@Suppress("EnumEntryName")
+enum class Status { standard, verified, tried, candidate }
+
+data class Signal(
+    val key: String,
+    val bitOffset: Int,
+    val bitLength: Int,
+    val signed: Boolean,
+    val mul: Double,
+    val div: Double,
+    val add: Double,
+    val min: Double? = null,
+    val max: Double? = null,
+    val map: Map<Long, String> = emptyMap(),
+    val nullRaw: Long? = null,
+)
+
+sealed interface Ask {
+    data class Query(val header: String, val command: String) : Ask
+    data class Listen(val canId: String) : Ask
+}
+
+data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals: List<Signal>) {
+    val isSpeed get() = ask == SPEED
+    override fun toString() = when (ask) {
+        is Ask.Query -> "${ask.header} ${ask.command}"
+        is Ask.Listen -> "listen ${ask.canId}"
+    }
+
+    companion object {
+        /** The one request that decides whether the car is parked. */
+        val SPEED = Ask.Query("7E0", "010D")
+    }
+}
+
+data class Catalog(val requests: List<Request>) {
+    val speed = requests.single { it.isSpeed }
+
+    companion object {
+        private val header = Regex("7[0-9A-F]{2}")
+        private val canId = Regex("[0-9A-F]{3}")
+        private val key = Regex("[a-z0-9_]{1,64}")
+
+        /** Throws on anything it doesn't understand: a catalog problem should fail a test, never a reading. */
+        fun parse(json: String): Catalog {
+            val root = JSONObject(json)
+            require(root.getInt("version") == 1) { "unknown catalog version" }
+            val requests = root.getJSONArray("requests")
+            val catalog = Catalog(List(requests.length()) { request(requests.getJSONObject(it)) })
+            val keys = catalog.requests.flatMap { it.signals }.map { it.key }
+            require(keys.size == keys.toSet().size) { "a signal key appears twice" }
+            require(catalog.speed.status == Status.standard && catalog.speed.signals.single().key == "speed_kmh") {
+                "the speed request must hold speed_kmh and nothing else"
+            }
+            return catalog
+        }
+
+        private fun request(json: JSONObject): Request {
+            val ask = if (json.has("listen")) {
+                require(!json.has("header") && !json.has("command")) { "a request either asks or listens" }
+                Ask.Listen(json.getString("listen").also { require(canId.matches(it)) { "bad CAN ID $it" } })
+            } else {
+                Ask.Query(json.getString("header"), json.getString("command")).also {
+                    require(header.matches(it.header)) { "bad header ${it.header}" }
+                    require(!it.command.startsWith("AT") && CommandGate.check(it.command) == GateResult.Allowed(it.command)) {
+                        "the gate refuses ${it.command}"
+                    }
+                }
+            }
+            val status = Status.valueOf(json.getString("status"))
+            require((status == Status.standard) == (ask is Ask.Query && ask.command.startsWith("01"))) {
+                "$ask can't be $status"
+            }
+            val signals = json.getJSONArray("signals")
+            return Request(
+                ask, Tier.valueOf(json.getString("tier")), status,
+                List(signals.length()) { signal(signals.getJSONObject(it)) },
+            )
+        }
+
+        private fun signal(json: JSONObject): Signal {
+            val map = json.optJSONObject("map")
+            return Signal(
+                key = json.getString("key").also { require(key.matches(it)) { "bad key $it" } },
+                bitOffset = json.getInt("bit_offset").also { require(it >= 0) },
+                bitLength = json.getInt("bit_length").also { require(it in 1..32) },
+                signed = json.getBoolean("signed"),
+                mul = json.getDouble("mul"),
+                div = json.getDouble("div").also { require(it != 0.0) },
+                add = json.getDouble("add"),
+                min = if (json.has("min")) json.getDouble("min") else null,
+                max = if (json.has("max")) json.getDouble("max") else null,
+                map = map?.keys()?.asSequence()?.associate { it.toLong() to map.getString(it) } ?: emptyMap(),
+                nullRaw = if (json.has("null_raw")) json.getLong("null_raw") else null,
+            )
+        }
+    }
+}

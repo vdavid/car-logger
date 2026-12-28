@@ -15,7 +15,16 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import com.veszelovszki.car.core.MotionRule
+import com.veszelovszki.car.core.PhoneClock
+import com.veszelovszki.car.core.Poller
+import com.veszelovszki.car.core.UploadLoop
 import com.veszelovszki.car.elm.ElmEvent
 import com.veszelovszki.car.elm.ElmSession
 import java.io.File
@@ -24,21 +33,31 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Keeps a session with the adapter alive for as long as the app is on. */
+/**
+ * Finds the adapter, reads the car for as long as it's on, and then stops itself. It gives up five minutes after the last
+ * reason for hope, so it costs nothing while the car is away. [StartReceiver] starts it again.
+ */
 class CarService : Service() {
     private val connector by lazy { AdapterConnector(this) }
     private val journal by lazy { Journal(File(filesDir, "elm.jsonl")) }
+    private val main = Handler(Looper.getMainLooper())
     private val retryNow = Semaphore(0)
     private var debugServer: DebugServer? = null
-    private var worker: Thread? = null
-    @Volatile private var stopping = false
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var lastStartId = 0
+    private var destroyed = false
+
+    @Volatile private var worker: Thread? = null
+    @Volatile private var uploads: UploadLoop? = null
+    @Volatile private var stopAsked = false
+    @Volatile private var hopeUntil = 0L
 
     private val bluetoothEvents = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
         override fun onReceive(context: Context, intent: Intent) {
             val relevant = when (intent.action) {
                 BluetoothAdapter.ACTION_STATE_CHANGED ->
-                    intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_ON
+                    (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_ON).also { if (it) hope() }
                 else -> intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                     ?.name == AdapterConnector.DEVICE_NAME
             }
@@ -46,22 +65,17 @@ class CarService : Service() {
         }
     }
 
+    private val networkEvents = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            uploads?.now()
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (worker != null) return START_STICKY
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            AppState.setStatus("Needs the Nearby devices permission")
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        try {
-            startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        } catch (e: RuntimeException) { // Android can refuse a restart from the background.
-            AppState.setStatus("Android refused the service, open the app again: ${e.message}")
-            stopSelf()
-            return START_NOT_STICKY
-        }
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
@@ -69,67 +83,152 @@ class CarService : Service() {
         }
         // Exported because the Bluetooth stack isn't the system UID. Only the system can send these actions.
         registerReceiver(bluetoothEvents, filter, RECEIVER_EXPORTED)
-        debugServer = DebugServer(BuildConfig.DEBUG_TOKEN).also { it.start() }
-        worker = thread(name = "adapter") { connectLoop() }
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkEvents)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
+        if (intent?.action == STOP) {
+            stopAsked = true
+            retryNow.release()
+            // A session gets to finish its last readings. A connection attempt just ends.
+            if (AppState.session == null) connector.close()
+            if (worker == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            AppState.setLink(Phase.NO_PERMISSION, "Needs the Nearby devices permission")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        try {
+            startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } catch (e: RuntimeException) { // Android can refuse a restart from the background.
+            AppState.setLink(Phase.STOPPED, "Android refused to run in the background. Open the app again")
+            AppState.log("Refused: ${e.message}")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        stopAsked = false
+        hope()
+        retryNow.release()
+        if (worker == null) work()
         return START_STICKY
     }
 
     override fun onDestroy() {
-        stopping = true
-        if (worker != null) unregisterReceiver(bluetoothEvents)
+        destroyed = true
+        isRunning = false
+        stopAsked = true
+        unregisterReceiver(bluetoothEvents)
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkEvents)
         worker?.interrupt()
         connector.close()
+        uploads?.close()
         debugServer?.close()
-        AppState.setStatus("Stopped")
+        releaseWakeLock()
+        if (AppState.link.phase !in setOf(Phase.STOPPED, Phase.NO_PERMISSION)) AppState.setLink(Phase.STOPPED)
         super.onDestroy()
     }
 
-    private fun connectLoop() {
-        var backoffSeconds = MIN_BACKOFF_SECONDS
-        try {
-            while (!stopping) {
-                val connectedAt = System.nanoTime()
-                try {
-                    runSession { backoffSeconds = MIN_BACKOFF_SECONDS }
-                    AppState.setStatus("Adapter disconnected")
-                } catch (e: IOException) {
-                    AppState.setStatus(e.message ?: "Connection failed")
-                }
-                if (stopping) return
-                AppState.log("Retrying in $backoffSeconds s, tried for ${(System.nanoTime() - connectedAt) / 1_000_000_000} s")
-                // Our own attempt also raises ACL_CONNECTED. Forget those, or a failing adapter gets hammered.
-                retryNow.drainPermits()
-                retryNow.tryAcquire(backoffSeconds, TimeUnit.SECONDS)
-                backoffSeconds = (backoffSeconds * 2).coerceAtMost(MAX_BACKOFF_SECONDS)
+    private fun hope() {
+        hopeUntil = PhoneClock.mono() + HOPE_MS
+    }
+
+    private fun work() {
+        // Without it, the phone sleeps between two questions once the screen is off. The service never outlives its use.
+        @SuppressLint("WakelockTimeout")
+        if (wakeLock == null) {
+            wakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "car:polling").also { it.acquire() }
+        }
+        if (debugServer == null) debugServer = DebugServer(BuildConfig.DEBUG_TOKEN).also { it.start() }
+        worker = thread(name = "adapter") {
+            val ending = try {
+                val car = Car.get(this)
+                if (uploads == null) uploads = UploadLoop(car.store, car.uploader)
+                connectLoop(car)
+            } catch (_: InterruptedException) {
+                null // onDestroy
+            } catch (e: RuntimeException) {
+                AppState.log("Stopped by a bug: ${e.stackTraceToString()}")
+                "Something broke: ${e.message}"
             }
-        } catch (_: InterruptedException) {
-            // onDestroy
+            if (ending != null) main.post { finish(ending) }
         }
     }
 
-    /** Returns when the adapter disconnects. */
-    private fun runSession(onReady: () -> Unit) {
-        AppState.setStatus("Connecting to \"${AdapterConnector.DEVICE_NAME}\"")
+    /** On the main thread, like every start, so a start that came in meanwhile isn't lost. */
+    private fun finish(ending: String) {
+        if (destroyed) return
+        worker = null
+        AppState.setLink(Phase.STOPPED, ending)
+        if (!stopSelfResult(lastStartId)) return work()
+        UploadJob.schedule(this)
+    }
+
+    /** Returns why it ended, in words for the user. */
+    private fun connectLoop(car: Car): String {
+        var backoffSeconds = MIN_BACKOFF_SECONDS
+        while (true) {
+            try {
+                when (runSession(car) { backoffSeconds = MIN_BACKOFF_SECONDS }) {
+                    Poller.End.STOPPED -> return "Disconnected"
+                    Poller.End.CAR_ASLEEP -> return "The car is off"
+                    Poller.End.ADAPTER_GONE -> AppState.setLink(Phase.CONNECTING, "The adapter disconnected, trying again")
+                }
+            } catch (e: LinkFailure) {
+                AppState.setLink(e.phase, e.message)
+            } catch (e: IOException) {
+                AppState.setLink(Phase.CONNECTING, "The adapter answers strangely, trying again")
+                AppState.log("Setup failed: ${e.message}")
+            } catch (e: RuntimeException) {
+                AppState.setLink(Phase.CONNECTING, "Something broke, trying again")
+                AppState.log(e.stackTraceToString())
+            }
+            if (stopAsked) return "Disconnected"
+            // Our own attempt also raises ACL_CONNECTED. Forget those, or a failing adapter gets hammered.
+            retryNow.drainPermits()
+            retryNow.tryAcquire(backoffSeconds, TimeUnit.SECONDS)
+            if (stopAsked) return "Disconnected"
+            backoffSeconds = (backoffSeconds * 2).coerceAtMost(MAX_BACKOFF_SECONDS)
+            if (PhoneClock.mono() > hopeUntil && !MainActivity.isVisible) {
+                // Keep a reason the user can act on. Otherwise the car is simply away.
+                val phase = AppState.link.phase
+                return if (phase == Phase.CONNECTING) "The car isn't nearby" else AppState.link.detail ?: "Not connected"
+            }
+        }
+    }
+
+    private fun runSession(car: Car, onReady: () -> Unit): Poller.End {
+        if (AppState.link.phase != Phase.CONNECTING) AppState.setLink(Phase.CONNECTING)
+        val recorder = Recorder(car.store)
         try {
             val socket = connector.connect()
-            ElmSession(socket.inputStream, socket.outputStream, onEvent = ::record).use { session ->
-                AppState.setStatus("Connected, setting up the adapter")
+            val motion = MotionRule(car.catalog, PhoneClock)
+            ElmSession(socket.inputStream, socket.outputStream, mayAsk = motion::refusal, onEvent = ::record).use { session ->
+                AppState.setLink(Phase.CONNECTING, "Setting up the adapter")
                 val adapter = session.initialize()
+                AppState.log("Adapter: $adapter")
                 AppState.adapter = adapter
                 AppState.session = session
-                AppState.setStatus("Ready: $adapter")
                 onReady()
-                session.awaitClosed()
+                uploads?.now()
+                return Poller(session, car.catalog, motion, PhoneClock, recorder)
+                    .run(stop = { stopAsked }, watching = { MainActivity.isVisible })
             }
         } finally {
             AppState.session = null
             AppState.adapter = null
             connector.close()
+            if (recorder.wasLive) hope()
         }
     }
 
+    /** The journal gets everything. The text log skips the poller's own traffic, which would push out all the rest. */
     private fun record(event: ElmEvent) {
         journal.append(event)
+        if (Thread.currentThread() === worker) return
         AppState.log(
             when (event) {
                 is ElmEvent.Request -> "> ${event.command}"
@@ -138,6 +237,11 @@ class CarService : Service() {
                 is ElmEvent.Refused -> "Refused ${event.command}: ${event.reason}"
             },
         )
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.release()
+        wakeLock = null
     }
 
     private fun notification(): Notification {
@@ -154,8 +258,27 @@ class CarService : Service() {
             .build()
     }
 
-    private companion object {
-        const val MIN_BACKOFF_SECONDS = 5L
-        const val MAX_BACKOFF_SECONDS = 60L
+    companion object {
+        private const val STOP = "com.veszelovszki.car.STOP"
+        private const val MIN_BACKOFF_SECONDS = 5L
+        private const val MAX_BACKOFF_SECONDS = 60L
+        private const val HOPE_MS = 5 * 60_000L
+
+        @Volatile var isRunning = false
+            private set
+
+        fun start(context: Context, why: String) {
+            AppState.log("Starting: $why")
+            try {
+                context.startForegroundService(Intent(context, CarService::class.java))
+            } catch (e: IllegalStateException) { // ForegroundServiceStartNotAllowedException is one.
+                AppState.log("Android refused a background start: ${e.message}")
+            }
+        }
+
+        /** Reads the slow values once more, then lets the adapter go. */
+        fun stop(context: Context) {
+            if (isRunning) context.startService(Intent(context, CarService::class.java).setAction(STOP))
+        }
     }
 }

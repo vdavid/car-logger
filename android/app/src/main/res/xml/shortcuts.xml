@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="log"
+        android:shortcutShortLabel="@string/text_log">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.veszelovszki.car"
+            android:targetClass="com.veszelovszki.car.LogActivity" />
+    </shortcut>
+</shortcuts>

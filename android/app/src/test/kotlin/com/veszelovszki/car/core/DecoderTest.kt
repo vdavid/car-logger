@@ -1,0 +1,130 @@
+package com.veszelovszki.car.core
+
+import com.veszelovszki.car.elm.HeardLine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+
+val realCatalog: Catalog by lazy { Catalog.parse(File("../../catalog/signals.json").readText()) }
+
+@RunWith(RobolectricTestRunner::class) // For org.json
+class DecoderTest {
+    private val odometer = Ask.Query("7E0", "2128")
+
+    private fun data(query: Ask.Query, vararg lines: String) =
+        (Decoder.answer(query, lines.toList()) as Answer.Data).bytes.joinToString("") { "%02X".format(it) }
+
+    private fun broken(query: Ask.Query, vararg lines: String) {
+        val answer = Decoder.answer(query, lines.toList())
+        assertTrue("${lines.toList()} gave $answer", answer is Answer.Broken)
+    }
+
+    /** The catalog's own golden cases, read from the Go test so the two decoders can't drift apart. */
+    @Test fun `agrees with the reference decoder on every golden case`() {
+        val cases = Regex("""\{key: "(\w+)", answer: "([0-9A-F ]+)"(?:, num: (-?[0-9.]+))?(?:, text: "(\w+)")?(?:, dropped: "([\w ]+)")?\}""")
+            .findAll(File("../../catalog/validate/catalog_test.go").readText()).map { it.groupValues }.toList()
+        assertTrue("found ${cases.size}", cases.size >= 30)
+        for (groups in cases) {
+            val (all, key, answer, num, text) = groups
+            val dropped = groups[5]
+            val request = realCatalog.requests.first { r -> r.signals.any { it.key == key } }
+            val query = request.ask as Ask.Query
+            val lines = frames(query.header, answer.replace(" ", ""))
+            val bytes = (Decoder.answer(query, lines) as Answer.Data).bytes
+            when (val got = Decoder.value(request.signals.first { it.key == key }, bytes)) {
+                is Decoded.Dropped -> assertTrue("$all: ${got.why}", dropped.isNotEmpty())
+                is Decoded.Value -> {
+                    assertEquals(all, "", dropped)
+                    if (text.isNotEmpty()) assertEquals(all, text, got.reading.text)
+                    else assertEquals(all, num.ifEmpty { "0" }.toDouble(), got.reading.num!!, 1e-6)
+                }
+            }
+        }
+    }
+
+    @Test fun `reads single frames, padded or exact`() {
+        assertEquals("05CCDB", data(odometer, "7E805612805CCDB"))
+        assertEquals("05CCDB", data(odometer, "7E805612805CCDB0000"))
+        assertEquals("7A", data(Ask.Query("7E0", "010D"), "7E803410D7A"))
+    }
+
+    @Test fun `picks its own ECU among several, also with their frames mixed`() {
+        val speed = Ask.Query("7E0", "010D")
+        assertEquals("7A", data(speed, "7EA03410D10", "7E803410D7A", "7EC037F0112"))
+        val hybrid = frames("7E2", "6192" + "50000350800608" + "00".repeat(8))
+        val engine = frames("7E0", "6192" + "11".repeat(15))
+        assertEquals("50000350800608" + "00".repeat(8), data(Ask.Query("7E2", "2192"), *hybrid.zip(engine).flatMap { listOf(it.second, it.first) }.toTypedArray()))
+        assertEquals(Answer.Silence, Decoder.answer(speed, listOf("7EA03410D10")))
+    }
+
+    @Test fun `long answers keep counting past sequence 15`() {
+        val payload = "6101" + (0 until 200).joinToString("") { "%02X".format(it) }
+        assertEquals(payload.drop(4), data(Ask.Query("7E2", "2101"), *frames("7E2", payload).toTypedArray()))
+    }
+
+    @Test fun `refusals and silence aren't data`() {
+        assertEquals(Answer.Refused(0x12), Decoder.answer(odometer, listOf("7E8037F2112")))
+        assertEquals(Answer.Silence, Decoder.answer(odometer, listOf("NO DATA")))
+        assertEquals(Answer.Silence, Decoder.answer(odometer, listOf("UNABLE TO CONNECT")))
+        assertEquals("05CCDB", data(odometer, "7E8037F2178", "7E805612805CCDB"))
+        broken(odometer, "7E8037F2178")
+        // Another service's refusal.
+        broken(odometer, "7E8037F0112")
+    }
+
+    @Test fun `anything cut, mangled, or mismatched yields nothing`() {
+        broken(odometer, "7E805612805CC")
+        broken(odometer, "7E805612805CCDB00")
+        broken(odometer, "7E805612805CCD")
+        broken(odometer, "7E805612#05CCDB")
+        broken(odometer, "7E805612905CCDB")
+        broken(odometer, "7E8026128")
+        broken(odometer, "7E8006128")
+        broken(odometer, "7E805612805CCDB", "<RX ERROR")
+        broken(odometer, "7E805612805CCDB", "7E805612805CCDC")
+        broken(odometer, "7E805612805CCDB", "STOPPED")
+        broken(odometer, "?")
+        val blocks = Ask.Query("7E2", "2192")
+        val whole = frames("7E2", "6192" + "50000350800608" + "00".repeat(8))
+        assertEquals(3, whole.size)
+        broken(blocks, whole[0], whole[1])
+        broken(blocks, whole[0], whole[2])
+        broken(blocks, whole[0], whole[2], whole[1])
+        broken(blocks, whole[1], whole[2])
+        broken(blocks, whole[0], whole[1], whole[1], whole[2])
+        broken(blocks, whole[0], whole[0], whole[1], whole[2])
+        broken(blocks, whole[0], whole[1].dropLast(2), whole[2])
+        assertTrue(Decoder.value(realCatalog.requests.first { it.ask == odometer }.signals[0], byteArrayOf(5, 0x12)) is Decoded.Dropped)
+    }
+
+    @Test fun `every single character lost or changed never gives a wrong odometer length`() {
+        val line = "7E805612805CCDB"
+        for (i in line.indices) {
+            val answer = Decoder.answer(odometer, listOf(line.removeRange(i, i + 1)))
+            assertTrue("without character $i: $answer", answer !is Answer.Data)
+        }
+    }
+
+    @Test fun `a broadcast comes from the last whole frame`() {
+        fun line(text: String, whole: Boolean = true) = HeardLine(0, text, whole)
+        val lines = listOf(line("6201122"), line("6203344"), line("6215566"), line("62077", true), line("62088", false))
+        assertEquals(0x77, Decoder.broadcast("620", lines)!![0].toInt())
+        assertNull(Decoder.broadcast("620", listOf(line("STOPPED"), line("6200", true))))
+    }
+
+    @Test fun `the catalog refuses what the app may never send`() {
+        val good = File("../../catalog/signals.json").readText()
+        assertTrue(good.contains("\"2128\""))
+        for (bad in listOf("04", "3BA700", "ATMA", "2128\\r04", "21 28")) {
+            try {
+                Catalog.parse(good.replace("\"2128\"", "\"$bad\""))
+                throw AssertionError("took $bad")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
+}

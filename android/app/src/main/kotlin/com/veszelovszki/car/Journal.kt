@@ -5,7 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 
-/** Append-only JSONL record of everything said to and by the adapter. */
+/** JSONL record of everything said to and by the adapter. Keeps the last [MAX_BYTES] to twice that. */
 class Journal(private val file: File) {
     @Synchronized
     fun append(event: ElmEvent) {
@@ -21,9 +21,14 @@ class Journal(private val file: File) {
             )
         }
         try {
+            if (file.length() > MAX_BYTES) file.renameTo(File(file.path + ".old"))
             file.appendText(line + "\n")
         } catch (e: IOException) {
             AppState.log("Couldn't write the journal: ${e.message}")
         }
+    }
+
+    private companion object {
+        const val MAX_BYTES = 50L * 1024 * 1024
     }
 }

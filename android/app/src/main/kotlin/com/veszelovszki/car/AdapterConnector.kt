@@ -8,23 +8,26 @@ import android.content.Context
 import java.io.IOException
 import java.util.UUID
 
+/** Why there's no connection, in words for the user. */
+class LinkFailure(val phase: Phase, message: String) : IOException(message)
+
 /** Finds the paired adapter and opens a serial (RFCOMM) socket to it. */
 @SuppressLint("MissingPermission") // CarService only runs once BLUETOOTH_CONNECT is granted.
 class AdapterConnector(private val context: Context) {
     @Volatile private var current: BluetoothSocket? = null
 
-    /** Blocks until connected. Throws [IOException] with a message fit for the status line. */
+    /** Blocks until connected. Throws [LinkFailure]. */
     fun connect(): BluetoothSocket {
         val bluetooth = context.getSystemService(BluetoothManager::class.java)?.adapter
-            ?: throw IOException("This phone has no Bluetooth")
-        if (!bluetooth.isEnabled) throw IOException("Bluetooth is off")
+            ?: throw LinkFailure(Phase.BLUETOOTH_OFF, "This phone has no Bluetooth")
+        if (!bluetooth.isEnabled) throw LinkFailure(Phase.BLUETOOTH_OFF, "Bluetooth is off")
 
         val named = bluetooth.bondedDevices.orEmpty().filter { it.name == DEVICE_NAME }
         if (named.isEmpty()) {
-            throw IOException("\"$DEVICE_NAME\" isn't paired. Pair it in Settings > Bluetooth, PIN 1234")
+            throw LinkFailure(Phase.NOT_PAIRED, "\"$DEVICE_NAME\" isn't paired. Pair it in Settings > Bluetooth, PIN 1234")
         }
         val device = named.firstOrNull { it.type != BluetoothDevice.DEVICE_TYPE_LE }
-            ?: throw IOException("\"$DEVICE_NAME\" is paired as Bluetooth LE only, and this app needs classic Bluetooth")
+            ?: throw LinkFailure(Phase.NOT_PAIRED, "\"$DEVICE_NAME\" is paired as Bluetooth LE only, and this app needs classic Bluetooth")
 
         val attempts = listOf<Pair<String, () -> BluetoothSocket>>(
             "secure SPP" to { device.createRfcommSocketToServiceRecord(SPP) },
@@ -49,7 +52,7 @@ class AdapterConnector(private val context: Context) {
                 try { socket?.close() } catch (_: IOException) {}
             }
         }
-        throw IOException("Can't reach \"$DEVICE_NAME\" ($failure)")
+        throw LinkFailure(Phase.CONNECTING, "Can't reach \"$DEVICE_NAME\" ($failure)")
     }
 
     /** Also interrupts a blocked [connect]. */

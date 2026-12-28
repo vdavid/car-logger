@@ -1,24 +1,85 @@
 package com.veszelovszki.car
 
+import com.veszelovszki.car.core.Reading
+import com.veszelovszki.car.core.Store
+import com.veszelovszki.car.core.Tier
+import com.veszelovszki.car.core.Uploader
 import com.veszelovszki.car.elm.ElmSession
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
-/** What the service is up to, readable from the activity and the debug server. */
+/** The UI's words, with underscores for dashes. */
+enum class Phase {
+    NO_PERMISSION, BLUETOOTH_OFF, NOT_PAIRED, CONNECTING, ADAPTER_ONLY, LIVE, STOPPED;
+
+    val word = name.lowercase().replace('_', '-')
+}
+
+/** What the app is up to, readable from the activity, the service, and the debug server. */
 object AppState {
     private const val MAX_LOG_LINES = 500
     private val lines = ArrayDeque<String>()
 
-    @Volatile var status = "Not started"
+    data class Link(val phase: Phase, val detail: String?, val since: Long)
+
+    private class Live(val reading: Reading, val ts: Long, val tier: Tier)
+
+    private val signals = LinkedHashMap<String, Live>()
+
+    @Volatile var link = Link(Phase.STOPPED, null, System.currentTimeMillis())
         private set
     @Volatile var adapter: String? = null
     @Volatile var session: ElmSession? = null
 
-    fun setStatus(text: String) {
-        if (text == status) return
-        status = text
-        log(text)
+    /** Set once the service or a job opened them. */
+    @Volatile var store: Store? = null
+    @Volatile var uploader: Uploader? = null
+
+    /** Rises with every change the UI would show. */
+    @Volatile var version = 0L
+        private set
+
+    val status get() = link.phase.word + (link.detail?.let { ": $it" } ?: "")
+
+    @Synchronized
+    fun setLink(phase: Phase, detail: String? = null) {
+        val old = link
+        if (old.phase == phase && old.detail == detail) return
+        link = Link(phase, detail, if (old.phase == phase) old.since else System.currentTimeMillis())
+        version++
+        log(status)
     }
+
+    /** [ts] moves with every answer, also when the value stays. */
+    @Synchronized
+    fun show(ts: Long, tier: Tier, readings: List<Reading>) {
+        for (reading in readings) signals[reading.key] = Live(reading, ts, tier)
+        version++
+    }
+
+    /** The bridge's `CarState`. */
+    @Synchronized
+    fun toJson(now: Long): String {
+        val store = store
+        val uploader = uploader
+        val refused = store?.refused ?: 0
+        val error = uploader?.error ?: if (refused > 0) "The server refused $refused readings. They're kept on the phone" else null
+        val trip = store?.trip?.takeIf { link.phase == Phase.LIVE }
+        return Json.obj(
+            "now" to now,
+            "link" to present("phase" to link.phase.word, "detail" to link.detail, "since" to link.since),
+            "signals" to signals.mapValues { (_, live) ->
+                present("num" to live.reading.num, "text" to live.reading.text, "ts" to live.ts, "tier" to live.tier.name)
+            },
+            "upload" to present("pending" to (store?.pending ?: 0), "lastSuccess" to store?.lastUpload, "error" to error),
+            *listOfNotNull(trip?.let {
+                "trip" to present("id" to it.id, "startedAt" to it.startedAt, "startKm" to it.startKm)
+            }).toTypedArray(),
+        )
+    }
+
+    /** The contract's optional fields are missing, never null. */
+    private fun present(vararg fields: Pair<String, Any?>) = fields.filter { it.second != null }.toMap()
 
     @Synchronized
     fun log(line: String) {
