@@ -9,6 +9,19 @@
 - A Toyota-specific request becomes `verified` only after its value matched this car. Say in `source` when and against what.
 - Never add services beyond 01, 03, 07, 09, 21, and 22. The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
 
+## What this car answered (2026-12-28, parked, READY, engine off)
+
+The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 by itself (`A6`). Its `ATRV` read 16.1 V while the car said 14.65 V: don't trust `ATRV`.
+
+- **7E0 `2128` answers**, 24 bits. The value fits the CRM's log (139 km over its estimate from six days before). Not compared with the dashboard yet, so it stays `candidate`.
+- 7E0 `01A0`: NO DATA, so there's no `01A6`. `0131` answers.
+- 7E2 `2192` answers with 8 blocks of about 25.7 V: the lithium pack, as expected.
+- 7E2 `218A` answers, about +2 A with the engine off. That fits positive for discharging, but one reading doesn't prove it.
+- 7E2 `015B`, `0146`, and `2101` answer.
+- **7C0 `2129` (fuel): NO DATA**, tried once. Try again, then look for another source.
+- Nothing listened to yet: doors, gear, and frame 0x611 are open. That's the next session, sections 5 and 6 of [probe.md](probe.md).
+- With the car switched off, the adapter still answers and the car gives NO DATA.
+
 ## Which cars count as evidence
 
 The car is a 2019 Prius Plus (ZVW40/41, lithium battery): third-generation electronics, engine ECU at 7E0 and hybrid ECU at 7E2. Nothing public was recorded on one. Closest first:
@@ -53,10 +66,8 @@ No published request reads the door switches on this platform. OBDb, vincent1449
 - 0x127, byte 5, high four bits: gear, 0 P, 1 R, 2 N, 3 D, 4 B. From opendbc's 2010 Prius file.
 - 0x611, bytes 4–7: odometer. Byte 3 bits 0x06 are the unit: 1 km, 2 miles. The odometer comes from opendbc's newer Toyota file, the Alphard, and the Highlander, and isn't in the 2010 Prius file, which only has the unit.
 
-It takes `ATCRA620` and `ATMA`. The adapter only listens, and any character stops it. Two things to settle first, both outside this folder:
+It takes `ATCRA620` and `ATMA`. The adapter only listens, and any character stops it. The debug server's `LISTEN <id> <ms>` does it, and the catalog has a `listen` request kind for it.
 
-- The command gate in `android/` refuses `ATMA`, on purpose.
-- The catalog format has no way to say "listen". It would need a request kind with a CAN ID and no command.
 
 **The other route is the body ECU**, at 750 with sub-address 40. opendbc lists a body control module there on newer Toyotas, answering the older protocol that service 21 belongs to. Which service 21 request holds the doors is unknown. It needs `ATCEA40`, which the gate refuses too, and the clone may not know it. ❌ The same address takes service 30, which moves the locks and windows.
 
