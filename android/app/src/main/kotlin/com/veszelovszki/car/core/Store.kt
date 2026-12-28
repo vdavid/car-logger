@@ -43,6 +43,10 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
 
     private var lastAnswer = 0L
 
+    private var meter: TripMeter? = null
+    @Volatile private var pastTrips = emptyList<TripSummary>()
+    private var tripSavedAt = 0L
+
     private class Stored(val num: Double?, val text: String?, val ts: Long)
 
     /** The last stored value of each key in this trip and process. */
@@ -61,7 +65,16 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
         }
         pending = count("SELECT COUNT(*) FROM samples WHERE confirmed_at IS NULL")
         refused = count("SELECT COUNT(*) FROM quarantine")
+        val trips = storedTrips()
+        pastTrips = trips.filter { it.id != trip?.id }
+        meter = trip?.let { now -> TripMeter(trips.find { it.id == now.id } ?: TripSummary(now.id, now.startedAt, lastAnswer, now.startKm)) }
     }
+
+    /** The newest trips, the newest first. */
+    fun trips(): List<TripSummary> = (listOfNotNull(meter?.summary) + pastTrips).distinctBy { it.id }.take(MAX_TRIPS)
+
+    /** Nobody has to notice the end of a trip: it's the one after which nothing came. */
+    fun isRunning(summary: TripSummary, now: Long) = summary.id == trip?.id && abs(now - summary.lastAt) <= TRIP_GAP_MS
 
     /** The car answered, whatever it said. Starts a trip after five silent minutes. */
     @Synchronized
@@ -69,7 +82,10 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
         val current = trip
         if (current == null || abs(ts - lastAnswer) > TRIP_GAP_MS) {
             val fresh = Trip(UUID.randomUUID().toString(), ts, null)
+            val finished = meter?.summary
             transaction {
+                finished?.let { save(db, it) }
+                save(db, TripSummary(fresh.id, ts, ts))
                 write(
                     "UPDATE state SET trip = ?, trip_started_at = ?, trip_start_km = NULL, last_answer = ?",
                     fresh.id, ts, ts,
@@ -77,8 +93,12 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
             }
             trip = fresh
             lastStored.clear()
+            pastTrips = (listOfNotNull(finished) + pastTrips).take(MAX_TRIPS)
+            meter = TripMeter(TripSummary(fresh.id, ts, ts))
+            tripSavedAt = ts
         }
         lastAnswer = ts
+        meter!!.answered(ts)
     }
 
     /**
@@ -96,7 +116,16 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
                 val last = lastStored[reading.key]
                 last == null || last.num != reading.num || last.text != reading.text || abs(ts - last.ts) >= REPEAT_AFTER_MS
             }
-        if (due.isEmpty()) return believed
+        val meter = meter!!
+        for (reading in believed) meter.read(ts, reading)
+        if (due.isEmpty()) {
+            // At a steady speed nothing gets stored for a minute, and a crash would cost the trip that much.
+            if (abs(ts - tripSavedAt) >= SAVE_TRIP_MS) {
+                transaction { save(db, meter.summary) }
+                tripSavedAt = ts
+            }
+            return believed
+        }
 
         val km = due.firstOrNull { it.key == ODOMETER }?.num
         transaction {
@@ -107,6 +136,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
                 )
             }
             write("UPDATE state SET last_answer = ?", ts)
+            save(db, meter.summary)
             if (km != null) {
                 write("UPDATE state SET trip_start_km = ? WHERE trip_start_km IS NULL", km)
                 // Keeps a day of accepted readings, and always the newest one before that.
@@ -117,6 +147,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
             }
         }
         // Only after the commit, so a failed write gets another try with the next reading.
+        tripSavedAt = ts
         pending += due.size
         for (reading in due) lastStored[reading.key] = Stored(reading.num, reading.text, ts)
         if (km != null && current.startKm == null) trip = current.copy(startKm = km)
@@ -204,6 +235,49 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
         refused = count("SELECT COUNT(*) FROM quarantine")
     }
 
+    private fun storedTrips(): List<TripSummary> = db.rawQuery(
+        """SELECT id, started_at, last_at, start_km, end_km, max_kmh, moving_ms, electric_ms, soc_start, soc_end
+            FROM trips ORDER BY started_at DESC LIMIT $MAX_TRIPS""", null,
+    ).use { row ->
+        buildList {
+            while (row.moveToNext()) {
+                add(
+                    TripSummary(
+                        row.getString(0), row.getLong(1), row.getLong(2), row.doubleOrNull(3), row.doubleOrNull(4),
+                        row.doubleOrNull(5), row.getLong(6), row.getLong(7), row.doubleOrNull(8), row.doubleOrNull(9),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** How the `candidate` requests did, see [Candidates]. */
+    fun trials(): List<Trial> = db.rawQuery(
+        """SELECT request, answered_still, answered_moving, refused, silent, silent_days, odd, disturbed, disturbed_days,
+            last_silent_day, last_disturbed_day, last_at, last_raw FROM candidates""", null,
+    ).use { row ->
+        buildList {
+            while (row.moveToNext()) {
+                add(
+                    Trial(
+                        row.getString(0), row.getInt(1), row.getInt(2), row.getInt(3), row.getInt(4), row.getInt(5), row.getInt(6),
+                        row.getInt(7), row.getInt(8), if (row.isNull(9)) null else row.getLong(9),
+                        if (row.isNull(10)) null else row.getLong(10), row.getLong(11), row.getString(12),
+                    ),
+                )
+            }
+        }
+    }
+
+    @Synchronized
+    fun save(trial: Trial) = with(trial) {
+        write(
+            "INSERT OR REPLACE INTO candidates VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            request, answeredStill, answeredMoving, refused, silent, silentDays, odd, disturbed, disturbedDays,
+            lastSilentDay, lastDisturbedDay, lastAt, lastRaw,
+        )
+    }
+
     @Synchronized
     override fun close() = db.close()
 
@@ -224,9 +298,12 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
         it.getLong(0)
     }
 
-    private fun Cursor.doubleOrNull(column: Int) = if (isNull(column)) null else getDouble(column)
-
     companion object {
+        private fun Cursor.doubleOrNull(column: Int) = if (isNull(column)) null else getDouble(column)
+
+        private const val VERSION = 2
+        private const val MAX_TRIPS = 200
+        private const val SAVE_TRIP_MS = 10_000L
         const val ODOMETER = "odometer_km"
         const val REJECTED_ODOMETER = "odometer_km_rejected"
         const val TRIP_GAP_MS = 5 * 60_000L
@@ -243,6 +320,61 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
          */
         private const val BASELINE_TS = 1_798_474_785_000L
         private const val BASELINE_KM = 380_367
+
+        private fun save(db: SQLiteDatabase, trip: TripSummary) = with(trip) {
+            db.execSQL(
+                "INSERT OR REPLACE INTO trips VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any?>(id, startedAt, lastAt, startKm, endKm, maxKmh, movingMs, electricMs, socStart, socEnd),
+            )
+        }
+
+        /** Version 2: trips and candidates. */
+        private val second = listOf(
+            """CREATE TABLE trips (
+                id TEXT PRIMARY KEY,
+                started_at INTEGER NOT NULL,
+                last_at INTEGER NOT NULL,
+                start_km REAL, end_km REAL, max_kmh REAL,
+                moving_ms INTEGER NOT NULL, electric_ms INTEGER NOT NULL,
+                soc_start REAL, soc_end REAL
+            )""",
+            "CREATE INDEX trips_newest ON trips (started_at)",
+            """CREATE TABLE candidates (
+                request TEXT PRIMARY KEY,
+                answered_still INTEGER NOT NULL, answered_moving INTEGER NOT NULL,
+                refused INTEGER NOT NULL,
+                silent INTEGER NOT NULL, silent_days INTEGER NOT NULL,
+                odd INTEGER NOT NULL,
+                disturbed INTEGER NOT NULL, disturbed_days INTEGER NOT NULL,
+                last_silent_day INTEGER, last_disturbed_day INTEGER,
+                last_at INTEGER NOT NULL,
+                last_raw TEXT NOT NULL
+            )""",
+        )
+
+        /**
+         * Trips from the samples that are still here. Uploads delete the oldest first, so the oldest trip may have lost its
+         * beginning. The running one knows its real start.
+         */
+        private fun tripsFromSamples(db: SQLiteDatabase) {
+            val meters = LinkedHashMap<String, TripMeter>()
+            db.rawQuery("SELECT trip, trip_started_at, trip_start_km, last_answer FROM state WHERE trip IS NOT NULL", null).use {
+                if (it.moveToFirst()) {
+                    val trip = TripSummary(it.getString(0), it.getLong(1), it.getLong(3), it.doubleOrNull(2), it.doubleOrNull(2))
+                    meters[trip.id] = TripMeter(trip, TripMeter.STORED_GAP_MS)
+                }
+            }
+            db.rawQuery("SELECT ts, trip, key, num, text FROM samples ORDER BY seq", null).use { row ->
+                while (row.moveToNext()) {
+                    val ts = row.getLong(0)
+                    val id = row.getString(1)
+                    val meter = meters.getOrPut(id) { TripMeter(TripSummary(id, ts, ts), TripMeter.STORED_GAP_MS) }
+                    if (ts > meter.summary.lastAt) meter.answered(ts)
+                    meter.read(ts, Reading(row.getString(2), row.doubleOrNull(3), if (row.isNull(4)) null else row.getString(4)))
+                }
+            }
+            for (meter in meters.values) save(db, meter.summary)
+        }
 
         private val schema = listOf(
             """CREATE TABLE samples (
@@ -300,12 +432,16 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
                     it.getString(0)
                 }
                 if (health != "ok") throw SQLiteDatabaseCorruptException(health)
-                if (db.version == 0) {
+                if (db.version < VERSION) {
                     db.beginTransaction()
                     try {
-                        schema.forEach(db::execSQL)
-                        db.execSQL("INSERT INTO odometer (ts, km) VALUES ($BASELINE_TS, $BASELINE_KM)")
-                        db.version = 1
+                        if (db.version < 1) {
+                            schema.forEach(db::execSQL)
+                            db.execSQL("INSERT INTO odometer (ts, km) VALUES ($BASELINE_TS, $BASELINE_KM)")
+                        }
+                        second.forEach(db::execSQL)
+                        tripsFromSamples(db)
+                        db.version = VERSION
                         db.setTransactionSuccessful()
                     } finally {
                         db.endTransaction()

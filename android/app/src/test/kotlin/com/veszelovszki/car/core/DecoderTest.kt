@@ -33,7 +33,7 @@ class DecoderTest {
             val dropped = groups[5]
             val request = realCatalog.requests.first { r -> r.signals.any { it.key == key } }
             val query = request.ask as Ask.Query
-            val lines = frames(query.header, answer.replace(" ", ""))
+            val lines = frames(query.header, answer.replace(" ", ""), query.subAddress.orEmpty())
             val bytes = (Decoder.answer(query, lines) as Answer.Data).bytes
             when (val got = Decoder.value(request.signals.first { it.key == key }, bytes)) {
                 is Decoded.Dropped -> assertTrue("$all: ${got.why}", dropped.isNotEmpty())
@@ -59,6 +59,22 @@ class DecoderTest {
         val engine = frames("7E0", "6192" + "11".repeat(15))
         assertEquals("50000350800608" + "00".repeat(8), data(Ask.Query("7E2", "2192"), *hybrid.zip(engine).flatMap { listOf(it.second, it.first) }.toTypedArray()))
         assertEquals(Answer.Silence, Decoder.answer(speed, listOf("7EA03410D10")))
+    }
+
+    @Test fun `behind 750, the sub-address comes first in every frame`() {
+        val tires = Ask.Query("750", "2130", "2A")
+        // From OBDb's 2018 Auris hybrid.
+        val lines = arrayOf("7582A10076130A5A3A6", "7582A21A70000000000")
+        assertEquals("A5A3A6A700", data(tires, *lines))
+        assertEquals(Answer.Refused(0x12), Decoder.answer(tires, listOf("7582A037F2112")))
+        assertEquals("another ECU behind 750", Answer.Silence, Decoder.answer(tires, listOf("75840037F2112")))
+        broken(tires, lines[0])
+        broken(tires, lines[1])
+        broken(tires, "7582A")
+        for (i in 3 until lines[0].length) {
+            val answer = Decoder.answer(tires, listOf(lines[0].removeRange(i, i + 1), lines[1]))
+            assertTrue("without character $i: $answer", answer !is Answer.Data)
+        }
     }
 
     @Test fun `long answers keep counting past sequence 15`() {

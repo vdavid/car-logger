@@ -1,0 +1,104 @@
+package com.veszelovszki.car.core
+
+import android.database.SQLException
+import java.util.TimeZone
+
+enum class Outcome {
+    ANSWERED,
+
+    /** The ECU said that it doesn't know the request. */
+    REFUSED, SILENT,
+
+    /** Something came that says neither yes nor no. */
+    ODD,
+
+    /** The adapter hung, dropped the connection, refused the setup, or couldn't hear the speed any more. */
+    DISTURBED,
+}
+
+@Suppress("EnumEntryName") // The debug server's words.
+enum class Verdict { open, answers, refused, silent, disturbs }
+
+/** What came of one `candidate` request so far, over all drives. Days are local ones, counted from 1970. */
+data class Trial(
+    val request: String,
+    val answeredStill: Int = 0,
+    val answeredMoving: Int = 0,
+    val refused: Int = 0,
+    val silent: Int = 0,
+    val silentDays: Int = 0,
+    val odd: Int = 0,
+    val disturbed: Int = 0,
+    val disturbedDays: Int = 0,
+    val lastSilentDay: Long? = null,
+    val lastDisturbedDay: Long? = null,
+    val lastAt: Long = 0,
+    val lastRaw: String = "",
+) {
+    val tries get() = answeredStill + answeredMoving + refused + silent + odd + disturbed
+
+    /**
+     * David's adapter drops about 6% of the answers, some in a row, so silence takes [SILENT_TRIES] over [SILENT_DAYS] days.
+     * A refusal is the ECU's own word. The second one is for the frame that got mangled into one.
+     */
+    val verdict get() = when {
+        answeredStill + answeredMoving > 0 -> Verdict.answers
+        refused >= 2 -> Verdict.refused
+        disturbedDays >= DISTURBED_DAYS -> Verdict.disturbs
+        silent >= SILENT_TRIES && silentDays >= SILENT_DAYS -> Verdict.silent
+        else -> Verdict.open
+    }
+
+    fun mayAsk(now: Long): Boolean = when {
+        lastDisturbedDay == day(now) -> false
+        verdict == Verdict.refused || verdict == Verdict.disturbs -> false
+        verdict == Verdict.silent -> now - lastAt !in 0 until WEEK_MS
+        else -> true
+    }
+
+    fun after(outcome: Outcome, moving: Boolean, raw: String, now: Long): Trial {
+        val day = day(now)
+        val next = copy(lastAt = now, lastRaw = raw.take(MAX_RAW))
+        return when (outcome) {
+            Outcome.ANSWERED -> if (moving) next.copy(answeredMoving = answeredMoving + 1) else next.copy(answeredStill = answeredStill + 1)
+            Outcome.REFUSED -> next.copy(refused = refused + 1)
+            Outcome.ODD -> next.copy(odd = odd + 1)
+            Outcome.SILENT -> next.copy(
+                silent = silent + 1, silentDays = silentDays + if (lastSilentDay == day) 0 else 1, lastSilentDay = day,
+            )
+            Outcome.DISTURBED -> next.copy(
+                disturbed = disturbed + 1, disturbedDays = disturbedDays + if (lastDisturbedDay == day) 0 else 1, lastDisturbedDay = day,
+            )
+        }
+    }
+
+    companion object {
+        const val SILENT_TRIES = 6
+        const val SILENT_DAYS = 3
+        const val DISTURBED_DAYS = 3
+        private const val WEEK_MS = 7 * 24 * 60 * 60_000L
+        private const val MAX_RAW = 300
+        private fun day(now: Long) = Math.floorDiv(now + TimeZone.getDefault().getOffset(now), 24 * 60 * 60_000L)
+    }
+}
+
+/** Remembers how every `candidate` did. [save] gets each change, and a full disk only costs the memory of it. */
+class Candidates(known: List<Trial> = emptyList(), private val log: (String) -> Unit = {}, private val save: (Trial) -> Unit = {}) {
+    private val trials = known.associateByTo(HashMap()) { it.request }
+
+    @Synchronized
+    fun of(request: Request): Trial = "$request".let { trials[it] ?: Trial(it) }
+
+    @Synchronized
+    fun record(request: Request, outcome: Outcome, moving: Boolean, raw: String, now: Long) {
+        val before = of(request)
+        val after = before.after(outcome, moving, raw, now)
+        trials[after.request] = after
+        if (after.verdict != before.verdict) log("Candidate $request: ${after.verdict}, last $raw")
+        try {
+            save(after)
+        } catch (e: SQLException) {
+            log("Couldn't store how $request did: ${e.message}")
+        }
+    }
+}

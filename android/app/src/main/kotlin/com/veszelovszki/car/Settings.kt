@@ -7,7 +7,7 @@ object Settings {
     @Volatile var keepScreenOn = true
         private set
 
-    /** Whether the app may listen for the door and gear signals while parked. */
+    /** Whether the app may listen for the door and gear signals. */
     @Volatile var learnDoors = true
         private set
 

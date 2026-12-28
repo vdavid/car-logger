@@ -64,7 +64,34 @@ func TestGoldenDecodes(t *testing.T) {
 		{key: "fuel_pct", answer: "61 29 2D", num: 50},        // 45 * 10 / 9
 		{key: "fuel_l", answer: "61 29 00", dropped: "null"},
 		{key: "fuel_pct", answer: "61 29 00", dropped: "null"},
-		{key: "odometer_km", answer: "61 28 05 CC DB", num: 380123}, // 5 * 65536 + 0xCC * 256 + 0xDB
+		// Answers of a 2012 Prius v, recorded by OBDb, unless noted.
+		{key: "mg1_c", answer: "61 61 4A 32 4A 6A E9", num: 34},       // 74 - 40
+		{key: "mg1_rpm", answer: "61 61 4A 32 4A 6A E9", num: -5399},  // 27369 - 32768
+		{key: "mg1_rpm", answer: "61 61 34 32 34 91 F4", num: 4596},   // 37364 - 32768
+		{key: "mg2_c", answer: "61 62 57 32 6B 80 00", num: 47},       // 87 - 40
+		{key: "mg2_rpm", answer: "61 62 57 32 6B 80 00", num: 0},      // standing still is a value
+		{key: "mg2_rpm", answer: "61 62 32 32 32 7F FF", num: -1},     // 32767 - 32768
+		{key: "mg1_nm", answer: "61 67 7E EB 7F 0C 02", num: -30.5},   // 32524 / 8 - 4096
+		{key: "mg2_nm", answer: "61 68 7D 9A 7D AD 00", num: -74.375}, // 32173 / 8 - 4096
+		{key: "engine_nm", answer: "61 49 00 00 00 80 00 FF 77 1D 01 07 B5 0E", num: 0},
+		{key: "engine_nm", answer: "61 49 00 00 00 80 50 FF 77 1D 01 07 B5 0E", num: 80}, // made up: 32848 - 32768
+		{key: "engine_nm", answer: "61 49 00 00 00 00 00 FF 77 1D 01 07 B5 0E", num: -32768, dropped: "out of range"},
+		{key: "regen_nm", answer: "61 48 00 17 00 12", num: 18},
+		{key: "parking_brake", answer: "61 1F 40", text: "on"},
+		{key: "parking_brake", answer: "61 1F 80", text: "off"},                            // only the brake light
+		{key: "steering_deg", answer: "61 47 00 00 7C 7D B8", num: -58.4},                  // 32184 / 10 - 3276.8
+		{key: "steering_deg", answer: "61 47 02 02 88 83 1F", num: 79.9},                   // 2014 Prius v: 33567 / 10 - 3276.8
+		{key: "inverter_c", answer: "61 71 54 37 55 00", num: 44},                          // 84 - 40
+		{key: "hv_battery_c", answer: "61 87 3A B3 41 07 45 40 41 F3", num: 15.002934},     // 16647 * 255.9 / 65535 - 50
+		{key: "hv_fan_level", answer: "61 8E 88 80", num: 68},                              // 136 / 2
+		{key: "catalyst_c", answer: "61 05 3F E6 19 B8 15 81", num: 618.4},                 // 6584 / 10 - 40
+		{key: "catalyst_c", answer: "61 05 0F 0A 08 FD", num: 190.1},                       // 2015 Auris: 2301 / 10 - 40
+		{key: "cabin_c", answer: "61 21 86", num: 27},                                      // 134 / 4 - 6.5
+		{key: "ac_fan_level", answer: "61 3C 12", num: 18},                                 // 2015 Prius v
+		{key: "ac_w", answer: "61 7D 92 05 06", num: 300},                                  // 6 * 50
+		{key: "tire_pressures_raw", answer: "61 30 A5 A3 A6 A7 00", text: "A5A3A6A700"},    // 2018 Auris
+		{key: "tire_temperatures_raw", answer: "61 16 32 32 31 32 00", text: "3232313200"}, // made up
+		{key: "odometer_km", answer: "61 28 05 CC DB", num: 380123},                        // 5 * 65536 + 0xCC * 256 + 0xDB
 		{key: "odometer_km", answer: "61 28 01 E8 A1", num: 125089},
 		{key: "odometer_km", answer: "61 28 FF FF FF", dropped: "null"},
 		{key: "odometer_km", answer: "61 28 00 00 00", num: 0, dropped: "out of range"},
@@ -115,7 +142,7 @@ func TestDecodeRefusesWrongAnswers(t *testing.T) {
 			}
 		}
 	}
-	odometer := c.Requests[len(c.Requests)-1]
+	odometer := c.Requests[len(c.Requests)-1] // Has to stay the last one.
 	if v, err := Decode(odometer, odometer.Signals[0], "61 28 05 CC"); err == nil {
 		t.Errorf("a cut-off odometer decoded to %+v", v)
 	}
@@ -168,6 +195,9 @@ func TestValidateCatches(t *testing.T) {
 		"raw value in range":    one(`"add": 0`, `"add": 0, "map": {"256": "x"}`),
 		"one the UI knows":      strings.Replace(one(`"add": 0`, `"add": 0, "map": {"1": "ajar"}`), "a_km", "door_fl", 1),
 		"expects text":          one("a_km", "door_fl"),
+		"one of [2A 40]":        one(`"7E0"`, `"7E0", "sub_address": "2A"`),
+		"needs a sub_add":       one(`"7E0"`, `"750"`),
+		"whole answer":          one(`"add": 0`, `"add": 0, "raw": true`),
 		"past the 1-byte answer": strings.NewReplacer(`2128`, `010D`, `candidate`, `standard`,
 			`"bit_length": 8`, `"bit_length": 16`).Replace(valid),
 	}

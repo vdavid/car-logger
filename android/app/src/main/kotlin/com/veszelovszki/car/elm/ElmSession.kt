@@ -47,8 +47,6 @@ class ElmSession(
     private val input: InputStream,
     private val output: OutputStream,
     private val timeouts: ElmTimeouts = ElmTimeouts(),
-    /** Asked right before any hex goes out, with the header if known. A reason refuses it. The app passes `MotionRule`. */
-    private val mayAsk: (header: String?, command: String) -> String? = { _, _ -> null },
     private val onEvent: (ElmEvent) -> Unit = {},
 ) : Closeable {
     private val lock = ReentrantLock(true)
@@ -96,9 +94,36 @@ class ElmSession(
         val setHeader = gate("ATSH$header")
         val command = gate(hex)
         return lock.withLock {
-            val reply = exchange(setHeader)
-            if (!reply.isOk) throw IOException("$setHeader answered ${reply.lines}")
-            exchange(command, header.uppercase())
+            setUp(setHeader)
+            exchange(command)
+        }
+    }
+
+    /**
+     * The same, with the adapter told whose answer to wait for. Left alone, an ELM327 may only listen to 7E8 to 7EF, and an
+     * ECU elsewhere looks silent. If the filter can't be taken back, the session ends.
+     */
+    fun requestFiltered(header: String, hex: String): ElmReply {
+        val setups = listOf("ATSH$header", receiveFilter(header)).map(::gate)
+        val command = gate(hex)
+        val restore = gate("ATAR")
+        return lock.withLock { undoing(listOf(restore)) { setups.forEach(::setUp); exchange(command) } }
+    }
+
+    private fun receiveFilter(header: String) = "ATCRA%03X".format(header.toInt(16) + 8)
+
+    private fun setUp(command: String) {
+        val reply = exchange(command)
+        if (!reply.isOk) throw IOException("$command answered ${reply.lines}")
+    }
+
+    /** Runs [restores] whatever happened in [block]. If one can't be confirmed, the session ends. */
+    private fun undoing(restores: List<String>, block: () -> ElmReply): ElmReply = try {
+        block()
+    } finally {
+        if (!isClosed) {
+            val restored = try { restores.all(::restore) } catch (_: IOException) { false }
+            if (!restored) close()
         }
     }
 
@@ -113,23 +138,10 @@ class ElmSession(
         if (command.startsWith("AT")) refuse(label, "only hex can go to an ECU")
         // The sub-address takes one of the frame's bytes.
         if (command.length > MAX_HEX_BEHIND_750) refuse(label, "longer than six bytes")
-        val setups = listOf("ATSH750", "ATFCSH750", "ATFCSD${subAddress}300000", "ATFCSM1").map(::gate)
+        val setups = listOf("ATSH750", receiveFilter("750"), "ATFCSH750", "ATFCSD${subAddress}300000", "ATFCSM1").map(::gate)
         val address = allowed("ATCEA$subAddress")
-        val restores = listOf(allowed("ATCEA"), gate("ATFCSM0"), gate("ATSH7DF"))
-        return lock.withLock {
-            try {
-                for (setup in setups + address) {
-                    exchange(setup).let { if (!it.isOk) throw IOException("$setup answered ${it.lines}") }
-                }
-                // The header alone would let a request that's fine for another ECU behind 750 run in motion.
-                exchange(command, "750/$subAddress")
-            } finally {
-                if (!isClosed) {
-                    val restored = try { restores.all(::restore) } catch (_: IOException) { false }
-                    if (!restored) close()
-                }
-            }
-        }
+        val restores = listOf(allowed("ATCEA"), gate("ATFCSM0"), gate("ATAR"), gate("ATSH7DF"))
+        return lock.withLock { undoing(restores) { (setups + address).forEach(::setUp); exchange(command) } }
     }
 
     /**
@@ -161,9 +173,7 @@ class ElmSession(
                 if (!reply.isOk && (reply.timedOut || reply.lines != listOf("?"))) {
                     throw IOException("$silent answered ${reply.lines}")
                 }
-                for (filter in filters) {
-                    exchange(filter).let { if (!it.isOk) throw IOException("$filter answered ${it.lines}") }
-                }
+                filters.forEach(::setUp)
                 monitor(millis)
             } finally {
                 if (!isClosed) {
@@ -258,11 +268,10 @@ class ElmSession(
         throw CommandRefused(command, reason)
     }
 
-    private fun exchange(command: String, header: String? = null): ElmReply {
+    private fun exchange(command: String): ElmReply {
         if (isClosed) throw IOException("adapter disconnected")
         val isAt = command.startsWith("AT")
         if (!isAt && !formattingConfirmed) refuse(command, "send ATCAF1 first, the adapter was reset")
-        if (!isAt) mayAsk(header, command)?.let { refuse(command, it) }
         if (command in resets) formattingConfirmed = false
 
         received.clear()
@@ -351,22 +360,22 @@ class ElmSession(
         }
     }
 
-    private companion object {
-        const val END = -1
-        const val MONITOR = "ATMA"
-
+    companion object {
         /** Tire pressure and body. [CommandGate] says why there can't be others. */
         val SUB_ADDRESSES = setOf("2A", "40")
-        const val MAX_HEX_BEHIND_750 = 12
-        const val MAX_LISTEN_MS = 30_000L
-        const val MAX_STRAY_PROMPTS = 3
-        const val MAX_STOP_TRIES = 3
-        val HEX = Regex("[0-9A-F ]+")
-        val CAN_ID = Regex("[0-9A-Fa-f]{3}")
-        val questions = setOf("ATI", "AT@1", "ATRV", "ATDP", "ATDPN")
-        val resets = setOf("ATZ", "ATWS", "ATD")
 
-        fun parse(command: String, text: String): List<String> {
+        private const val END = -1
+        private const val MONITOR = "ATMA"
+        private const val MAX_HEX_BEHIND_750 = 12
+        private const val MAX_LISTEN_MS = 30_000L
+        private const val MAX_STRAY_PROMPTS = 3
+        private const val MAX_STOP_TRIES = 3
+        private val HEX = Regex("[0-9A-F ]+")
+        private val CAN_ID = Regex("[0-9A-Fa-f]{3}")
+        private val questions = setOf("ATI", "AT@1", "ATRV", "ATDP", "ATDPN")
+        private val resets = setOf("ATZ", "ATWS", "ATD")
+
+        private fun parse(command: String, text: String): List<String> {
             val lines = text.split('\r', '\n')
                 .map { it.replace("SEARCHING...", "").trim() }
                 .filter { it.isNotEmpty() }

@@ -6,19 +6,27 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - Gitignored inputs: `debug-token.txt` (required), `upload-token.txt` (missing: uploads are off and the state says so), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
-- Talk to a running app with `scripts/car.sh`: `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <2A|40> <hex>` (the tire pressure or body ECU behind 750), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
+- Talk to a running app with `scripts/car.sh`: `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <2A|40> <hex>` (the tire pressure or body ECU behind 750), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
 
 ## Safety
 
 - `CommandGate` sees every command. Loosening it is the owner's decision.
-- `MotionRule` is asked by `ElmSession` right before hex goes out, under the lock, so the poller and the debug server can't disagree. Unknown or old speed counts as moving.
 - `ATMA` only works through `ElmSession.listen`, which ends the session if the adapter doesn't confirm it stopped.
 - `ATCEA` only works through `ElmSession.requestBehind750`, with 2A or 40 and nothing else. `CommandGate` says why another value could clear fault codes.
+- An ECU outside 7E0–7E7 needs `ElmSession.requestFiltered`: by itself, an ELM327 may only hear 7E8–7EF. `REQ` doesn't set the filter, which makes it good for comparing.
 - `RAW` hex goes to the last `RAW ATSH` header, or 7DF. Any other `RAW AT` setup keeps the poller to the speed alone for a minute, then the adapter gets reset.
+
+## Candidates, fault codes, and trips
+
+- `Candidates` remembers every `candidate` across restarts. Two refusals end it. Silence takes six tries over three days, and then it's asked once a week. One that hangs the adapter, drops the connection, or costs the speed rests for the day, and for good after three such days. It keys by the request's name, so a changed request starts over.
+- `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is twelve commands.
+- `FaultCodes`: services 03 and 07 aren't in the catalog, since its signals can't express a list. Empty text only when the ECUs said "none". Silence gives no text, and a line in the log.
+- `TripMeter` works on every reading, before the store skips unchanged ones. The row is saved with each sample, and every 10 s without one, so a crash costs that much. Trips never get deleted.
+- Version 2 of the database built its first trips from the samples that hadn't been uploaded yet. The oldest of those may miss its beginning.
 
 ## Passive capture
 
-`Capture` picks what to listen to: the body frames 0x600–0x63F every other time, 0x127 (gear), and a sweep over all other IDs that goes on where the last stop ended. `Poller` runs it right after a good speed answer, so the speed stays fresh. `CaptureLog` keeps only changed bytes, at most 3 per ID and listen and 12 per minute, because of the counters.
+`Capture` picks what to listen to: the body frames 0x600–0x63F every other time, 0x127 (gear), and a sweep over all other IDs that goes on where the last stop ended. `Poller` runs it right after a good speed answer, parked or driving, so the speed stays fresh. `CaptureLog` keeps only changed bytes, at most 3 per ID and listen and 12 per minute, because of the counters.
 
 - A full buffer splits the group in two. Any other trouble turns capture off until the service starts again, across reconnects too.
 - A filter that stays on makes the car look silent. So three missed speeds right after a listen reset the adapter, and if that brings the speed back, capture goes off.
@@ -38,7 +46,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - Polling needs the wake lock: with the screen off, sleeping threads stall while the CPU is suspended. The service always ends itself, and the lock with it.
 - **Android deletes a damaged SQLite file by default.** `Store` replaces that handler, and sets the file aside.
 - Seqs come from `AUTOINCREMENT`, and the device UUID lives in the same file, so they're lost together or not at all. Backups and phone-to-phone transfer are off for the same reason.
-- `clock.mono()` is `elapsedRealtime`. `System.nanoTime` stops during sleep, and "parked for 10 seconds" would be wrong.
+- `clock.mono()` is `elapsedRealtime`. `System.nanoTime` stops during sleep, and every interval would be wrong.
 - Back is caught only while the settings are open (`settingsOpen`), and released when the page dies, or Back would do nothing.
 - `shouldInterceptRequest` must never return null: null means "load it from the network".
 - `onRenderProcessGone` must be handled, or a crashed page takes the service's process with it.
