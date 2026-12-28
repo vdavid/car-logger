@@ -226,6 +226,8 @@ class StoreTest {
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DROP TABLE trips")
             it.execSQL("DROP TABLE candidates")
+            it.execSQL("DROP TABLE last_values")
+            it.execSQL("DROP TABLE parking")
             it.version = 1
         }
 
@@ -238,6 +240,86 @@ class StoreTest {
         assertTrue("${built[1]}", built[1].movingMs in 115_000..121_000 && built[1].electricMs in 55_000..61_000)
         assertEquals(live[1].copy(movingMs = 0, electricMs = 0, lastAt = 0), built[1].copy(movingMs = 0, electricMs = 0, lastAt = 0))
         assertEquals(live[0].id, store.trip!!.id)
+    }
+
+    /** Version 2 as it shipped in 0.5.0, with what a phone has in it. */
+    private fun versionTwo() = SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+        for (sql in listOf(
+            """CREATE TABLE samples (seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, trip TEXT NOT NULL, key TEXT NOT NULL,
+                num REAL, text TEXT, confirmed_at INTEGER, CHECK ((num IS NULL) <> (text IS NULL)))""",
+            "CREATE INDEX samples_unconfirmed ON samples (seq) WHERE confirmed_at IS NULL",
+            "CREATE INDEX samples_confirmed ON samples (confirmed_at) WHERE confirmed_at IS NOT NULL",
+            """CREATE TABLE quarantine (seq INTEGER PRIMARY KEY, ts INTEGER, trip TEXT, key TEXT, num REAL, text TEXT, confirmed_at INTEGER,
+                reason TEXT NOT NULL, refused_at INTEGER NOT NULL)""",
+            "CREATE TABLE odometer (ts INTEGER PRIMARY KEY, km REAL NOT NULL)",
+            """CREATE TABLE state (id INTEGER PRIMARY KEY CHECK (id = 1), device TEXT NOT NULL, trip TEXT, trip_started_at INTEGER,
+                trip_start_km REAL, last_answer INTEGER NOT NULL DEFAULT 0, last_upload INTEGER)""",
+            """CREATE TABLE trips (id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, last_at INTEGER NOT NULL, start_km REAL, end_km REAL,
+                max_kmh REAL, moving_ms INTEGER NOT NULL, electric_ms INTEGER NOT NULL, soc_start REAL, soc_end REAL)""",
+            "CREATE INDEX trips_newest ON trips (started_at)",
+            """CREATE TABLE candidates (request TEXT PRIMARY KEY, answered_still INTEGER NOT NULL, answered_moving INTEGER NOT NULL,
+                refused INTEGER NOT NULL, silent INTEGER NOT NULL, silent_days INTEGER NOT NULL, odd INTEGER NOT NULL,
+                disturbed INTEGER NOT NULL, disturbed_days INTEGER NOT NULL, last_silent_day INTEGER, last_disturbed_day INTEGER,
+                last_at INTEGER NOT NULL, last_raw TEXT NOT NULL)""",
+            "INSERT INTO state VALUES (1, 'a-phone', 'b', ${start + hour}, 380402, ${start + hour + 5}, $start)",
+            "INSERT INTO odometer VALUES ($start, 380402)",
+            // The car was only switched on in the newest one.
+            "INSERT INTO trips VALUES ('a', $start, ${start + 9 * minute}, 380400, 380402, 50, 400000, 300000, 60, 55)",
+            "INSERT INTO trips VALUES ('b', ${start + hour}, ${start + hour + 5}, 380402, 380402, 0, 0, 0, 55, 55)",
+            "INSERT INTO samples VALUES (7, $start, 'a', 'hv_soc_pct', 60, NULL, NULL)",
+            "INSERT INTO samples VALUES (8, ${start + minute}, 'a', 'hv_soc_pct', 55, NULL, $start)",
+            "INSERT INTO samples VALUES (9, ${start + minute}, 'a', 'fault_codes', NULL, '', NULL)",
+            "INSERT INTO samples VALUES (10, ${start + minute}, 'a', 'rpm', 900, NULL, NULL)",
+        )) db.execSQL(sql)
+        db.version = 2
+    }
+
+    @Test fun `version 2 keeps everything, and what the screens show without the car comes from its samples`() {
+        versionTwo()
+        repeat(2) { // The second time, there's nothing left to migrate.
+            val store = open()
+            assertEquals("a-phone", store.device)
+            assertEquals(listOf(7L, 9L, 10L), store.unconfirmed(10).map { it.seq })
+            assertEquals(1, store.confirmedOnce(10, start + 2 * hour).size)
+            assertEquals(listOf("b", "a"), store.trips().map { it.id })
+            assertEquals(400_000, store.trips()[1].movingMs)
+            assertEquals(380_402.0, store.lastOdometer()!!.second, 0.0)
+            assertEquals(
+                setOf(start + minute to Reading("hv_soc_pct", num = 55.0), start + minute to Reading("fault_codes", text = "")),
+                store.lastValues().toSet(),
+            )
+            assertEquals("the last drive that moved", ParkingRecord(start + 9 * minute, isStill = true), store.parking())
+            store.close()
+        }
+        val store = open()
+        store.record(start + 2 * hour, rpm(1))
+        assertEquals(11L, store.unconfirmed(10).last().seq)
+    }
+
+    @Test fun `the last values outlive their samples and a crash`() {
+        var store = open()
+        store.record(start, soc(60) + rpm(900) + Reading("fault_codes", text = "P0A80"))
+        store.record(start + minute, soc(55))
+        val all = store.unconfirmed(10)
+        store.confirm(all, start)
+        store.delete(all)
+        store = open(crashCopy(file, File(folder.root, "crash")))
+        assertEquals(
+            setOf(start + minute to Reading("hv_soc_pct", num = 55.0), start to Reading("fault_codes", text = "P0A80")),
+            store.lastValues().toSet(),
+        )
+    }
+
+    @Test fun `the parking spot survives a crash, and is in nothing that gets uploaded`() {
+        var store = open()
+        assertEquals(ParkingRecord(), store.parking())
+        store.record(start, rpm(1))
+        val parked = ParkingRecord(start, isStill = true, Spot(51.508, -0.1281, 12.5))
+        store.save(ParkingRecord(null, isStill = false))
+        store.save(parked)
+        store = open(crashCopy(file, File(folder.root, "crash")))
+        assertEquals(parked, store.parking())
+        assertEquals(listOf("rpm"), store.unconfirmed(10).map { it.key })
     }
 
     @Test fun `what came of the candidates survives a restart`() {
