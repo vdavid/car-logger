@@ -15,6 +15,10 @@ sealed interface GateResult {
  * - `ATFCSD` sets bytes that get sent as is, so only real flow control frames (`30 ..`) are allowed.
  * - `ATMA` and `ATCSM1` listen silently. `ATCSM0` would acknowledge other computers' frames, so it's out.
  *   Only [ElmSession.listen] may use `ATMA`, since the adapter keeps listening until something stops it.
+ * - `ATCEA` puts its byte in front of the length byte. With `ATCEA01`, an ECU that doesn't expect that would read our byte as
+ *   the length and our length as the service: a four-byte request would become service 04. So only 2A and 40 are allowed, the
+ *   tire pressure and body ECUs behind header 750. Neither is a valid length byte of a single frame, so any other ECU ignores
+ *   the frame. Only [ElmSession.requestBehind750] may use it.
  * - `ATWM`, `ATPP`, and protocols A–C also reach raw or reformatted sending. They stay out.
  */
 object CommandGate {
@@ -36,6 +40,8 @@ object CommandGate {
         "ATSH([0-9A-F]{3}|[0-9A-F]{6})", "ATCP[0-9A-F]{2}",
         // Flow control
         "ATCFC1", "ATFCSM[0-2]", "ATFCSH([0-9A-F]{3}|[0-9A-F]{6}|[0-9A-F]{8})", "ATFCSD30([0-9A-F]{2}){0,2}",
+        // Sub-addresses behind header 750, literally these and no pattern
+        "ATCEA2A", "ATCEA40", "ATCEA", "ATFCSD2A300000", "ATFCSD40300000",
         // Receive filter
         "ATAR", "ATCRA([0-9A-F]{3}|[0-9A-F]{8})?", "ATC[FM]([0-9A-F]{3}|[0-9A-F]{8})",
         // Passive listening

@@ -48,6 +48,9 @@ function make(
 		link: { phase, since: now - 5000, detail },
 		signals,
 		upload: { pending: 0, lastSuccess: now - 4 * minute },
+		app: { version: '0.4.0', built: '2026-12-28' },
+		settings: { keepScreenOn: true, learnDoors: true },
+		autoStart: 'on',
 		...rest
 	};
 }
@@ -115,6 +118,19 @@ export const scenes: Record<string, SceneMaker> = {
 	'real-driving': (t, now) =>
 		make(now, 'live', without({ ...real, ...city(t) }, ['gear', ...parkedOnly]), {
 			trip: trip(now, t, 6)
+		}),
+	/** Everything the settings screen can complain about. */
+	'settings-trouble': (_, now) =>
+		make(now, 'stopped', kmOnly, {
+			age: 14 * hour,
+			detail: 'The car isn’t nearby.',
+			autoStart: 'no-permission',
+			learningPaused: true,
+			upload: {
+				pending: 148_210,
+				lastSuccess: now - 9 * 24 * hour,
+				error: 'I can’t reach the NAS. I’ll keep trying.'
+			}
 		}),
 	'cold-start': (t, now) =>
 		make(

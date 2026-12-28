@@ -1,4 +1,5 @@
 // Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [scene ...]`.
+// `parked+settings` opens the settings on top of a scene.
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { chromium } from 'playwright-core';
@@ -14,7 +15,8 @@ const at = {
 };
 const all = [
 	'real-parked real-driving starting no-permission bluetooth-off not-paired connecting adapter-only stopped cold-start parked city motorway',
-	'fault link-lost stale-values offline-queue open-door-fl open-door-fr open-door-rl open-door-rr open-tailgate open-hood open-all'
+	'fault link-lost stale-values offline-queue open-door-fl open-door-fr open-door-rl open-door-rr open-tailgate open-hood open-all',
+	'real-parked+settings real-driving+settings settings-trouble+settings'
 ].flatMap((line) => line.split(' '));
 
 mkdirSync(out, { recursive: true });
@@ -31,7 +33,8 @@ for (const [shape, width, height] of [
 	const page = await context.newPage();
 	page.on('pageerror', (error) => console.error(error));
 	page.on('console', (message) => message.type() === 'error' && console.error(message.text()));
-	for (const scene of only.length ? only : all) {
+	for (const shot of only.length ? only : all) {
+		const [scene, settings] = shot.split('+');
 		await page.goto(`http://127.0.0.1:21873/?scene=${scene}&t=${at[scene] ?? 0}`);
 		await page.waitForSelector('[data-ready=true]', { timeout: 20_000 });
 		await page.waitForTimeout(1200);
@@ -45,8 +48,9 @@ for (const [shape, width, height] of [
 			})
 		);
 		if (scrollHeight > clientHeight || scrollWidth > clientWidth)
-			console.log(`${scene} ${shape} overflows: ${scrollWidth}x${scrollHeight}`);
-		await page.screenshot({ path: `${out}/${scene}-${shape}.png` });
+			console.log(`${shot} ${shape} overflows: ${scrollWidth}x${scrollHeight}`);
+		if (settings) await page.getByRole('button', { name: 'Settings' }).click();
+		await page.screenshot({ path: `${out}/${shot.replace('+', '-')}-${shape}.png` });
 	}
 	await context.close();
 }

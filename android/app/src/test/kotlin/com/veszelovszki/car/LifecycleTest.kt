@@ -166,5 +166,23 @@ class LifecycleTest {
         assertEquals("off", state.getJSONObject("signals").getJSONObject("mil").getString("text"))
         assertTrue(state.getJSONObject("upload").has("pending"))
         assertFalse(state.has("trip"))
+        assertEquals(BuildConfig.VERSION_NAME, state.getJSONObject("app").getString("version"))
+        assertTrue(state.getJSONObject("app").getString("built").matches(Regex("\\d{4}-\\d\\d-\\d\\d")))
+        assertFalse(state.getJSONObject("upload").has("sending"))
+        assertFalse(state.has("learningPaused"))
+    }
+
+    @Test fun `the switches survive a restart, and the page can't invent one`() {
+        Settings.save(app, "learnDoors", false)
+        Settings.save(app, "clearFaultCodes", true)
+        Settings.load(app)
+        val settings = JSONObject(AppState.toJson(2_000)).getJSONObject("settings")
+        assertEquals("""{"keepScreenOn":true,"learnDoors":false}""", settings.toString())
+        Settings.save(app, "learnDoors", true)
+    }
+
+    @Test fun `without the permission, the state says why it can't start by itself`() {
+        VehicleWatch.register(app)
+        assertEquals("no-permission", JSONObject(AppState.toJson(2_000)).getString("autoStart"))
     }
 }

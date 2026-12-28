@@ -1,5 +1,7 @@
 package com.veszelovszki.car
 
+import com.veszelovszki.car.core.Capture
+import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
@@ -14,6 +16,9 @@ enum class Phase {
 
     val word = name.lowercase().replace('_', '-')
 }
+
+/** [OFF] means that it's allowed, and Android still doesn't do it. */
+enum class AutoStart(val word: String) { ON("on"), OFF("off"), NO_PERMISSION("no-permission") }
 
 /** What the app is up to, readable from the activity, the service, and the debug server. */
 object AppState {
@@ -34,6 +39,13 @@ object AppState {
     /** Set once the service or a job opened them. */
     @Volatile var store: Store? = null
     @Volatile var uploader: Uploader? = null
+    @Volatile var captures: CaptureLog? = null
+
+    /** The running service's. */
+    @Volatile var capture: Capture? = null
+
+    /** Whether the app starts by itself. Null until Android answered. */
+    @Volatile var autoStart: AutoStart? = null
 
     /** Rises with every change the UI would show. */
     @Volatile var version = 0L
@@ -78,7 +90,16 @@ object AppState {
             "signals" to signals.mapValues { (_, live) ->
                 present("num" to live.reading.num, "text" to live.reading.text, "ts" to live.ts, "tier" to live.tier.name)
             },
-            "upload" to present("pending" to (store?.pending ?: 0), "lastSuccess" to store?.lastUpload, "error" to error),
+            "upload" to present(
+                "pending" to (store?.pending ?: 0), "lastSuccess" to store?.lastUpload, "error" to error,
+                "sending" to uploader?.isSending?.takeIf { it },
+            ),
+            "app" to mapOf("version" to BuildConfig.VERSION_NAME, "built" to BuildConfig.BUILT),
+            "settings" to mapOf("keepScreenOn" to Settings.keepScreenOn, "learnDoors" to Settings.learnDoors),
+            *listOfNotNull(
+                autoStart?.let { "autoStart" to it.word },
+                if (capture?.isOff == true) "learningPaused" to true else null,
+            ).toTypedArray(),
             *listOfNotNull(trip?.let {
                 "trip" to present("id" to it.id, "startedAt" to it.startedAt, "startKm" to it.startKm)
             }).toTypedArray(),

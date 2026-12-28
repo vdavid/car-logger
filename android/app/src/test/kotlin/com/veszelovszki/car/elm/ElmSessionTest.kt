@@ -162,13 +162,13 @@ class ElmSessionTest {
     }
 
     /** Starts listening on ATMA, and says [heard] at once. */
-    private fun listener(heard: String, onSpace: String? = "STOPPED\r\r>", more: Map<String, String?> = emptyMap()) =
-        FakeAdapter(mapOf("ATMA" to heard) + more, onSpace)
+    private fun listener(heard: String, onStop: String? = "STOPPED\r\r>", more: Map<String, String?> = emptyMap()) =
+        FakeAdapter(mapOf("ATMA" to heard, "" to onStop) + more)
 
-    @Test fun `listens under one ID, stops with a space, and restores the filter`() {
+    @Test fun `listens under one ID, stops with a CR, and restores the filter`() {
         val adapter = listener("6201080400000000\r6201080500000000\r620108")
         val reply = session(adapter).listen("620", 50)
-        assertEquals(listOf("ATCSM1", "ATCRA620", "ATMA", " ", "ATAR"), adapter.sent)
+        assertEquals(listOf("ATCSM1", "ATCRA620", "ATMA", "", "ATAR"), adapter.sent)
         assertEquals(listOf("6201080400000000", "6201080500000000", "620108STOPPED"), reply.lines.map { it.text })
         assertEquals("a cut frame is marked", listOf(true, true, false), reply.lines.map { it.whole })
         assertTrue(reply.lines[0].offsetMs < 50 && reply.lines[2].offsetMs >= 50)
@@ -196,7 +196,7 @@ class ElmSessionTest {
         val session = session(adapter)
         val feeding = AtomicBoolean(true)
         val feeder = thread { while (feeding.get()) adapter.push("6201080400000000\r") }
-        thread { Thread.sleep(400); feeding.set(false); feeder.join(); adapter.push("STOPPED\r\r>") }
+        thread { Thread.sleep(200); feeding.set(false); feeder.join(); adapter.push("STOPPED\r\r>") }
         val start = System.nanoTime()
         try { session.listen("620", 100) } catch (_: IOException) {}
         assertTrue((System.nanoTime() - start) / 1_000_000 < 2_000)
@@ -211,12 +211,34 @@ class ElmSessionTest {
         assertTrue(session.isClosed)
     }
 
-    /** What David's adapter did on 2026-12-28. */
-    @Test fun `an adapter that ignores the space stops at a CR`() {
-        val adapter = listener("6201080400000000\r", onSpace = null, more = mapOf("" to "STOPPED\r\r>"))
-        val session = session(adapter)
+    /** David's adapter ignores a space, and waiting for that took 700 ms of every listen. */
+    @Test fun `stopping takes no longer than the adapter's answer`() {
+        val adapter = listener("6201080400000000\r")
+        val session = ElmSession(adapter.input, adapter.output)
+        val start = System.nanoTime()
         assertEquals(listOf("6201080400000000", "STOPPED"), session.listen("620", 50).lines.map { it.text })
-        assertEquals(listOf("ATCSM1", "ATCRA620", "ATMA", " ", "", "ATAR"), adapter.sent)
+        assertTrue((System.nanoTime() - start) / 1_000_000 < 400)
+        assertFalse(session.isClosed)
+    }
+
+    @Test fun `listens to a group of IDs, and restores the filter`() {
+        val adapter = listener("1C40102\r")
+        val session = session(adapter)
+        assertEquals(listOf("1C40102", "STOPPED"), session.listen(0x1C0, 0x7F0, 50).lines.map { it.text })
+        assertEquals(listOf("ATCSM1", "ATCF1C0", "ATCM7F0", "ATMA", "", "ATCRA", "ATAR"), adapter.sent)
+        for ((id, mask) in listOf(-1 to 0, 0x800 to 0x7F0, 0 to 0x800)) {
+            assertThrows(CommandRefused::class.java) { session.listen(id, mask, 50) }
+        }
+    }
+
+    /** The buffer fills up as the CR goes out, so the CR starts the listening again. */
+    @Test fun `an adapter that listens on takes the restore as the stop, and gets it again`() {
+        val adapter = listener("6201080400000000\r", onStop = "BUFFER FULL\r\r>6201080400000000\r")
+        val session = session(adapter)
+        var asked = 0
+        adapter.onCommand = { if (it == "ATAR" && asked++ == 0) adapter.push("STOPPED\r\r>") }
+        session.listen("620", 50)
+        assertEquals(2, asked)
         assertFalse(session.isClosed)
     }
 
@@ -237,7 +259,7 @@ class ElmSessionTest {
         val reply = session(adapter).listen("620", 80)
         assertTrue(reply.millis >= 80)
         assertEquals(listOf("6201080400000000", "6201080500000000", "STOPPED"), reply.lines.map { it.text })
-        assertEquals(listOf("ATCSM1", "ATCRA620", "ATMA", " ", "ATAR"), adapter.sent)
+        assertEquals(listOf("ATCSM1", "ATCRA620", "ATMA", "", "ATAR"), adapter.sent)
     }
 
     @Test fun `an adapter that only prompts gives an empty answer soon, and the session goes on`() {
@@ -247,7 +269,7 @@ class ElmSessionTest {
     }
 
     @Test fun `an adapter that won't stop listening ends the session`() {
-        val adapter = listener("", onSpace = null, more = mapOf("" to null))
+        val adapter = listener("", onStop = null)
         val session = session(adapter)
         assertThrows(IOException::class.java) { session.listen("620", 50) }
         assertTrue(session.isClosed)
@@ -280,6 +302,79 @@ class ElmSessionTest {
         assertEquals(emptyList<String>(), adapter.sent)
     }
 
+    private val behind750 = listOf("ATSH750", "ATFCSH750", "ATFCSD2A300000", "ATFCSM1", "ATCEA2A", "2101", "ATCEA", "ATFCSM0", "ATSH7DF")
+
+    @Test fun `asks behind 750, and leaves nothing of it`() {
+        val adapter = FakeAdapter(mapOf("2101" to "7582A0661010203\r\r>"))
+        val session = ready(adapter)
+        assertEquals(listOf("7582A0661010203"), session.requestBehind750("2A", "2101").lines)
+        assertEquals(behind750, adapter.sent.drop(1))
+        session.requestBehind750("40", "2101")
+        assertTrue("ATCEA40" in adapter.sent && "ATFCSD40300000" in adapter.sent)
+        assertFalse(session.isClosed)
+    }
+
+    @Test fun `behind 750, everything else is refused before a byte goes out`() {
+        val adapter = FakeAdapter()
+        val session = ready(adapter)
+        for (subAddress in listOf("", "01", "04", "2a", "2B", "7E0", "2A\r04")) {
+            assertThrows(CommandRefused::class.java) { session.requestBehind750(subAddress, "2101") }
+        }
+        for (hex in listOf("04", "3000", "3B01", "1101", "ATRV", "ATMA", "", "22010203040506")) {
+            assertThrows(CommandRefused::class.java) { session.requestBehind750("2A", hex) }
+        }
+        for (raw in listOf("ATCEA", "ATCEA2A", "ATCEA40", "at cea 2a", "ATCEA01")) {
+            assertThrows(CommandRefused::class.java) { session.send(raw) }
+            assertThrows(CommandRefused::class.java) { session.request("7E0", raw) }
+        }
+        assertEquals(listOf("ATCAF1"), adapter.sent)
+    }
+
+    @Test fun `behind 750, a car that moves refuses, and the adapter is restored`() {
+        val adapter = FakeAdapter()
+        val headers = mutableListOf<String?>()
+        val session = ElmSession(adapter.input, adapter.output, quick, mayAsk = { header, _ -> headers += header; "moving" })
+        session.send("ATCAF1")
+        assertThrows(CommandRefused::class.java) { session.requestBehind750("2A", "2101") }
+        assertEquals(listOf<String?>("750/2A"), headers)
+        assertEquals(behind750 - "2101", adapter.sent.drop(1))
+        assertFalse(session.isClosed)
+    }
+
+    @Test fun `behind 750, a failed setup is undone, and a failed restore ends the session`() {
+        val refusing = FakeAdapter(mapOf("ATCEA2A" to "?\r\r>"))
+        val session = ready(refusing)
+        assertThrows(IOException::class.java) { session.requestBehind750("2A", "2101") }
+        assertEquals(behind750 - "2101", refusing.sent.drop(1))
+        assertFalse(session.isClosed)
+
+        for (restore in listOf("ATCEA", "ATFCSM0", "ATSH7DF")) {
+            val stuck = ready(FakeAdapter(mapOf(restore to "?\r\r>")))
+            stuck.requestBehind750("2A", "2101")
+            assertTrue(restore, stuck.isClosed)
+        }
+        val silent = ready(FakeAdapter(mapOf("2101" to null)))
+        assertTrue(silent.requestBehind750("2A", "2101").timedOut)
+        assertTrue(silent.isClosed)
+    }
+
+    @Test fun `no command slips in behind 750`() {
+        val adapter = FakeAdapter()
+        val session = ready(adapter)
+        val started = CountDownLatch(1)
+        adapter.onCommand = {
+            if (it == "ATSH750") started.countDown()
+            Thread.sleep(5)
+        }
+        val asking = thread { repeat(5) { session.requestBehind750("2A", "2101") } }
+        started.await()
+        val others = List(3) { thread { repeat(5) { session.request("7E0", "010D") } } }
+        (others + asking).forEach { it.join() }
+        val sent = adapter.sent.drop(1).joinToString(" ")
+        assertEquals("", sent.replace(behind750.joinToString(" "), "").replace("ATSH7E0 010D", "").trim())
+        assertEquals(5, adapter.sent.count { it == "ATCEA2A" })
+    }
+
     @Test fun `no command slips in while listening`() {
         val adapter = listener("")
         val session = ready(adapter)
@@ -289,6 +384,6 @@ class ElmSessionTest {
         listening.await()
         session.send("0100")
         listener.join()
-        assertEquals(listOf("ATCAF1", "ATCSM1", "ATCRA620", "ATMA", " ", "ATAR", "0100"), adapter.sent)
+        assertEquals(listOf("ATCAF1", "ATCSM1", "ATCRA620", "ATMA", "", "ATAR", "0100"), adapter.sent)
     }
 }

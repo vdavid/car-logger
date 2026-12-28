@@ -32,7 +32,10 @@ object VehicleWatch {
      */
     @SuppressLint("MissingPermission")
     fun register(context: Context) {
-        if (!isAllowed(context)) return
+        if (!isAllowed(context)) {
+            AppState.autoStart = AutoStart.NO_PERMISSION
+            return
+        }
         val entering = ActivityTransition.Builder()
             .setActivityType(DetectedActivity.IN_VEHICLE)
             .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_ENTER)
@@ -44,8 +47,14 @@ object VehicleWatch {
         )
         ActivityRecognition.getClient(context)
             .requestActivityTransitionUpdates(ActivityTransitionRequest(listOf(entering)), callback)
-            .addOnSuccessListener { AppState.log("Android will say when the phone is in a vehicle") }
-            .addOnFailureListener { AppState.log("Can't watch for vehicles: $it") }
+            .addOnSuccessListener {
+                AppState.autoStart = AutoStart.ON
+                AppState.log("Android will say when the phone is in a vehicle")
+            }
+            .addOnFailureListener {
+                AppState.autoStart = AutoStart.OFF
+                AppState.log("Can't watch for vehicles: $it")
+            }
     }
 
     /** Starts the search, unless one runs or the last one found nothing a short while ago. */

@@ -12,7 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
+import android.provider.Settings as AndroidSettings
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -20,6 +20,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
 import kotlin.concurrent.thread
@@ -34,6 +36,10 @@ class MainActivity : Activity() {
 
     /** Set by the page's own disconnect button, so coming back to the app doesn't undo it. */
     private var disconnected = false
+
+    /** Registered only while the settings are open. Otherwise Back leaves the app, as usual. */
+    private val closeSettings = OnBackInvokedCallback { web?.evaluateJavascript("window.car?.back()", null) }
+    private var settingsOpen = false
 
     private val push = object : Runnable {
         override fun run() {
@@ -50,6 +56,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Settings.load(this)
         showPage()
         if (!canConnect()) {
             AppState.setLink(Phase.NO_PERMISSION)
@@ -92,6 +99,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun showPage() {
         pageReady = false
+        catchBack(false)
         val folder = if (assets.list("ui").orEmpty().contains("index.html")) "ui" else "plain"
         val files = WebViewAssetLoader.AssetsPathHandler(this)
         val loader = WebViewAssetLoader.Builder().addPathHandler("/") { path -> files.handle("$folder/$path") }.build()
@@ -117,6 +125,7 @@ class MainActivity : Activity() {
                 AppState.log("The page's process ended (crashed: ${detail.didCrash()}), loading it again")
                 view.destroy()
                 web = null
+                catchBack(false)
                 handler.postDelayed({ if (!isDestroyed) showPage() }, 1_000)
                 return true
             }
@@ -141,13 +150,50 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface fun openBluetoothSettings() = runOnUiThread {
-            startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            startActivity(Intent(AndroidSettings.ACTION_BLUETOOTH_SETTINGS))
         }
 
         @JavascriptInterface fun setKeepScreenOn(on: Boolean) = runOnUiThread {
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+
+        @JavascriptInterface fun saveSetting(name: String, on: Boolean) = Settings.save(this@MainActivity, name, on)
+
+        @JavascriptInterface fun settingsOpen(open: Boolean) = runOnUiThread { catchBack(open) }
+
+        @JavascriptInterface fun sendNow() = this@MainActivity.sendNow()
+
+        @JavascriptInterface fun fixAutoStart() = runOnUiThread { this@MainActivity.fixAutoStart() }
+
+        @JavascriptInterface fun openLog() = runOnUiThread {
+            startActivity(Intent(this@MainActivity, LogActivity::class.java))
+        }
+    }
+
+    private fun catchBack(open: Boolean) {
+        if (open == settingsOpen) return
+        settingsOpen = open
+        if (open) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, closeSettings)
+        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(closeSettings)
+    }
+
+    private fun sendNow() {
+        thread(name = "send-now") {
+            try {
+                val uploader = Car.get(this).uploader
+                if (!uploader.isSending) uploader.sendAll()
+            } catch (e: RuntimeException) {
+                AppState.log("Send now: $e")
+            }
+        }
+    }
+
+    private fun fixAutoStart() {
+        if (VehicleWatch.isAllowed(this)) return VehicleWatch.register(this)
+        // Asked here, so there's no need for the question that comes by itself.
+        getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean(ASKED_ACTIVITY, true).apply()
+        requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), FIX_ACTIVITY)
     }
 
     private fun connect() {
@@ -196,21 +242,30 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == ASK_ACTIVITY) {
-            AppState.log("Noticing vehicles is ${if (VehicleWatch.isAllowed(this)) "allowed" else "refused"}")
-            return VehicleWatch.register(this)
+        if (requestCode == ASK_ACTIVITY || requestCode == FIX_ACTIVITY) {
+            val allowed = VehicleWatch.isAllowed(this)
+            AppState.log("Noticing vehicles is ${if (allowed) "allowed" else "refused"}")
+            VehicleWatch.register(this)
+            if (requestCode == FIX_ACTIVITY && !allowed && grantResults.isNotEmpty() &&
+                !shouldShowRequestPermissionRationale(Manifest.permission.ACTIVITY_RECOGNITION)
+            ) openAppSettings()
+            return
         }
         if (canConnect()) return connect()
         AppState.setLink(Phase.NO_PERMISSION)
         // After two refusals Android stops asking, and only its settings page helps.
         if (grantResults.isNotEmpty() && !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)) {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            openAppSettings()
         }
     }
+
+    private fun openAppSettings() =
+        startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     companion object {
         private const val PAGE = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/index.html"
         private const val ASK_ACTIVITY = 3
+        private const val FIX_ACTIVITY = 4
         private const val ASKED_ACTIVITY = "asked_about_vehicles"
         private const val ASK_AFTER_MS = 15_000L
         private const val PUSH_EVERY_MS = 200L

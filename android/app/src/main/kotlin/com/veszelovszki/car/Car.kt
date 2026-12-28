@@ -1,6 +1,7 @@
 package com.veszelovszki.car
 
 import android.content.Context
+import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.core.Catalog
 import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Reading
@@ -13,6 +14,7 @@ import java.io.File
 class Car private constructor(context: Context) {
     val store = Store.open(File(context.filesDir, "samples.db"), AppState::log)
     val uploader = Uploader(store, SERVER, BuildConfig.UPLOAD_TOKEN, PhoneClock, AppState::log)
+    val captures = CaptureLog(File(context.filesDir, "captures.jsonl"), AppState::log)
     val catalog = Catalog.parse(context.assets.open("signals.json").use { it.readBytes().decodeToString() })
 
     companion object {
@@ -25,6 +27,7 @@ class Car private constructor(context: Context) {
             car = it
             AppState.store = it.store
             AppState.uploader = it.uploader
+            AppState.captures = it.captures
             it.store.lastOdometer()?.let { (ts, km) -> AppState.recall(ts, Tier.once, Reading(Store.ODOMETER, num = km)) }
         }
     }

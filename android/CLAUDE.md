@@ -6,19 +6,27 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - Gitignored inputs: `debug-token.txt` (required), `upload-token.txt` (missing: uploads are off and the state says so), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
-- Talk to a running app with `scripts/car.sh`: `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, and `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out). It answers only while the service runs. The text log is also behind a long press on the app's icon.
+- Talk to a running app with `scripts/car.sh`: `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <2A|40> <hex>` (the tire pressure or body ECU behind 750), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
 
 ## Safety
 
 - `CommandGate` sees every command. Loosening it is the owner's decision.
 - `MotionRule` is asked by `ElmSession` right before hex goes out, under the lock, so the poller and the debug server can't disagree. Unknown or old speed counts as moving.
 - `ATMA` only works through `ElmSession.listen`, which ends the session if the adapter doesn't confirm it stopped.
+- `ATCEA` only works through `ElmSession.requestBehind750`, with 2A or 40 and nothing else. `CommandGate` says why another value could clear fault codes.
 - `RAW` hex goes to the last `RAW ATSH` header, or 7DF. Any other `RAW AT` setup keeps the poller to the speed alone for a minute, then the adapter gets reset.
+
+## Passive capture
+
+`Capture` picks what to listen to: the body frames 0x600–0x63F every other time, 0x127 (gear), and a sweep over all other IDs that goes on where the last stop ended. `Poller` runs it right after a good speed answer, so the speed stays fresh. `CaptureLog` keeps only changed bytes, at most 3 per ID and listen and 12 per minute, because of the counters.
+
+- A full buffer splits the group in two. Any other trouble turns capture off until the service starts again, across reconnects too.
+- A filter that stays on makes the car look silent. So three missed speeds right after a listen reset the adapter, and if that brings the speed back, capture goes off.
 
 ## Traps
 
 - **The adapter outlives the ignition.** With the car off it stays connected and says `NO DATA`. The poller then asks for the speed only, every 5 s, later 20 s, and after 10 minutes the service lets go and stops.
-- **David's adapter lies now and then** (measured on the road, `DavidsAdapter` in the tests plays it): about 6% false `NO DATA`, a second prompt that comes late, and it ignores the space that should stop it. So a known request is asked twice, a bare prompt is never an answer, and the car counts as off only after 8 silent seconds. No timing setting helps.
+- **David's adapter lies now and then** (measured on the road, `DavidsAdapter` in the tests plays it): about 6% false `NO DATA`, a second prompt that comes late, and only a CR stops its listening (the space other ELM327s take does nothing). So a known request is asked twice, a bare prompt is never an answer, and the car counts as off only after 8 silent seconds. No timing setting helps.
 - **A classic Bluetooth adapter never announces itself**, and Android has no passive way to notice one: "presence" for a classic device means someone connected to it. No Bluetooth audio in the car is paired with the phone either.
 - **So `VehicleWatch` starts the search**, on Play services' "entered a vehicle" transition. A search that finds nothing silences it for 30 minutes, and it never extends a running one, or a train ride would keep the service alive. Refusing the permission costs only this.
 - Reboots, updates, and force stops drop that registration (Android cancels a stopped app's PendingIntents), so every app start, `BOOT_COMPLETED`, and `MY_PACKAGE_REPLACED` registers again. The PendingIntent has to be mutable, and explicit.
@@ -31,6 +39,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - **Android deletes a damaged SQLite file by default.** `Store` replaces that handler, and sets the file aside.
 - Seqs come from `AUTOINCREMENT`, and the device UUID lives in the same file, so they're lost together or not at all. Backups and phone-to-phone transfer are off for the same reason.
 - `clock.mono()` is `elapsedRealtime`. `System.nanoTime` stops during sleep, and "parked for 10 seconds" would be wrong.
+- Back is caught only while the settings are open (`settingsOpen`), and released when the page dies, or Back would do nothing.
 - `shouldInterceptRequest` must never return null: null means "load it from the network".
 - `onRenderProcessGone` must be handled, or a crashed page takes the service's process with it.
 - Tests get the real upload token through BuildConfig, so the Gradle test tasks point HTTPS at a dead proxy. Use `FakeServer`.
