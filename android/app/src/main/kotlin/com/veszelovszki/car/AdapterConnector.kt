@@ -1,0 +1,65 @@
+package com.veszelovszki.car
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import java.io.IOException
+import java.util.UUID
+
+/** Finds the paired adapter and opens a serial (RFCOMM) socket to it. */
+@SuppressLint("MissingPermission") // CarService only runs once BLUETOOTH_CONNECT is granted.
+class AdapterConnector(private val context: Context) {
+    @Volatile private var current: BluetoothSocket? = null
+
+    /** Blocks until connected. Throws [IOException] with a message fit for the status line. */
+    fun connect(): BluetoothSocket {
+        val bluetooth = context.getSystemService(BluetoothManager::class.java)?.adapter
+            ?: throw IOException("This phone has no Bluetooth")
+        if (!bluetooth.isEnabled) throw IOException("Bluetooth is off")
+
+        val named = bluetooth.bondedDevices.orEmpty().filter { it.name == DEVICE_NAME }
+        if (named.isEmpty()) {
+            throw IOException("\"$DEVICE_NAME\" isn't paired. Pair it in Settings > Bluetooth, PIN 1234")
+        }
+        val device = named.firstOrNull { it.type != BluetoothDevice.DEVICE_TYPE_LE }
+            ?: throw IOException("\"$DEVICE_NAME\" is paired as Bluetooth LE only, and this app needs classic Bluetooth")
+
+        val attempts = listOf<Pair<String, () -> BluetoothSocket>>(
+            "secure SPP" to { device.createRfcommSocketToServiceRecord(SPP) },
+            "insecure SPP" to { device.createInsecureRfcommSocketToServiceRecord(SPP) },
+            "channel 1" to {
+                device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    .invoke(device, 1) as BluetoothSocket
+            },
+        )
+        var failure = "no attempt made"
+        for ((label, open) in attempts) {
+            var socket: BluetoothSocket? = null
+            try {
+                socket = open()
+                current = socket
+                socket.connect()
+                AppState.log("Connected over $label")
+                return socket
+            } catch (e: Exception) { // Reflection adds its own exception types to IOException.
+                failure = "$label: ${e.message ?: e.javaClass.simpleName}"
+                AppState.log("Connecting over $failure")
+                try { socket?.close() } catch (_: IOException) {}
+            }
+        }
+        throw IOException("Can't reach \"$DEVICE_NAME\" ($failure)")
+    }
+
+    /** Also interrupts a blocked [connect]. */
+    fun close() {
+        try { current?.close() } catch (_: IOException) {}
+        current = null
+    }
+
+    companion object {
+        const val DEVICE_NAME = "OBDII"
+        private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    }
+}
