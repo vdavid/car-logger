@@ -35,3 +35,20 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
 - **The app stays read-only**, unless a way turns up that surely controls only the intended thing. (2026-12-28)
 - **Reading anything is OK, parked and driving**, and lots of data is welcome. (2026-12-28)
 - The car has heated seats and the Toyota Safety Sense camera.
+- **It looks and works Tesla-like where that makes sense** for a phone in a Prius. The see-through hybrid view stays: he loves it. (2026-12-28)
+- **The app never says "I"**, only "the app" or no subject. (2026-12-28)
+- **The source is public, the app isn't published.** The git history stays as it is. (2026-12-28)
+- **Away from the car, the app shows where it's parked**, the last values, and the last trip. Maps come from OpenStreetMap, and only while someone looks at them: their policy forbids fetching ahead. (2026-12-28)
+- **No emergency braking alert on the phone**: the car warns sooner, and a phone would pull the eyes off the road. An event in the trip log afterwards is fine. (2026-12-28)
+
+## How we work
+
+- David leads by what he sees in the app and in the car. He doesn't read the code. Agents build, and a lead agent designs, reviews, and merges.
+- **One git worktree per piece of work**, merged to `main` after a review and green checks. Reading the diff matters most for `CommandGate`, `ElmSession`, `Store`, and `Uploader`: they can touch the car or lose readings.
+- **Checks**: in `ui/`, `pnpm check && pnpm test && pnpm build && pnpm check-build`. Then in `android/`, `./gradlew --parallel testDebugUnitTest lintDebug assembleDebug`, since the APK takes `ui/dist`. `catalog/` and `server/` have Go tests.
+- **A release** is a new `versionName` and `versionCode`, plus notes in `ui/src/notes.json`. Then it goes on David's phone right away, without asking. The way there is private (his infra repo, `phone/install-car-app.sh`).
+- **The APK holds private values**, so never attach one to a GitHub release. A build from a fresh worktree lacks them, and would switch his uploads off: copy the gitignored files over first, or build in the main clone.
+- **Commit messages** say what got better and why. No AI attribution.
+- **Texts that people read** (README, UI, notes) are drafts until David has seen them.
+- **After a drive**, look at `scripts/car.sh "JOURNAL 2000"`, `CANDIDATES`, and `CAPTURE SUMMARY`, and write what the car answered into `catalog/CLAUDE.md`.
+- **Before pushing, remember that everyone can read it.** No real places, plates, addresses, or recorded data, not even in tests and screenshots.
