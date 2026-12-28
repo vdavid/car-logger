@@ -145,7 +145,7 @@ reach the UI, and never get uploaded.
 
 ## Signal keys the UI knows
 
-`speed_kmh`, `rpm`, `coolant_c`, `outside_c`, `engine_load_pct`, `battery_12v`, `odometer_km`, `fuel_pct`, `gear` (`P R N D B`),
+`speed_kmh`, `rpm`, `coolant_c`, `fuel_trim_long_pct`, `outside_c`, `engine_load_pct`, `battery_12v`, `odometer_km`, `fuel_pct`, `gear` (`P R N D B`),
 `hv_soc_pct`, `hv_current_a` (positive is discharging), `hv_block_min_v`, `hv_block_max_v`, `door_fl`, `door_fr`, `door_rl`, `door_rr`,
 `tailgate`, `hood` (each `open` or `closed`), `mil` (`on` or `off`), `fault_count`. Any may be missing.
 

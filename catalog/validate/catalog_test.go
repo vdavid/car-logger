@@ -40,8 +40,13 @@ func TestGoldenDecodes(t *testing.T) {
 		{key: "rpm", answer: "41 0C 00 00", num: 0},                  // engine off, car on
 		{key: "engine_load_pct", answer: "41 04 80", num: 50.196078}, // 128 * 100 / 255
 		{key: "engine_load_pct", answer: "41 04 FF", num: 100},
-		{key: "coolant_c", answer: "41 05 66", num: 62},  // 102 - 40
-		{key: "outside_c", answer: "41 46 1E", num: -10}, // 30 - 40
+		{key: "fuel_loop", answer: "41 03 02 00", text: "closed"},
+		{key: "fuel_loop", answer: "41 03 01 00", text: "open, cold"},
+		{key: "fuel_trim_short_pct", answer: "41 06 80", num: 0},       // 128 * 100 / 128 - 100
+		{key: "fuel_trim_short_pct", answer: "41 06 7A", num: -4.6875}, // 122
+		{key: "fuel_trim_long_pct", answer: "41 07 8C", num: 9.375},    // 140
+		{key: "coolant_c", answer: "41 05 66", num: 62},                // 102 - 40
+		{key: "outside_c", answer: "41 46 1E", num: -10},               // 30 - 40
 		{key: "outside_c", answer: "41 46 00", num: -40, dropped: "out of range"},
 		{key: "battery_12v", answer: "41 42 39 D4", num: 14.804}, // 14804 / 1000
 		{key: "since_codes_cleared_km", answer: "41 31 07 01", num: 1793},

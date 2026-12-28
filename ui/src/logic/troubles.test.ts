@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CarState } from '../bridge';
 import { parseFaults } from './faultNames';
-import { spreadOf, troublesOf } from './troubles';
+import { spreadOf, trimText, troublesOf } from './troubles';
 
 const now = 1_000_000_000;
 const car = (values: Record<string, number | string>, age = 0) =>
@@ -61,4 +61,9 @@ it('judges the spread as it is shown', () => {
 	expect(spreadOf(25.6, 25.9)).toEqual({ volts: 0.3, wide: false });
 	expect(spreadOf(25.6, 25.91).wide).toBe(true);
 	expect(spreadOf(25.9, 25.6).volts).toBe(0);
+});
+it('says which way the engine corrects its fuel', () => {
+	expect(trimText(0.4)).toBe('Spot on');
+	expect(trimText(9.375)).toBe('9% extra fuel');
+	expect(trimText(-4.69)).toBe('5% less fuel');
 });

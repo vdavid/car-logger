@@ -26,6 +26,15 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 - Nothing listened to yet: doors, gear, and frame 0x611 are open. That's the next session, sections 5 and 6 of [probe.md](probe.md).
 - With the car switched off, the adapter still answers and the car gives NO DATA.
 
+## Reading the fuel trims
+
+- They only count with `fuel_loop` at `closed` and a warm engine. Add the short and the long one up.
+- Well above +10%: it'd run lean without help. A vacuum or exhaust leak, a dirty air flow sensor, or low fuel pressure.
+- Well below −10%: it'd run rich. A leaking injector, or a tired air-fuel sensor.
+- Worn spark plugs don't have to show up here. A misfire sends unburned oxygen past the sensor, which can push the trims up.
+- `coolant_c` never passed 79 °C on the first two logged drives (2026-12-28, 4 °C outside, 10 and 16 minutes of city driving). The thermostat
+  starts to open around 80–84 °C, so a longer drive has to show whether the engine gets there.
+
 ## Which cars count as evidence
 
 The car is a 2019 Prius Plus (ZVW40/41, lithium battery): third-generation electronics, engine ECU at 7E0 and hybrid ECU at 7E2. Nothing public was recorded on one. Closest first:

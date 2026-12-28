@@ -3,7 +3,7 @@
 	import { parseFaults } from '../logic/faultNames';
 	import { ago, ageOf, faults, number, numberOr, upload } from '../logic/format';
 	import { clockTime, dayName } from '../logic/trips';
-	import { lowVolts, spreadOf, wideSpread } from '../logic/troubles';
+	import { lowVolts, normalTrim, spreadOf, trimText, wideSpread } from '../logic/troubles';
 	import { copyAge } from '../logic/crm';
 	import Maintenance from '../ui/Maintenance.svelte';
 	import Row from '../ui/Row.svelte';
@@ -41,6 +41,7 @@
 
 	const volts = $derived(live.last('battery_12v'));
 	const weak = $derived(volts.kind === 'live' && (volts.num ?? 0) < lowVolts);
+	const trim = $derived(live.last('fuel_trim_long_pct'));
 	const cleared = $derived(live.last('since_codes_cleared_km'));
 	const sent = $derived(live.car ? upload(live.car.upload, live.now) : undefined);
 	const records = $derived(live.records);
@@ -127,6 +128,22 @@
 					warn={weak}
 					old={volts.kind === 'old'}
 					note={ageOf(volts) ?? (weak ? 'Low, so charge it soon' : undefined)}
+				/>
+			{/if}
+			{#if trim.kind !== 'missing'}
+				<!-- No warning color until this car's normal is known. -->
+				<Row
+					label="Fuel mixture"
+					value={trimText(trim.num ?? 0)}
+					old={trim.kind === 'old'}
+					note={[
+						Math.abs(trim.num ?? 0) > normalTrim
+							? `More than the normal ${normalTrim}%`
+							: `Up to ${normalTrim}% either way is normal`,
+						ageOf(trim)
+					]
+						.filter(Boolean)
+						.join(', ')}
 				/>
 			{/if}
 			<Row

@@ -72,7 +72,7 @@ var (
 
 	// Data bytes in the answer to each service 01 PID the catalog uses, from SAE J1979.
 	standardLengths = map[string]int{
-		"0101": 4, "0104": 1, "0105": 1, "010C": 2, "010D": 1, "0131": 2, "0142": 2, "0146": 1, "015B": 1,
+		"0101": 4, "0103": 2, "0104": 1, "0105": 1, "0106": 1, "0107": 1, "010C": 2, "010D": 1, "0131": 2, "0142": 2, "0146": 1, "015B": 1,
 	}
 )
 

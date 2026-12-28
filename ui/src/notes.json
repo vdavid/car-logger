@@ -1,5 +1,12 @@
 [
 	{
+		"version": "0.7.3",
+		"notes": [
+			"Service shows the fuel mixture: how much fuel the engine adds or takes away to get it right. Up to 10% either way is normal.",
+			"The app logs the engine’s fuel corrections on every drive, to help find out why the car drinks more than it used to."
+		]
+	},
+	{
 		"version": "0.7.2",
 		"notes": [
 			"The Fuel view has a chart of the consumption over time, with the winters in blue and the summers in red. Slide a finger along it to see each tank.",

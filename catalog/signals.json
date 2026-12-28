@@ -53,6 +53,27 @@
       ]
     },
     {
+      "header": "7E0", "command": "0103", "tier": "medium", "status": "standard",
+      "source": "SAE J1979, bank 1. The fuel trims only count while this is closed: before that the engine follows a fixed recipe.",
+      "signals": [
+        { "key": "fuel_loop", "name": "Fuel control", "unit": "", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "map": { "0": "off", "1": "open, cold", "2": "closed", "4": "open, load", "8": "open, fault", "16": "closed, fault" } }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0106", "tier": "medium", "status": "standard",
+      "source": "SAE J1979, bank 1. Positive means that the engine adds fuel, since the mixture would be too lean.",
+      "signals": [
+        { "key": "fuel_trim_short_pct", "name": "Short-term fuel trim", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 128, "add": -100, "min": -100, "max": 99.3 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0107", "tier": "medium", "status": "standard",
+      "source": "SAE J1979, bank 1. What the engine has learned to add or take away. Within about 10% is normal.",
+      "signals": [
+        { "key": "fuel_trim_long_pct", "name": "Long-term fuel trim", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 128, "add": -100, "min": -100, "max": 99.3 }
+      ]
+    },
+    {
       "header": "7E0", "command": "0101", "tier": "slow", "status": "standard",
       "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v at 7E0. Covers the engine ECU's emission codes only: the hybrid, brake, and body ECUs keep their own.",
       "signals": [
