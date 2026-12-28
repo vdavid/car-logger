@@ -101,3 +101,32 @@ reach the UI, and never get uploaded.
 
 The doors and the gear most likely come from broadcast frames (catalog/CLAUDE.md). Until that's checked on the car, they stay unknown.
 The catalog also has `fuel_l`, `hv_block_count`, and `since_codes_cleared_km`.
+
+## Screens and what they need
+
+Five screens: Drive, Car, Energy, Trips, Service. Setting off opens Drive, parking opens Car. Everything on them works without its data: a screen
+leaves out what the car doesn't tell.
+
+More signal keys, all optional: `mg1_rpm`, `mg1_nm`, `mg2_rpm`, `mg2_nm` (generator and motor), `engine_nm`, `regen_nm`, `inverter_c`, `mg1_c`,
+`mg2_c`, `hv_battery_c`, `hv_fan_level`, `catalyst_c`, `cabin_c`, `ac_fan_level`, `ac_w`, `parking_brake` (`on`, `off`), `steering_deg`.
+
+Trips live on the phone too, since samples leave it. Native to page: `window.car.receiveTrips(trips)` after `ready()` and whenever a trip ends or
+changes, newest first, at most 200:
+
+```ts
+interface TripSummary {
+  id: string
+  startedAt: number
+  endedAt?: number            // missing while it's running
+  startKm?: number
+  endKm?: number
+  maxKmh?: number
+  movingMs: number            // time with speed above zero
+  electricMs: number          // of that, with the engine at 0 rpm
+  fuelL?: number              // only with a trustworthy source
+  socStart?: number
+  socEnd?: number
+}
+```
+
+`fault_codes` is a text signal: the codes, comma-separated (`P0A80,P0420`), empty text for none.
