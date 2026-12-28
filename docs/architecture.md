@@ -32,12 +32,17 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 
 ## Server API
 
-Base: `https://car.example.com:<port>`. JSON, UTF-8, `Authorization: Bearer`. Two tokens: `write` can only post samples;
+Base: `https://car.example.com:18446`. JSON, UTF-8, `Authorization: Bearer`. Port 18446. Two tokens: `write` can only post samples;
 `read` can only read. Each is refused on the other's routes.
 
-- `POST /v1/samples` (write): `{ "device": "<install uuid>", "samples": [...] }`, at most 5,000, gzip accepted. All or nothing, idempotent on
-  `(device, seq)`. Answers `{ "acked_through": <the highest seq below which nothing is missing>, "stored": n, "duplicates": n }`.
-  The same `(device, seq)` with different content is a 409 that names the seq.
+- `POST /v1/samples` (write): `{ "device": "<install uuid>", "samples": [...] }`, at most 5,000 and 4 MB unpacked, gzip accepted. All or
+  nothing, idempotent on `(device, seq)`. **A 200 means every sample in that request is committed**, so the phone deletes exactly those.
+  The answer's `{ "acked_through", "stored", "duplicates" }` is for diagnosis; the phone never deletes by `acked_through`, because one gap
+  would hold everything after it back.
+  - 400 for an invalid sample and 409 for the same `(device, seq)` with different content both name the `seq`. The phone moves that one
+    sample to a quarantine table, shows a count, and goes on. It never deletes it and never lets it block the rest.
+  - Valid: `seq` from 1, lowercase UUIDs, `key` matching `[a-z0-9_]{1,64}`, `text` up to 1,000 characters. The phone checks this before storing.
+  - Unknown fields are a 400, so a new upload field reaches the server before the app.
 - `GET /v1/state` (read): the latest value of every signal: `{ "signals": { "<key>": { "num"|"text", "ts" } }, "last_seen": ts }`.
 - `GET /v1/odometer` (read): `{ "km": 380123, "ts": ... }`, 404 when there's none.
 - `GET /v1/odometer/days?from=YYYY-MM-DD&to=YYYY-MM-DD` (read): first and last reading per day, Europe/Stockholm.
