@@ -14,12 +14,14 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.Semaphore
 import kotlin.concurrent.thread
 
 /**
  * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
- * The session refuses untried hex while the car moves. `REQX <2A|40> <hex>` asks the tire pressure or body ECU behind 750.
+ * `CANDIDATES` says how every untried request did so far. `REQX <2A|40> <hex>` asks the tire pressure or body ECU behind 750.
  *
  * Line protocol on loopback. Data lines start with `< ` (`STATUS` sends bare JSON), and every answer ends with a
  * line that is `OK` or starts with `ERR `. Any app on the phone can reach loopback, hence the token.
@@ -86,6 +88,7 @@ class DebugServer(
                 "JOURNAL" -> answer(*journal(argument))
                 "CAPTURES" -> answer(*captures(argument))
                 "CAPTURE" -> answer(*if (argument.trim().uppercase() == "SUMMARY") captureSummary() else arrayOf("ERR usage: CAPTURE SUMMARY"))
+                "CANDIDATES" -> answer(*candidates())
                 "RAW" -> answer(*ask { raw(it, argument) })
                 "REQ" -> answer(*ask { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "REQX" -> answer(*ask { it.requestBehind750(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
@@ -129,7 +132,7 @@ class DebugServer(
         }
     }
 
-    /** What the parked car broadcast, see [CaptureLog]. */
+    /** What the car broadcast, see [CaptureLog]. */
     private fun captures(argument: String): Array<String> {
         val captures = AppState.captures ?: return arrayOf("ERR not open yet")
         val count = argument.trim().toIntOrNull()?.takeIf { it in 1..MAX_JOURNAL_LINES }
@@ -148,6 +151,22 @@ class DebugServer(
         } catch (e: IOException) {
             arrayOf("ERR ${e.message}")
         }
+    }
+
+    /** One line per `candidate` in the catalog. "Still" and "moving" say what the car did when it answered. */
+    private fun candidates(): Array<String> {
+        val catalog = AppState.catalog
+        val candidates = AppState.candidates
+        if (catalog == null || candidates == null) return arrayOf("ERR not open yet")
+        return (catalog.requests.filter { it.isCandidate }.map { request ->
+            val trial = candidates.of(request)
+            val last = if (trial.tries == 0) "never asked" else {
+                "last ${Instant.ofEpochMilli(trial.lastAt).truncatedTo(ChronoUnit.SECONDS)} ${trial.lastRaw}"
+            }
+            "< $request ${trial.verdict}: answered ${trial.answeredStill} still ${trial.answeredMoving} moving, " +
+                "refused ${trial.refused}, silent ${trial.silent} on ${trial.silentDays} days, odd ${trial.odd}, " +
+                "disturbed ${trial.disturbed}, $last"
+        } + "OK").toTypedArray()
     }
 
     /** Each line is `< <ms since the start> <what the adapter printed>`. */

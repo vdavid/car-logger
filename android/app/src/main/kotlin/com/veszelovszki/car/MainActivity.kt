@@ -33,6 +33,8 @@ class MainActivity : Activity() {
     private var pageReady = false
     private var pushedVersion = -1L
     private var pushedAt = 0L
+    private var pushedTrips: String? = null
+    private var tripsAt = 0L
 
     /** Set by the page's own disconnect button, so coming back to the app doesn't undo it. */
     private var disconnected = false
@@ -49,6 +51,15 @@ class MainActivity : Activity() {
                 pushedVersion = AppState.version
                 pushedAt = now
                 web?.evaluateJavascript("window.car?.receive(${AppState.toJson(System.currentTimeMillis())})", null)
+            }
+            // A running trip changes all the time, and nobody watches it that closely.
+            if (pageReady && (pushedTrips == null || now - tripsAt >= TRIPS_EVERY_MS)) {
+                tripsAt = now
+                val trips = AppState.tripsJson(System.currentTimeMillis())
+                if (trips != null && trips != pushedTrips) {
+                    pushedTrips = trips
+                    web?.evaluateJavascript("window.car?.receiveTrips?.($trips)", null)
+                }
             }
             handler.postDelayed(this, PUSH_EVERY_MS)
         }
@@ -140,6 +151,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun ready() = runOnUiThread {
             pageReady = true
             pushedVersion = -1
+            pushedTrips = null
         }
 
         @JavascriptInterface fun connect() = runOnUiThread { if (canConnect()) this@MainActivity.connect() else askPermission() }
@@ -269,6 +281,7 @@ class MainActivity : Activity() {
         private const val ASKED_ACTIVITY = "asked_about_vehicles"
         private const val ASK_AFTER_MS = 15_000L
         private const val PUSH_EVERY_MS = 200L
+        private const val TRIPS_EVERY_MS = 5_000L
 
         @Volatile var isVisible = false
             private set

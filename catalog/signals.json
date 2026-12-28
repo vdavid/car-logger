@@ -90,6 +90,127 @@
       ]
     },
     {
+      "header": "7E2", "command": "2161", "tier": "medium", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet, ScanGauge, and OBDb agree. OBDb has replies from a 2012 Prius v. Not in the 2018 Auris hybrid's list, though its twin 2162 is. Generator.",
+      "signals": [
+        { "key": "mg1_c", "name": "Generator temperature", "unit": "°C", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 200 },
+        { "key": "mg1_rpm", "name": "Generator speed", "unit": "rpm", "bit_offset": 24, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": -32768, "min": -15000, "max": 15000 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2162", "tier": "medium", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet, ScanGauge, and OBDb agree. OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Motor.",
+      "signals": [
+        { "key": "mg2_c", "name": "Motor temperature", "unit": "°C", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 200 },
+        { "key": "mg2_rpm", "name": "Motor speed", "unit": "rpm", "bit_offset": 24, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": -32768, "min": -15000, "max": 15000 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2167", "tier": "medium", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet, ScanGauge, and OBDb agree. OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Bytes 2-3 are the delivered torque, 0-1 the requested one.",
+      "signals": [
+        { "key": "mg1_nm", "name": "Generator torque", "unit": "Nm", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 1, "div": 8, "add": -4096, "min": -200, "max": 200 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2168", "tier": "medium", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet, ScanGauge, and OBDb agree. OBDb has replies from a 2012 Prius v (-77 to over 95 Nm), and the 2018 Auris hybrid answers it. Bytes 2-3 are the delivered torque, 0-1 the requested one.",
+      "signals": [
+        { "key": "mg2_nm", "name": "Motor torque", "unit": "Nm", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 1, "div": 8, "add": -4096, "min": -300, "max": 300 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2149", "tier": "medium", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet and OBDb agree. OBDb has replies from a 2012 Prius v and a 2018 Auris hybrid. Bytes 3-4 are the actual torque.",
+      "signals": [
+        { "key": "engine_nm", "name": "Engine torque", "unit": "Nm", "bit_offset": 24, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": -32768, "min": -150, "max": 250 }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2148", "tier": "medium", "status": "candidate",
+      "source": "OBDb and ScanGauge. OBDb has replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. Bytes 2-3 are what was delivered, 0-1 what the brakes asked for. ScanGauge's range is about 0 to 720 Nm.",
+      "signals": [
+        { "key": "regen_nm", "name": "Regenerative braking", "unit": "Nm", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 1000 }
+      ]
+    },
+    {
+      "header": "7B0", "command": "211F", "tier": "medium", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid, in all four combinations with the brake light switch (bit 0).",
+      "signals": [
+        { "key": "parking_brake", "name": "Parking brake", "unit": "", "bit_offset": 1, "bit_length": 1, "signed": false, "mul": 1, "div": 1, "add": 0, "map": { "0": "off", "1": "on" } }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2147", "tier": "medium", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015, 2017, and 2018 Auris hybrid, from -580 to 579 degrees. Which sign is left isn't documented.",
+      "signals": [
+        { "key": "steering_deg", "name": "Steering wheel angle", "unit": "°", "bit_offset": 24, "bit_length": 16, "signed": false, "mul": 1, "div": 10, "add": -3276.8, "min": -800, "max": 800 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2171", "tier": "slow", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet, ScanGauge, and OBDb agree. OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. This is the inverter's motor side. 2170 has the generator side.",
+      "signals": [
+        { "key": "inverter_c", "name": "Inverter temperature", "unit": "°C", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 200 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2187", "tier": "slow", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet and OBDb agree. OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Both have NiMH batteries, so the sensors may differ here. Bytes 2-3 are the first battery sensor, 0-1 the air going in.",
+      "signals": [
+        { "key": "hv_battery_c", "name": "Hybrid battery temperature", "unit": "°C", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 255.9, "div": 65535, "add": -50, "min": -39, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "218E", "tier": "slow", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet and OBDb agree. OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it.",
+      "signals": [
+        { "key": "hv_fan_level", "name": "Hybrid battery fan", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 2, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2105", "tier": "slow", "status": "candidate",
+      "source": "OBDb, with replies from the 2012 and 2015 Prius v (six bytes) and the 2015 and 2018 Auris hybrid (four). Bytes 2-3 are a catalyst temperature in both: the first sensor in six bytes, and most likely the second in four.",
+      "signals": [
+        { "key": "catalyst_c", "name": "Catalyst temperature", "unit": "°C", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 1, "div": 10, "add": -40, "min": -39, "max": 1200 }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2121", "tier": "slow", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet and OBDb agree. OBDb has replies from the Prius v and the 2015 and 2018 Auris hybrid.",
+      "signals": [
+        { "key": "cabin_c", "name": "Cabin temperature", "unit": "°C", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 4, "add": -6.5, "min": -6.25, "max": 57.25 }
+      ]
+    },
+    {
+      "header": "7C4", "command": "213C", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid, from 0 to 18. The scale goes to 31.",
+      "signals": [
+        { "key": "ac_fan_level", "name": "Climate fan", "unit": "", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 31 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "217D", "tier": "slow", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet and OBDb agree. OBDb has replies from a 2012 Prius v (0 to 550 W), and the 2018 Auris hybrid answers it.",
+      "signals": [
+        { "key": "ac_w", "name": "A/C power", "unit": "W", "bit_offset": 16, "bit_length": 8, "signed": false, "mul": 50, "div": 1, "add": 0, "min": 0, "max": 6000 }
+      ]
+    },
+    {
+      "header": "750", "sub_address": "2A", "command": "2130", "tier": "slow", "status": "candidate",
+      "source": "Tire pressures, kept as the raw answer. OBDb has replies from the 2015 and 2018 Auris hybrid that fit one byte per sensor, bar = raw / 58 - 0.5, with 0 for no reading. The 2017 Auris and all Prius v refused it. The sensors come in the order they were registered, so which wheel is which is unknown. See docs/research/tire-pressure.md.",
+      "signals": [
+        { "key": "tire_pressures_raw", "name": "Tire pressures, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "750", "sub_address": "2A", "command": "2116", "tier": "slow", "status": "candidate",
+      "source": "Tire temperatures, kept as the raw answer. OBDb has replies from the 2015 Auris hybrid only, one byte per sensor, °C = raw - 40. The 2017 and 2018 Auris and all Prius v refused it. See docs/research/tire-pressure.md.",
+      "signals": [
+        { "key": "tire_temperatures_raw", "name": "Tire temperatures, undecoded", "raw": true }
+      ]
+    },
+    {
       "header": "7E0", "command": "2128", "tier": "once", "status": "tried",
       "source": "OBDb only (CC BY-SA 4.0), no second definition found. Sources disagree on whether this car answers: the European 2015, 2017, and 2018 Auris do, in km, while the 2012, 2014, and 2015 Prius v don't. See CLAUDE.md.",
       "signals": [

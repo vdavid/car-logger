@@ -1,7 +1,9 @@
 package com.veszelovszki.car
 
+import com.veszelovszki.car.core.Candidates
 import com.veszelovszki.car.core.Capture
 import com.veszelovszki.car.core.CaptureLog
+import com.veszelovszki.car.core.Catalog
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
@@ -40,6 +42,8 @@ object AppState {
     @Volatile var store: Store? = null
     @Volatile var uploader: Uploader? = null
     @Volatile var captures: CaptureLog? = null
+    @Volatile var catalog: Catalog? = null
+    @Volatile var candidates: Candidates? = null
 
     /** The running service's. */
     @Volatile var capture: Capture? = null
@@ -105,6 +109,10 @@ object AppState {
             }).toTypedArray(),
         )
     }
+
+    /** The bridge's trips. Null until the store is open. */
+    fun tripsJson(now: Long): String? =
+        store?.let { store -> Json.array(store.trips().map { it.fields(isRunning = store.isRunning(it, now)) }) }
 
     /** The contract's optional fields are missing, never null. */
     private fun present(vararg fields: Pair<String, Any?>) = fields.filter { it.second != null }.toMap()

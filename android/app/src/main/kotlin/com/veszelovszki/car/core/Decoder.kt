@@ -7,7 +7,10 @@ sealed interface Answer {
     class Data(val bytes: ByteArray) : Answer
 
     /** The ECU said no, with this ISO 14229 code. */
-    data class Refused(val code: Int) : Answer
+    data class Refused(val code: Int) : Answer {
+        /** It doesn't have the service, the request, or the range. Others, like "busy", may pass. */
+        val isFinal get() = code in setOf(0x11, 0x12, 0x31)
+    }
 
     /** Nobody answered, for example `NO DATA`. */
     data object Silence : Answer
@@ -41,13 +44,17 @@ object Decoder {
         // An unreadable line could be a mangled frame of this very answer, so the rest can't be trusted either.
         val frames = lines.map { frame.matchEntire(it) ?: return Answer.Broken("unreadable line \"$it\"") }
         val expectedId = "%03X".format(query.header.toInt(16) + 8)
-        val own = frames.filter { it.groupValues[1] == expectedId }.map { bytes(it.groupValues[2]) }
+        // Behind 750, every frame starts with the ECU's sub-address, which leaves seven bytes.
+        val prefix = query.subAddress.orEmpty()
+        val own = frames.filter { it.groupValues[1] == expectedId && it.groupValues[2].startsWith(prefix) }
+            .map { bytes(it.groupValues[2].drop(prefix.length)) }
         if (own.isEmpty()) return Answer.Silence
+        if (own.any { it.isEmpty() }) return Answer.Broken("an empty frame")
 
         val command = bytes(query.command)
         val service = command[0]
         val echo = command.copyOf().also { it[0] = (service + 0x40).toByte() }
-        val messages = (reassemble(own) ?: return Answer.Broken("incomplete frames"))
+        val messages = (reassemble(own, 8 - prefix.length / 2) ?: return Answer.Broken("incomplete frames"))
             // 7F xx 78 means "wait for it", and the real answer follows.
             .filterNot { it.size == 3 && it[0] == NEGATIVE && it[1] == service && it[2].toInt() == 0x78 }
         val message = messages.singleOrNull() ?: return Answer.Broken("${messages.size} answers")
@@ -69,8 +76,8 @@ object Decoder {
         frame(line)?.takeIf { (id, _) -> id == canId }?.let { (_, data) -> bytes(data) }
     }
 
-    /** ISO 15765-2. Returns null unless every message is complete and in order. */
-    private fun reassemble(frames: List<ByteArray>): List<ByteArray>? {
+    /** ISO 15765-2, with [full] bytes in a whole frame. Returns null unless every message is complete and in order. */
+    private fun reassemble(frames: List<ByteArray>, full: Int): List<ByteArray>? {
         val messages = mutableListOf<ByteArray>()
         var pending: ByteArray? = null
         var filled = 0
@@ -79,21 +86,21 @@ object Decoder {
             val low = bytes[0].toInt() and 0x0F
             when ((bytes[0].toInt() and 0xF0) shr 4) {
                 0 -> {
-                    if (pending != null || low !in 1..7 || !holds(bytes, low)) return null
+                    if (pending != null || low !in 1 until full || !holds(bytes, low, full)) return null
                     messages += bytes.copyOfRange(1, 1 + low)
                 }
                 1 -> {
-                    if (pending != null || bytes.size != 8) return null
+                    if (pending != null || bytes.size != full) return null
                     val total = (low shl 8) or (bytes[1].toInt() and 0xFF)
-                    if (total < 8) return null
+                    if (total < full) return null
                     pending = ByteArray(total).also { bytes.copyInto(it, 0, 2) }
-                    filled = 6
+                    filled = full - 2
                     next = 1
                 }
                 2 -> {
                     val message = pending ?: return null
-                    val rest = minOf(7, message.size - filled)
-                    if (low != next || !holds(bytes, rest)) return null
+                    val rest = minOf(full - 1, message.size - filled)
+                    if (low != next || !holds(bytes, rest, full)) return null
                     bytes.copyInto(message, filled, 1, 1 + rest)
                     filled += rest
                     next = (next + 1) % 16
@@ -109,9 +116,10 @@ object Decoder {
     }
 
     /** One length byte and [payload] bytes, exact or padded to a full frame. Any other size lost something on the way. */
-    private fun holds(frame: ByteArray, payload: Int) = frame.size == payload + 1 || frame.size == 8
+    private fun holds(frame: ByteArray, payload: Int, full: Int) = frame.size == payload + 1 || frame.size == full
 
     fun value(signal: Signal, data: ByteArray): Decoded {
+        if (signal.raw) return Decoded.Value(Reading(signal.key, text = data.joinToString("") { "%02X".format(it) }))
         val end = signal.bitOffset + signal.bitLength
         if (end > data.size * 8) return Decoded.Dropped("the answer is too short")
         var raw = 0L

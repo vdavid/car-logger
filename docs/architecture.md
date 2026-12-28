@@ -13,13 +13,17 @@ The Android foreground service is the core. It works with the screen off, with n
 `{ "version": 1, "requests": [ Request ] }`. One request can yield several signals.
 
 - `Request`: `header` (`"7E0"`), `command` (`"2128"`), `tier`, `status`, `source` (where the definition came from), `signals`.
+- `sub_address` (`"2A"` tire pressure, `"40"` body, nothing else) picks an ECU behind header `750`, and is required there. Every frame of the
+  answer starts with it. The app and the validator both check it.
 - A request with `listen` (`"620"`, a CAN ID) in place of `header` and `command` waits for a frame the car broadcasts by itself. The adapter
   sends nothing. Bit offsets count from the frame's first data byte.
 - `tier`: `fast` (about 1 s), `medium` (10 s), `slow` (60 s), `once` (at connect, then every 5 minutes and just before a clean stop).
-- `status`: `standard` (service 01, defined by SAE), `verified` (value compared with this car), `tried` (this car answered it parked, and the value is
-  plausible but not compared), `candidate` (from another Prius, never answered here). Only `candidate` is limited to a parked car.
+- `status`: `standard` (service 01, defined by SAE), `verified` (value compared with this car), `tried` (this car answered it, and the value is
+  plausible but not compared), `candidate` (from another Prius, never answered here). All may run while driving. Candidates get a slot of their
+  own every two seconds, and the phone remembers how each did (android/CLAUDE.md).
 - `Signal`: `key` (snake_case with its unit, `odometer_km`), `name`, `unit`, `bit_offset`, `bit_length`, `signed`, `mul`, `div`, `add`,
   optional `min`/`max` (outside them the sample is dropped and logged), optional `map` (raw number to text), optional `null_raw`.
+- A `Signal` with `"raw": true` has only `key` and `name` besides: the whole answer as hex text (`A5A3A6A700`), for one we can't surely read yet.
 - Bit offsets count from the first data byte after the service and PID echo. Big-endian. Value = raw * mul / div + add.
 
 `odometer_km` is the one signal that must never be wrong: it can't go down, and it can't jump by more than 700 km in a day.
@@ -89,7 +93,7 @@ After an app start, `odometer_km` holds the last accepted reading from earlier r
 
 ## Passive capture
 
-While the car is on and parked, the phone listens to the car's broadcasts for up to 400 ms about every three seconds, to find the door and gear
+While the car is on, parked or driving, the phone listens to the car's broadcasts for up to 400 ms about every three seconds, to find the door and gear
 signals. Changed frames go to a file of their own (`captures.jsonl`, `{ "ts", "id", "data" }`), read over the debug server. They never become samples, never
 reach the UI, and never get uploaded.
 

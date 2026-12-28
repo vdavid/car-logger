@@ -20,12 +20,13 @@ type Catalog struct {
 }
 
 type Request struct {
-	Header  string   `json:"header"`
-	Command string   `json:"command"`
-	Tier    string   `json:"tier"`
-	Status  string   `json:"status"`
-	Source  string   `json:"source"`
-	Signals []Signal `json:"signals"`
+	Header     string   `json:"header"`
+	SubAddress string   `json:"sub_address"`
+	Command    string   `json:"command"`
+	Tier       string   `json:"tier"`
+	Status     string   `json:"status"`
+	Source     string   `json:"source"`
+	Signals    []Signal `json:"signals"`
 }
 
 // Signal uses pointers so that a missing field is an error, never a silent zero.
@@ -43,9 +44,14 @@ type Signal struct {
 	Max       *float64          `json:"max"`
 	Map       map[string]string `json:"map"`
 	NullRaw   *int64            `json:"null_raw"`
+	// Raw keeps the whole answer as hex text, for a request whose decoding isn't certain. Then there's nothing else to set.
+	Raw bool `json:"raw"`
 }
 
 const maxFastRequests = 3
+
+// The tire pressure and body ECUs behind header 750. The app's gate allows no others.
+var subAddresses = []string{"2A", "40"}
 
 var (
 	headerPattern = regexp.MustCompile(`^7[0-9A-F]{2}$`)
@@ -59,7 +65,7 @@ var (
 	openClosed = []string{"open", "closed"}
 	// What the UI expects from the text signals.
 	textValues = map[string][]string{
-		"mil": {"on", "off"}, "gear": {"P", "R", "N", "D", "B"},
+		"mil": {"on", "off"}, "gear": {"P", "R", "N", "D", "B"}, "parking_brake": {"on", "off"},
 		"door_fl": openClosed, "door_fr": openClosed, "door_rl": openClosed, "door_rr": openClosed,
 		"tailgate": openClosed, "hood": openClosed,
 	}
@@ -100,6 +106,14 @@ func Validate(c *Catalog) []string {
 	requests, keys, fast := map[string]bool{}, map[string]bool{}, 0
 	for _, r := range c.Requests {
 		where := r.Header + " " + r.Command
+		if r.SubAddress != "" {
+			where = r.Header + "/" + r.SubAddress + " " + r.Command
+			if r.Header != "750" || !slices.Contains(subAddresses, r.SubAddress) {
+				report(where, "sub_address is for header 750, and one of %v", subAddresses)
+			}
+		} else if r.Header == "750" {
+			report(where, "header 750 needs a sub_address")
+		}
 		if !headerPattern.MatchString(r.Header) {
 			report(where, "header isn't an 11-bit 7xx address in uppercase hex")
 		}
@@ -154,6 +168,19 @@ func Validate(c *Catalog) []string {
 }
 
 func signalProblems(r Request, s Signal) []string {
+	if s.Raw {
+		if s.Name == "" {
+			return []string{"a required field is missing"}
+		}
+		if s.Unit != nil || s.BitOffset != nil || s.BitLength != nil || s.Signed != nil || s.Mul != nil || s.Div != nil ||
+			s.Add != nil || s.Min != nil || s.Max != nil || s.Map != nil || s.NullRaw != nil {
+			return []string{"a raw signal is the whole answer, so it takes only a key and a name"}
+		}
+		if _, isText := textValues[s.Key]; isText {
+			return []string{"the UI expects words here, so it can't be raw"}
+		}
+		return nil
+	}
 	if s.Name == "" || s.Unit == nil || s.BitOffset == nil || s.BitLength == nil || s.Signed == nil ||
 		s.Mul == nil || s.Div == nil || s.Add == nil {
 		return []string{"a required field is missing"}
@@ -257,6 +284,12 @@ func Decode(r Request, s Signal, answer string) (Value, error) {
 		return Value{}, fmt.Errorf("answer % X doesn't start with % X", payload, echo)
 	}
 	data := payload[len(echo):]
+	if s.Raw {
+		if len(data) == 0 {
+			return Value{}, errors.New("answer is too short")
+		}
+		return Value{Text: strings.ToUpper(hex.EncodeToString(data))}, nil
+	}
 	if *s.BitOffset+*s.BitLength > len(data)*8 {
 		return Value{}, errors.New("answer is too short")
 	}

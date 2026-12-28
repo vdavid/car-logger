@@ -27,13 +27,17 @@ class FakeClock(start: Long = 1_798_473_600_000) : Clock {
     fun setWall(value: Long) = wall.set(value)
 }
 
-/** The frames of an ISO-TP answer from the ECU behind [header], padded as Toyota does. [payload] includes the echo. */
-fun frames(header: String, payload: String): List<String> {
-    val id = "%03X".format(header.toInt(16) + 8)
+/**
+ * The frames of an ISO-TP answer from the ECU behind [header], padded as Toyota does. [payload] includes the echo. Behind
+ * 750, [subAddress] takes the first byte of every frame.
+ */
+fun frames(header: String, payload: String, subAddress: String = ""): List<String> {
+    val id = "%03X".format(header.toInt(16) + 8) + subAddress
     val size = payload.length / 2
-    if (size <= 7) return listOf(id + "%02X".format(size) + payload.padEnd(14, '0'))
-    val rest = payload.drop(12).chunked(14).mapIndexed { i, part -> id + "2%X".format((i + 1) % 16) + part.padEnd(14, '0') }
-    return listOf(id + "1%03X".format(size) + payload.take(12)) + rest
+    val room = 14 - subAddress.length
+    if (size * 2 <= room) return listOf(id + "%02X".format(size) + payload.padEnd(room, '0'))
+    val rest = payload.drop(room - 2).chunked(room).mapIndexed { i, part -> id + "2%X".format((i + 1) % 16) + part.padEnd(room, '0') }
+    return listOf(id + "1%03X".format(size) + payload.take(room - 2)) + rest
 }
 
 /** What the adapter does with one command, other than answering it. */
@@ -54,7 +58,7 @@ class DavidsAdapter(private val random: Random) {
 }
 
 /**
- * An ELM327 on streams. [car] returns the payload, echo included, or null for NO DATA. Refuses to run anything the gate
+ * An ELM327 on streams that by itself only hears 7E8 to 7EF. [car] returns the payload, echo included, or null for NO DATA. Refuses to run anything the gate
  * should have stopped.
  */
 class FakeElm(
@@ -80,6 +84,7 @@ class FakeElm(
     @Volatile var filter = ""
     @Volatile var isListening = false
     private var header = "7DF"
+    private var subAddress = ""
     private var last = ""
     private var owesPrompt = false
     private val bytes = LinkedBlockingQueue<Int>()
@@ -135,6 +140,7 @@ class FakeElm(
             command == "ATZ" -> {
                 header = "7DF"
                 filter = ""
+                subAddress = ""
                 say("ATZ\r\r\rELM327 v2.1\r\r>")
             }
             command == "ATMA" -> {
@@ -149,13 +155,16 @@ class FakeElm(
                 if (command.matches(Regex("ATCRA..."))) filter = command.drop(5) + "/7FF"
                 if (command.startsWith("ATCF")) filter = command.drop(4) + "/7FF"
                 if (command.startsWith("ATCM")) filter = filter.take(4) + command.drop(4)
+                if (command.startsWith("ATCEA")) subAddress = command.drop(5)
                 if (command in setOf("ATAR", "ATCRA") && !(keepsFilters && !filter.endsWith("7FF"))) filter = ""
                 say("OK\r\r>")
             }
             else -> {
                 check(command.take(2) in setOf("01", "02", "03", "07", "09", "0A", "21", "22")) { "not read-only: $command" }
                 val isFalse = davids?.isFalseNoData() == true
-                val lines = if (filter.isEmpty() && !isFalse) car(header, command)?.let { frames(header, it) } else null
+                val ecu = if (subAddress.isEmpty()) header else "$header/$subAddress"
+                val lines = if (isFalse) null else car(ecu, command)?.let { frames(header, it, subAddress) }
+                    ?.filter { if (filter.isEmpty()) it.startsWith("7E") else passes(it) }?.ifEmpty { null }
                 val whole = (lines ?: listOf("NO DATA")).joinToString("\r")
                 when (trouble(command)) {
                     null -> say("$whole\r\r>")

@@ -22,7 +22,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import com.veszelovszki.car.core.Capture
-import com.veszelovszki.car.core.MotionRule
 import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Poller
 import com.veszelovszki.car.core.RetryPace
@@ -219,8 +218,7 @@ class CarService : Service() {
         val recorder = Recorder(car.store)
         try {
             val socket = connector.connect()
-            val motion = MotionRule(car.catalog, PhoneClock)
-            ElmSession(socket.inputStream, socket.outputStream, mayAsk = motion::refusal, onEvent = ::record).use { session ->
+            ElmSession(socket.inputStream, socket.outputStream, onEvent = ::record).use { session ->
                 AppState.setLink(Phase.CONNECTING, "Found the adapter, getting it ready.")
                 val adapter = session.initialize()
                 AppState.log("Adapter: $adapter")
@@ -229,7 +227,7 @@ class CarService : Service() {
                 VehicleWatch.found(this)
                 onReady()
                 uploads?.now()
-                return Poller(session, car.catalog, motion, PhoneClock, recorder, AppState.capture)
+                return Poller(session, car.catalog, PhoneClock, recorder, AppState.capture, car.candidates)
                     .run(stop = { stopAsked }, watching = { MainActivity.isVisible })
             }
         } finally {
