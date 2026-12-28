@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "requests": [
+    {
+      "header": "7E0", "command": "010D", "tier": "fast", "status": "standard",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v at 7E0.",
+      "signals": [
+        { "key": "speed_kmh", "name": "Speed", "unit": "km/h", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 220 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "010C", "tier": "fast", "status": "standard",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v at 7E0.",
+      "signals": [
+        { "key": "rpm", "name": "Engine speed", "unit": "rpm", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 4, "add": 0, "min": 0, "max": 7000 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "218A", "tier": "fast", "status": "candidate",
+      "source": "Scale: vincent1449p's gen 3 sheet (Power Resource IB) and OBDb Prius v agree, OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Sign (positive is discharging): UNCERTAIN, only indirect sources, see CLAUDE.md. All recordings are from NiMH cars.",
+      "signals": [
+        { "key": "hv_current_a", "name": "Hybrid battery current", "unit": "A", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 100, "add": -327.68, "min": -250, "max": 250 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0104", "tier": "medium", "status": "standard",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v at 7E0.",
+      "signals": [
+        { "key": "engine_load_pct", "name": "Engine load", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0105", "tier": "medium", "status": "standard",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v at 7E0.",
+      "signals": [
+        { "key": "coolant_c", "name": "Coolant temperature", "unit": "°C", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 130 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "015B", "tier": "medium", "status": "standard",
+      "source": "SAE J1979. Answered by the hybrid ECU (7E2): OBDb lists 7E2 015B as supported on the 2012 and 2014 Prius v and the 2018 Auris hybrid, and vincent1449p's sheet and ScanGauge use the same request.",
+      "signals": [
+        { "key": "hv_soc_pct", "name": "Hybrid battery charge", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100, "null_raw": 0 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2192", "tier": "medium", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet and OBDb Prius v agree, and OBDb has replies from a 2012 Prius v. Those cars have 14 NiMH blocks of about 14 V. Expect 8 blocks of about 25 V here: a lithium 2012 Prius plug-in reads that way with the same scale on 2181 (PriusChat thread 104779, post 42).",
+      "signals": [
+        { "key": "hv_block_min_v", "name": "Weakest battery block", "unit": "V", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 5, "max": 40 },
+        { "key": "hv_block_max_v", "name": "Strongest battery block", "unit": "V", "bit_offset": 24, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 5, "max": 40 },
+        { "key": "hv_block_count", "name": "Number of battery blocks", "unit": "", "bit_offset": 48, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 60 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0101", "tier": "slow", "status": "standard",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v at 7E0. Covers the engine ECU's emission codes only: the hybrid, brake, and body ECUs keep their own.",
+      "signals": [
+        { "key": "mil", "name": "Check engine light", "unit": "", "bit_offset": 0, "bit_length": 1, "signed": false, "mul": 1, "div": 1, "add": 0, "map": { "0": "off", "1": "on" } },
+        { "key": "fault_count", "name": "Engine fault codes", "unit": "", "bit_offset": 1, "bit_length": 7, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 127 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0142", "tier": "slow", "status": "standard",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v at 7E0.",
+      "signals": [
+        { "key": "battery_12v", "name": "12 V battery", "unit": "V", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1000, "add": 0, "min": 5, "max": 17 }
+      ]
+    },
+    {
+      "header": "7E2", "command": "0146", "tier": "slow", "status": "standard",
+      "source": "SAE J1979. The hybrid ECU answers it: OBDb lists 0146 under 7E2 for the 2012, 2014, and 2015 Prius v, and lists 7E2 0146 directly for the 2012, 2014, and 2015 Prius.",
+      "signals": [
+        { "key": "outside_c", "name": "Outside temperature", "unit": "°C", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 60 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0131", "tier": "slow", "status": "standard",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v and the 2015 and 2018 Auris hybrid. The fallback distance if the car has no odometer request: it counts km since fault codes were last cleared, and stops at 65,535.",
+      "signals": [
+        { "key": "since_codes_cleared_km", "name": "Distance since codes were cleared", "unit": "km", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 }
+      ]
+    },
+    {
+      "header": "7C0", "command": "2129", "tier": "slow", "status": "candidate",
+      "source": "vincent1449p's gen 3 sheet (raw / 2 is liters), OBDb Prius v (the same number in US gallons), and ScanGauge agree. OBDb has replies from the 2012, 2014, and 2015 Prius v, with full tanks at raw 88 (44 L). Zero shows up in every one of those cars, so it's read as no value. fuel_pct assumes a 45 L tank.",
+      "signals": [
+        { "key": "fuel_l", "name": "Fuel", "unit": "L", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 2, "add": 0, "min": 0, "max": 50, "null_raw": 0 },
+        { "key": "fuel_pct", "name": "Fuel level", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 10, "div": 9, "add": 0, "min": 0, "max": 111, "null_raw": 0 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2128", "tier": "once", "status": "candidate",
+      "source": "OBDb only (CC BY-SA 4.0), no second definition found. Sources disagree on whether this car answers: the European 2015, 2017, and 2018 Auris do, in km, while the 2012, 2014, and 2015 Prius v don't. See CLAUDE.md.",
+      "signals": [
+        { "key": "odometer_km", "name": "Odometer", "unit": "km", "bit_offset": 0, "bit_length": 24, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 999999, "null_raw": 16777215 }
+      ]
+    }
+  ]
+}
