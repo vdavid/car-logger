@@ -26,12 +26,17 @@ class Uploader(
     @Volatile var error: String? = if (isOn) null else "Uploads are off: this build has no upload token"
         private set
 
+    /** [plain] is for David, [technical] for the log. */
+    private class Problem(val plain: String, val technical: String)
+
+    private var lastProblem: String? = null
+
     /** Blocks until everything is sent or something fails. Returns whether it all worked. Safe to repeat at any time. */
     @Synchronized
     fun sendAll(): Boolean {
         if (!isOn) return false
         val problem = try {
-            var problem: String? = null
+            var problem: Problem? = null
             for (second in listOf(false, true)) {
                 while (problem == null) {
                     val batch = fit(if (second) store.confirmedOnce(MAX_SAMPLES, clock.wall()) else store.unconfirmed(MAX_SAMPLES))
@@ -41,12 +46,13 @@ class Uploader(
             }
             problem
         } catch (e: IOException) {
-            "Can't reach the server: ${e.message ?: e.javaClass.simpleName}"
+            Problem("I can't reach the NAS. I'll keep trying.", e.toString())
         } catch (e: android.database.SQLException) {
-            "Can't read the phone's own database: ${e.message}"
+            Problem("I can't read the stored readings on this phone.", e.toString())
         }
-        if (problem != null && problem != error) log("Upload: $problem")
-        error = problem
+        if (problem != null && problem.technical != lastProblem) log("Upload: ${problem.technical}")
+        lastProblem = problem?.technical
+        error = problem?.plain
         return problem == null
     }
 
@@ -59,7 +65,7 @@ class Uploader(
     }
 
     /** Returns the problem, if any. */
-    private fun send(batch: List<Sample>, second: Boolean): String? {
+    private fun send(batch: List<Sample>, second: Boolean): Problem? {
         val (status, answer) = post("""{"device":"${store.device}","samples":[${batch.joinToString(",") { it.toJson() }}]}""")
         when (status) {
             200 -> if (second) store.delete(batch) else store.confirm(batch, clock.wall())
@@ -68,12 +74,14 @@ class Uploader(
                 val seq = refusal.optLong("seq", -1)
                 val reason = "$status ${refusal.optString("error")}"
                 // Without a seq the request itself is wrong, and setting samples aside would only hide that.
-                val sample = batch.firstOrNull { it.seq == seq } ?: return "The server refused the upload: $reason"
+                val sample = batch.firstOrNull { it.seq == seq } ?: return Problem(
+                    "The NAS refuses the upload, so the app needs a fix. The readings are safe here.", reason,
+                )
                 store.quarantine(sample, reason, clock.wall())
                 log("Upload: set sample $seq aside, the server said $reason")
             }
-            401, 403 -> return "The server refused the upload token ($status)"
-            else -> return "The server answered $status"
+            401, 403 -> return Problem("The NAS doesn't accept this app's key. The readings are safe here.", "$status")
+            else -> return Problem("The NAS has a problem. I'll keep trying.", "$status $answer")
         }
         return null
     }

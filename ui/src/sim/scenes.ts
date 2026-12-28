@@ -71,6 +71,7 @@ const real: Values = {
 };
 /** The same with everything the contract knows, as if we'd found it all. */
 const ready: Values = { ...real, gear: 'P', fuel_pct: 64 };
+const kmOnly: Values = { odometer_km: 380_123 };
 /** Not verified on the car yet, so the app doesn't ask for them on the road. */
 const parkedOnly = ['hv_current_a', 'hv_block_min_v', 'hv_block_max_v', 'hv_block_count'];
 const without = (values: Values, keys: string[]): Values =>
@@ -100,9 +101,16 @@ export const scenes: Record<string, SceneMaker> = {
 	'bluetooth-off': (_, now) => make(now, 'bluetooth-off', ready, { age: 14 * hour }),
 	'not-paired': (_, now) => make(now, 'not-paired', {}, { upload: { pending: 0 } }),
 	connecting: (_, now) => make(now, 'connecting', ready, { age: 14 * hour }),
-	'adapter-only': (_, now) =>
-		make(now, 'adapter-only', ready, { age: 26 * minute, detail: 'Next try in 10 seconds.' }),
+	'adapter-only': (_, now) => make(now, 'adapter-only', ready, { age: 26 * minute }),
 	stopped: (_, now) => make(now, 'stopped', ready, { age: 2 * hour }),
+	/** After an app start away from the car, the total km is all it remembers. */
+	'away-connecting': (_, now) =>
+		make(now, 'connecting', kmOnly, {
+			age: 14 * hour,
+			detail: 'The adapter didn’t answer. It’s probably out of range.'
+		}),
+	'away-stopped': (_, now) =>
+		make(now, 'stopped', kmOnly, { age: 3 * 24 * hour, detail: 'The car isn’t nearby.' }),
 	'real-parked': (t, now) => make(now, 'live', real, { trip: trip(now, t, 23) }),
 	'real-driving': (t, now) =>
 		make(now, 'live', without({ ...real, ...city(t) }, ['gear', ...parkedOnly]), {

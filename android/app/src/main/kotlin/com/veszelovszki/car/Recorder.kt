@@ -18,10 +18,7 @@ class Recorder(private val store: Store) : PollerEvents {
     override fun live(isLive: Boolean) {
         this.isLive = isLive
         if (isLive) wasLive = true
-        AppState.setLink(
-            if (isLive) Phase.LIVE else Phase.ADAPTER_ONLY,
-            if (isLive) null else "The adapter answers, the car doesn't. Is it on?",
-        )
+        AppState.setLink(if (isLive) Phase.LIVE else Phase.ADAPTER_ONLY)
     }
 
     override fun answered(ts: Long) = guarded { store.answered(ts) }

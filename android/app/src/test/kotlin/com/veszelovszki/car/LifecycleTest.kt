@@ -5,6 +5,11 @@ import android.app.Application
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Intent
+import android.os.SystemClock
+import com.google.android.gms.common.internal.safeparcel.SafeParcelableSerializer
+import com.google.android.gms.location.ActivityTransitionEvent
+import com.google.android.gms.location.ActivityTransitionResult
+import com.google.android.gms.location.DetectedActivity
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Tier
 import org.json.JSONObject
@@ -20,6 +25,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 class LifecycleTest {
@@ -43,10 +49,9 @@ class LifecycleTest {
         }
     }
 
-    @Test fun `only the adapter and the car's audio receiver start it`() {
+    @Test fun `only the adapter's connection starts it`() {
         assertTrue(startedBy("00:11:22:33:44:01", "OBDII"))
-        assertTrue(startedBy("00:11:22:33:44:02", "Ugreen-70601"))
-        for (other in listOf("Garmin", "Buds", "Ugreen", null)) assertFalse("$other", startedBy("00:11:22:33:44:03", other))
+        for (other in listOf("Garmin", "Buds", "Ugreen-70601", null)) assertFalse("$other", startedBy("00:11:22:33:44:03", other))
     }
 
     @Test fun `a reboot starts it, and its own connection attempts don't extend it`() {
@@ -72,8 +77,50 @@ class LifecycleTest {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             AppState.link.phase == Phase.STOPPED
         }
-        assertEquals("Disconnected", AppState.link.detail)
+        assertEquals("You stopped it.", AppState.link.detail)
         service.destroy()
+    }
+
+    private fun ride(type: Int = DetectedActivity.IN_VEHICLE, transition: Int = 0, ageMinutes: Long = 0): Boolean {
+        val at = SystemClock.elapsedRealtimeNanos() - ageMinutes * 60_000_000_000
+        val intent = Intent()
+        SafeParcelableSerializer.serializeToIntentExtra(
+            ActivityTransitionResult(listOf(ActivityTransitionEvent(type, transition, at))), intent,
+            "com.google.android.location.internal.EXTRA_ACTIVITY_TRANSITION_RESULT",
+        )
+        VehicleReceiver().onReceive(app, intent)
+        return shadowOf(app).nextStartedService != null
+    }
+
+    @Test fun `entering a vehicle starts one search, however often the bus stops`() {
+        SystemClock.setCurrentTimeMillis(3_600_000)
+        assertFalse("walking", ride(type = DetectedActivity.WALKING))
+        assertFalse("getting out", ride(transition = 1))
+        assertFalse("an old event", ride(ageMinutes = 6))
+        assertFalse("nothing in it", VehicleReceiver().onReceive(app, Intent()).let { shadowOf(app).nextStartedService != null })
+        assertTrue(ride())
+        repeat(5) { assertFalse(ride()) }
+
+        VehicleWatch.entered(app, System.currentTimeMillis() + 31 * 60_000)
+        assertNotNull("half an hour later", shadowOf(app).nextStartedService)
+        VehicleWatch.found(app)
+        assertTrue("right after a drive in the Prius", ride())
+        VehicleWatch.found(app)
+    }
+
+    @Test fun `a vehicle doesn't touch a running search`() {
+        val service = Robolectric.buildService(CarService::class.java).create()
+        assertFalse(ride())
+        service.destroy()
+        assertTrue(ride())
+        VehicleWatch.found(app)
+    }
+
+    @Test fun `nothing technical reaches the screen`() {
+        val shown = File("src/main/kotlin/com/veszelovszki/car").walk().filter { it.extension == "kt" }
+            .flatMap { Regex("""setLink\([^\n]*""").findAll(it.readText()) }.map { it.value }.toList()
+        assertTrue(shown.size > 5)
+        for (call in shown) assertFalse(call, "message" in call || "$" in call)
     }
 
     @Test fun `without the permission it says so and doesn't start`() {
@@ -83,6 +130,15 @@ class LifecycleTest {
         assertNull(shadowOf(app).nextStartedService)
         activity.pause().stop().destroy()
         assertFalse(MainActivity.isVisible)
+    }
+
+    @Test fun `a value from an earlier run never replaces a new one`() {
+        AppState.recall(500, Tier.once, Reading("recalled_km", num = 1.0))
+        AppState.show(1_000, Tier.once, listOf(Reading("recalled_km", num = 2.0)))
+        AppState.recall(500, Tier.once, Reading("recalled_km", num = 1.0))
+        val signal = JSONObject(AppState.toJson(2_000)).getJSONObject("signals").getJSONObject("recalled_km")
+        assertEquals(1_000, signal.getLong("ts"))
+        assertEquals(2.0, signal.getDouble("num"), 0.0)
     }
 
     @Test fun `the state has the contract's shape`() {

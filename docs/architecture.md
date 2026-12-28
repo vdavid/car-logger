@@ -77,6 +77,7 @@ interface CarState {
 ```
 
 `adapter-only` means the adapter answers and the car doesn't (ignition off).
+After an app start, `odometer_km` holds the last accepted reading from earlier runs, with its real `ts`, so it shows as old. No other signal does.
 
 ## Signal keys the UI knows
 

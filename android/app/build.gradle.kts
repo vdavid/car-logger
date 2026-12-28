@@ -40,8 +40,8 @@ android {
         applicationId = "com.veszelovszki.car"
         minSdk = 36
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         buildConfigField("String", "DEBUG_TOKEN", "\"$debugToken\"")
         buildConfigField("String", "UPLOAD_TOKEN", "\"$uploadToken\"")
     }
@@ -84,6 +84,7 @@ androidComponents {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("com.google.android.gms:play-services-location:21.4.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
 }

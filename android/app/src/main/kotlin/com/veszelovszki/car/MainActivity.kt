@@ -3,6 +3,7 @@ package com.veszelovszki.car
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -21,6 +22,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
 import java.io.ByteArrayInputStream
+import kotlin.concurrent.thread
 
 /** Shows the UI from the APK, and passes state in and the page's few wishes out. */
 class MainActivity : Activity() {
@@ -50,7 +52,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         showPage()
         if (!canConnect()) {
-            AppState.setLink(Phase.NO_PERMISSION, "Needs the Nearby devices permission")
+            AppState.setLink(Phase.NO_PERMISSION)
             askPermission()
         }
     }
@@ -58,7 +60,17 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         isVisible = true
+        // Also without a service, the page gets the last known odometer and the upload's state.
+        thread(name = "open") {
+            try {
+                Car.get(this)
+            } catch (e: RuntimeException) {
+                AppState.log("Couldn't open the stored readings: $e")
+            }
+        }
         if (canConnect() && !disconnected) connect()
+        VehicleWatch.register(this)
+        handler.postDelayed(askQuestions, ASK_AFTER_MS)
         web?.onResume()
         handler.post(push)
     }
@@ -66,6 +78,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         isVisible = false
         handler.removeCallbacks(push)
+        handler.removeCallbacks(askQuestions)
         web?.onPause()
         super.onStop()
     }
@@ -140,8 +153,38 @@ class MainActivity : Activity() {
     private fun connect() {
         disconnected = false
         CarService.start(this, "the app is open")
-        // The one-time question about the adapter. Never over a drive.
-        if (AppState.link.phase != Phase.LIVE) AdapterLink.askOnce(this)
+    }
+
+    /**
+     * The one-time questions, one at a time. They wait until the adapter had time to connect, since only then "not live"
+     * means that nobody's driving.
+     */
+    private val askQuestions = Runnable {
+        if (!canConnect() || AppState.link.phase == Phase.LIVE) return@Runnable
+        if (!AdapterLink.askOnce(this)) askAboutVehicles()
+    }
+
+    private fun askAboutVehicles() {
+        val prefs = getSharedPreferences("app", MODE_PRIVATE)
+        if (VehicleWatch.isAllowed(this) || prefs.getBoolean(ASKED_ACTIVITY, false)) return
+        prefs.edit().putBoolean(ASKED_ACTIVITY, true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Start by myself when you drive?")
+            .setMessage(
+                "Android can tell me when you're in a vehicle, and then I look for the car for five minutes. " +
+                    "It calls this “physical activity”. Without it, open the app when you drive.",
+            )
+            .setPositiveButton("Continue") { _, _ ->
+                requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), ASK_ACTIVITY)
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    @Deprecated("The replacement needs a library")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (AppState.link.phase != Phase.LIVE) askAboutVehicles()
     }
 
     private fun canConnect() =
@@ -153,8 +196,12 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == ASK_ACTIVITY) {
+            AppState.log("Noticing vehicles is ${if (VehicleWatch.isAllowed(this)) "allowed" else "refused"}")
+            return VehicleWatch.register(this)
+        }
         if (canConnect()) return connect()
-        AppState.setLink(Phase.NO_PERMISSION, "Needs the Nearby devices permission")
+        AppState.setLink(Phase.NO_PERMISSION)
         // After two refusals Android stops asking, and only its settings page helps.
         if (grantResults.isNotEmpty() && !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT)) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
@@ -163,6 +210,9 @@ class MainActivity : Activity() {
 
     companion object {
         private const val PAGE = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/index.html"
+        private const val ASK_ACTIVITY = 3
+        private const val ASKED_ACTIVITY = "asked_about_vehicles"
+        private const val ASK_AFTER_MS = 15_000L
         private const val PUSH_EVERY_MS = 200L
 
         @Volatile var isVisible = false

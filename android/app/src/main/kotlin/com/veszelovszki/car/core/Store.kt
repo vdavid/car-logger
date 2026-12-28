@@ -137,6 +137,12 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
             true
         }
 
+    /** The last accepted reading and its time, also from earlier runs. Null until this phone read one: the baseline isn't. */
+    fun lastOdometer(): Pair<Long, Double>? =
+        db.rawQuery("SELECT ts, km FROM odometer WHERE ts <> $BASELINE_TS ORDER BY km DESC, ts DESC LIMIT 1", null).use {
+            if (it.moveToFirst()) it.getLong(0) to it.getDouble(1) else null
+        }
+
     /** The oldest samples the server never confirmed. */
     fun unconfirmed(limit: Int): List<Sample> = samples("confirmed_at IS NULL", emptyArray(), limit)
 

@@ -41,6 +41,7 @@ object AppState {
 
     val status get() = link.phase.word + (link.detail?.let { ": $it" } ?: "")
 
+    /** [detail] is for David, in plain words. Technical ones go to [log]. */
     @Synchronized
     fun setLink(phase: Phase, detail: String? = null) {
         val old = link
@@ -57,13 +58,19 @@ object AppState {
         version++
     }
 
+    /** A value from an earlier run, with its own [ts]. Never replaces one from this run. */
+    @Synchronized
+    fun recall(ts: Long, tier: Tier, reading: Reading) {
+        if (signals.putIfAbsent(reading.key, Live(reading, ts, tier)) == null) version++
+    }
+
     /** The bridge's `CarState`. */
     @Synchronized
     fun toJson(now: Long): String {
         val store = store
         val uploader = uploader
         val refused = store?.refused ?: 0
-        val error = uploader?.error ?: if (refused > 0) "The server refused $refused readings. They're kept on the phone" else null
+        val error = uploader?.error ?: if (refused > 0) "The NAS refused $refused readings. They're kept on the phone." else null
         val trip = store?.trip?.takeIf { link.phase == Phase.LIVE }
         return Json.obj(
             "now" to now,

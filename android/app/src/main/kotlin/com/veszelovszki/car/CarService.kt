@@ -97,14 +97,14 @@ class CarService : Service() {
             return START_NOT_STICKY
         }
         if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            AppState.setLink(Phase.NO_PERMISSION, "Needs the Nearby devices permission")
+            AppState.setLink(Phase.NO_PERMISSION)
             stopSelf(startId)
             return START_NOT_STICKY
         }
         try {
             startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } catch (e: RuntimeException) { // Android can refuse a restart from the background.
-            AppState.setLink(Phase.STOPPED, "Android refused to run in the background. Open the app again")
+            AppState.setLink(Phase.STOPPED, "Android didn't let me run in the background. Open the app again when you drive.")
             AppState.log("Refused: ${e.message}")
             stopSelf(startId)
             return START_NOT_STICKY
@@ -152,7 +152,7 @@ class CarService : Service() {
                 null // onDestroy
             } catch (e: RuntimeException) {
                 AppState.log("Stopped by a bug: ${e.stackTraceToString()}")
-                "Something broke: ${e.message}"
+                "Something in the app broke. The text log says what."
             }
             if (ending != null) main.post { finish(ending) }
         }
@@ -173,29 +173,34 @@ class CarService : Service() {
         while (true) {
             try {
                 when (runSession(car) { backoffSeconds = MIN_BACKOFF_SECONDS }) {
-                    Poller.End.STOPPED -> return "Disconnected"
-                    Poller.End.CAR_ASLEEP -> return "The car is off"
-                    Poller.End.ADAPTER_GONE -> AppState.setLink(Phase.CONNECTING, "The adapter disconnected, trying again")
+                    Poller.End.STOPPED -> return DISCONNECTED
+                    Poller.End.CAR_ASLEEP -> return "The car is off."
+                    Poller.End.ADAPTER_GONE -> AppState.setLink(Phase.CONNECTING, "The adapter stopped answering.")
                 }
             } catch (e: LinkFailure) {
-                AppState.setLink(e.phase, e.message)
+                AppState.log(e.message.orEmpty())
+                AppState.setLink(e.phase, e.detail)
             } catch (e: IOException) {
-                AppState.setLink(Phase.CONNECTING, "The adapter answers strangely, trying again")
+                AppState.setLink(Phase.CONNECTING, "The adapter answered something odd.")
                 AppState.log("Setup failed: ${e.message}")
             } catch (e: RuntimeException) {
-                AppState.setLink(Phase.CONNECTING, "Something broke, trying again")
+                AppState.setLink(Phase.CONNECTING, "Something in the app broke. The text log says what.")
                 AppState.log(e.stackTraceToString())
             }
-            if (stopAsked) return "Disconnected"
+            if (stopAsked) return DISCONNECTED
             // Our own attempt also raises ACL_CONNECTED. Forget those, or a failing adapter gets hammered.
             retryNow.drainPermits()
-            retryNow.tryAcquire(backoffSeconds, TimeUnit.SECONDS)
-            if (stopAsked) return "Disconnected"
+            val hopeMs = if (MainActivity.isVisible) Long.MAX_VALUE else maxOf(0, hopeUntil - PhoneClock.mono())
+            retryNow.tryAcquire(minOf(backoffSeconds * 1_000, hopeMs), TimeUnit.MILLISECONDS)
+            if (stopAsked) return DISCONNECTED
             backoffSeconds = (backoffSeconds * 2).coerceAtMost(MAX_BACKOFF_SECONDS)
-            if (PhoneClock.mono() > hopeUntil && !MainActivity.isVisible) {
+            if (PhoneClock.mono() >= hopeUntil && !MainActivity.isVisible) {
                 // Keep a reason the user can act on. Otherwise the car is simply away.
-                val phase = AppState.link.phase
-                return if (phase == Phase.CONNECTING) "The car isn't nearby" else AppState.link.detail ?: "Not connected"
+                return when (AppState.link.phase) {
+                    Phase.BLUETOOTH_OFF -> "Bluetooth is off."
+                    Phase.NOT_PAIRED -> "The adapter isn't paired with this phone."
+                    else -> "The car isn't nearby."
+                }
             }
         }
     }
@@ -207,11 +212,12 @@ class CarService : Service() {
             val socket = connector.connect()
             val motion = MotionRule(car.catalog, PhoneClock)
             ElmSession(socket.inputStream, socket.outputStream, mayAsk = motion::refusal, onEvent = ::record).use { session ->
-                AppState.setLink(Phase.CONNECTING, "Setting up the adapter")
+                AppState.setLink(Phase.CONNECTING, "Found the adapter, getting it ready.")
                 val adapter = session.initialize()
                 AppState.log("Adapter: $adapter")
                 AppState.adapter = adapter
                 AppState.session = session
+                VehicleWatch.found(this)
                 onReady()
                 uploads?.now()
                 return Poller(session, car.catalog, motion, PhoneClock, recorder)
@@ -259,6 +265,7 @@ class CarService : Service() {
     }
 
     companion object {
+        private const val DISCONNECTED = "You stopped it."
         private const val STOP = "com.veszelovszki.car.STOP"
         private const val MIN_BACKOFF_SECONDS = 5L
         private const val MAX_BACKOFF_SECONDS = 60L
@@ -267,12 +274,15 @@ class CarService : Service() {
         @Volatile var isRunning = false
             private set
 
-        fun start(context: Context, why: String) {
+        /** Returns whether Android allowed it. */
+        fun start(context: Context, why: String): Boolean {
             AppState.log("Starting: $why")
-            try {
+            return try {
                 context.startForegroundService(Intent(context, CarService::class.java))
+                true
             } catch (e: IllegalStateException) { // ForegroundServiceStartNotAllowedException is one.
                 AppState.log("Android refused a background start: ${e.message}")
+                false
             }
         }
 

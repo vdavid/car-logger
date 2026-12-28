@@ -115,6 +115,19 @@ class StoreTest {
         assertEquals(380_400.0, store.trip!!.startKm!!, 0.0)
     }
 
+    @Test fun `the last odometer survives a restart, and the baseline isn't one`() {
+        var store = open()
+        assertNull(store.lastOdometer())
+        store.record(start + hour, km(380_400))
+        store.record(start + 2 * hour, km(380_410))
+        store.record(start + 3 * hour, km(900_000))
+        store.close()
+        store = open()
+        assertEquals(start + 2 * hour to 380_410.0, store.lastOdometer())
+        store.record(start + 40 * day, km(380_500))
+        assertEquals(start + 40 * day to 380_500.0, store.lastOdometer())
+    }
+
     @Test fun `a clock set back can't loosen the odometer rule or stop the storing`() {
         val store = open()
         store.record(start, km(380_500))

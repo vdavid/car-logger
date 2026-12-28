@@ -55,7 +55,7 @@ const screens: Record<Phase, Screen> = {
 		status: 'Paused',
 		message: {
 			title: 'Logging is paused',
-			body: 'Nothing gets recorded until you start it again.',
+			body: 'I look for the car when you open me, and when the phone notices you’re driving.',
 			action: { label: 'Start logging', call: 'connect' }
 		}
 	}

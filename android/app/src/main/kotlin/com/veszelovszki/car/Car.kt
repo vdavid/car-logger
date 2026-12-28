@@ -3,7 +3,9 @@ package com.veszelovszki.car
 import android.content.Context
 import com.veszelovszki.car.core.Catalog
 import com.veszelovszki.car.core.PhoneClock
+import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Store
+import com.veszelovszki.car.core.Tier
 import com.veszelovszki.car.core.Uploader
 import java.io.File
 
@@ -23,6 +25,7 @@ class Car private constructor(context: Context) {
             car = it
             AppState.store = it.store
             AppState.uploader = it.uploader
+            it.store.lastOdometer()?.let { (ts, km) -> AppState.recall(ts, Tier.once, Reading(Store.ODOMETER, num = km)) }
         }
     }
 }

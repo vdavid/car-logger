@@ -18,10 +18,14 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 ## Traps
 
 - **The adapter outlives the ignition.** With the car off it stays connected and says `NO DATA`. The poller then asks for the speed only, every 5 s, later 20 s, and after 10 minutes the service lets go and stops.
-- **A classic Bluetooth adapter never announces itself**, and Android has no passive way to notice one: "presence" for a classic device means someone connected to it. So `StartReceiver` starts when the audio receiver in the car (`Ugreen-70601`) connects: `ACL_CONNECTED` is one of the few broadcasts a closed app still gets. Exact names only, since the watch reconnects all day. The Prius's own hands-free isn't paired.
+- **A classic Bluetooth adapter never announces itself**, and Android has no passive way to notice one: "presence" for a classic device means someone connected to it. No Bluetooth audio in the car is paired with the phone either.
+- **So `VehicleWatch` starts the search**, on Play services' "entered a vehicle" transition. A search that finds nothing silences it for 30 minutes, and it never extends a running one, or a train ride would keep the service alive. Refusing the permission costs only this.
+- Reboots, updates, and force stops drop that registration (Android cancels a stopped app's PendingIntents), so every app start, `BOOT_COMPLETED`, and `MY_PACKAGE_REPLACED` registers again. The PendingIntent has to be mutable, and explicit.
 - A new database starts with one real odometer reading as a baseline (`BASELINE_KM`), so a wrong first reading can't become the truth.
-- **Background start**: the companion association (one tap) plus `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND` allows it at any time. `BOOT_COMPLETED` allows it too, and `connectedDevice` isn't among the types barred there.
+- **Background start**: the companion association (one tap) plus `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND` allows it at any time. An activity transition and `BOOT_COMPLETED` are exemptions of their own, and `connectedDevice` isn't among the types barred there.
 - The service's own attempts raise `ACL_CONNECTED` as well. Counting them as a sign of the car would keep it trying forever.
+- **The link's `detail` and the upload's `error` are for David**: plain words, no exception text. `LinkFailure.message` and `AppState.log` take the technical part.
+- One-time questions wait 15 s after the app opens. Before that, "not live" could mean that the adapter is still connecting on the road.
 - Polling needs the wake lock: with the screen off, sleeping threads stall while the CPU is suspended. The service always ends itself, and the lock with it.
 - **Android deletes a damaged SQLite file by default.** `Store` replaces that handler, and sets the file aside.
 - Seqs come from `AUTOINCREMENT`, and the device UUID lives in the same file, so they're lost together or not at all. Backups and phone-to-phone transfer are off for the same reason.

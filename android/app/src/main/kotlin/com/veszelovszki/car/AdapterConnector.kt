@@ -8,8 +8,8 @@ import android.content.Context
 import java.io.IOException
 import java.util.UUID
 
-/** Why there's no connection, in words for the user. */
-class LinkFailure(val phase: Phase, message: String) : IOException(message)
+/** Why there's no connection. [message] is for the log. [detail] is for David, if the phase alone doesn't say it all. */
+class LinkFailure(val phase: Phase, message: String, val detail: String? = null) : IOException(message)
 
 /** Finds the paired adapter and opens a serial (RFCOMM) socket to it. */
 @SuppressLint("MissingPermission") // CarService only runs once BLUETOOTH_CONNECT is granted.
@@ -27,7 +27,8 @@ class AdapterConnector(private val context: Context) {
             throw LinkFailure(Phase.NOT_PAIRED, "\"$DEVICE_NAME\" isn't paired. Pair it in Settings > Bluetooth, PIN 1234")
         }
         val device = named.firstOrNull { it.type != BluetoothDevice.DEVICE_TYPE_LE }
-            ?: throw LinkFailure(Phase.NOT_PAIRED, "\"$DEVICE_NAME\" is paired as Bluetooth LE only, and this app needs classic Bluetooth")
+            ?: throw LinkFailure(Phase.NOT_PAIRED, "\"$DEVICE_NAME\" is paired as Bluetooth LE only, and this app needs classic Bluetooth",
+                "It's paired in a way I can't use. Remove it there and pair it again.")
 
         val attempts = listOf<Pair<String, () -> BluetoothSocket>>(
             "secure SPP" to { device.createRfcommSocketToServiceRecord(SPP) },
@@ -52,7 +53,10 @@ class AdapterConnector(private val context: Context) {
                 try { socket?.close() } catch (_: IOException) {}
             }
         }
-        throw LinkFailure(Phase.CONNECTING, "Can't reach \"$DEVICE_NAME\" ($failure)")
+        throw LinkFailure(
+            Phase.CONNECTING, "Can't reach \"$DEVICE_NAME\" ($failure)",
+            "The adapter didn't answer. It's probably out of range.",
+        )
     }
 
     /** Also interrupts a blocked [connect]. */

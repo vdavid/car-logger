@@ -21,13 +21,16 @@ import android.content.IntentSender
 object AdapterLink {
     private var asked = false
 
-    /** Shows the system's question if it's still unanswered, at most once per process. */
-    fun askOnce(activity: Activity) {
-        val manager = activity.getSystemService(CompanionDeviceManager::class.java) ?: return
-        if (manager.myAssociations.isNotEmpty()) return observe(activity)
-        val adapter = activity.getSystemService(BluetoothManager::class.java)?.adapter ?: return
-        val device = adapter.bondedDevices.orEmpty().firstOrNull { it.name == AdapterConnector.DEVICE_NAME } ?: return
-        if (asked) return
+    /** Shows the system's question if it's still unanswered, at most once per process. Returns whether it did. */
+    fun askOnce(activity: Activity): Boolean {
+        val manager = activity.getSystemService(CompanionDeviceManager::class.java) ?: return false
+        if (manager.myAssociations.isNotEmpty()) {
+            observe(activity)
+            return false
+        }
+        val adapter = activity.getSystemService(BluetoothManager::class.java)?.adapter ?: return false
+        val device = adapter.bondedDevices.orEmpty().firstOrNull { it.name == AdapterConnector.DEVICE_NAME } ?: return false
+        if (asked) return false
         asked = true
 
         val filter = BluetoothDeviceFilter.Builder().setAddress(device.address).build()
@@ -48,6 +51,7 @@ object AdapterLink {
 
             override fun onFailure(error: CharSequence?) = AppState.log("The adapter isn't linked: $error")
         })
+        return true
     }
 
     private fun observe(context: Context) {
