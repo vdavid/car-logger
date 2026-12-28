@@ -30,7 +30,7 @@ class DriveTest {
     // The car
     @Volatile private var ignition = true
     @Volatile private var speed = 0
-    @Volatile private var km = 380_000
+    @Volatile private var km = 380_400
     private val unsupported = mutableSetOf<String>()
 
     /** What the car really answered, as the signal would read. */
@@ -148,8 +148,8 @@ class DriveTest {
         speed = 0
         connect {
             if (seconds > 430 && stoppedAt == 0L) speed = 50
-            if (seconds > 500 && stoppedAt == 0L) { speed = 0; km = 380_009; stoppedAt = seconds }
-            stoppedAt > 0 && stored.any { it.second == "odometer_km" && it.third == 380_009.0 }
+            if (seconds > 500 && stoppedAt == 0L) { speed = 0; km = 380_409; stoppedAt = seconds }
+            stoppedAt > 0 && stored.any { it.second == "odometer_km" && it.third == 380_409.0 }
         }
         assertTrue("after ${seconds - stoppedAt} s", seconds - stoppedAt < 16)
     }

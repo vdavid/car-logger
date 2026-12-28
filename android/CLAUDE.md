@@ -18,7 +18,8 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 ## Traps
 
 - **The adapter outlives the ignition.** With the car off it stays connected and says `NO DATA`. The poller then asks for the speed only, every 5 s, later 20 s, and after 10 minutes the service lets go and stops.
-- **A classic Bluetooth adapter never announces itself**, and Android has no passive way to notice one: "presence" for a classic device means someone connected to it. So `StartReceiver` starts on the car's hands-free connecting (`ACL_CONNECTED`, one of the few broadcasts a closed app still gets). It ignores headphones and the like.
+- **A classic Bluetooth adapter never announces itself**, and Android has no passive way to notice one: "presence" for a classic device means someone connected to it. So `StartReceiver` starts when the audio receiver in the car (`Ugreen-70601`) connects: `ACL_CONNECTED` is one of the few broadcasts a closed app still gets. Exact names only, since the watch reconnects all day. The Prius's own hands-free isn't paired.
+- A new database starts with one real odometer reading as a baseline (`BASELINE_KM`), so a wrong first reading can't become the truth.
 - **Background start**: the companion association (one tap) plus `REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND` allows it at any time. `BOOT_COMPLETED` allows it too, and `connectedDevice` isn't among the types barred there.
 - The service's own attempts raise `ACL_CONNECTED` as well. Counting them as a sign of the car would keep it trying forever.
 - Polling needs the wake lock: with the screen off, sleeping threads stall while the CPU is suspended. The service always ends itself, and the lock with it.

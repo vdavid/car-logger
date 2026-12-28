@@ -80,36 +80,47 @@ class StoreTest {
         assertEquals(first, store.trip)
         store.record(start + 12 * minute, rpm(3))
         assertEquals(first.id, store.trip!!.id)
-        store.record(start + 18 * minute, rpm(3) + km(100))
+        store.record(start + 18 * minute, rpm(3) + km(380_400))
         assertNotEquals(first.id, store.trip!!.id)
-        assertEquals(100.0, store.trip!!.startKm!!, 0.0)
+        assertEquals(380_400.0, store.trip!!.startKm!!, 0.0)
         assertEquals(listOf(first.id, store.trip!!.id), store.unconfirmed(100).map { it.trip }.distinct())
     }
 
     @Test fun `an odometer never goes down or jumps, across restarts too`() {
         var store = open()
-        assertEquals(km(380_000), store.record(start, km(380_000)))
-        assertEquals(km(380_700), store.record(start + hour, km(380_700)))
-        assertEquals(emptyList<Reading>(), store.record(start + 2 * hour, km(380_699)))
-        assertEquals("700 a day in total", emptyList<Reading>(), store.record(start + 3 * hour, km(380_701)))
+        assertEquals(km(380_400), store.record(start, km(380_400)))
+        assertEquals(km(381_000), store.record(start + hour, km(381_000)))
+        assertEquals(emptyList<Reading>(), store.record(start + 2 * hour, km(380_999)))
+        assertEquals("700 a day in total", emptyList<Reading>(), store.record(start + 3 * hour, km(381_101)))
         store.close()
 
         store = open()
         assertEquals(emptyList<Reading>(), store.record(start + 4 * hour, km(125_089)))
         assertEquals(emptyList<Reading>(), store.record(start + 4 * hour, km(999_999)))
-        assertEquals(km(380_701), store.record(start + 26 * hour, km(380_701)))
+        assertEquals(km(381_101), store.record(start + 26 * hour, km(381_101)))
         assertEquals("two weeks away", km(388_000), store.record(start + 15 * day, km(388_000)))
         assertEquals(emptyList<Reading>(), store.record(start + 16 * day, km(388_701 + 700)))
-        assertEquals(listOf(380_000, 380_700, 380_701, 388_000), store.values("odometer_km"))
-        assertEquals(listOf(380_699, 380_701, 125_089, 999_999, 389_401), store.values("odometer_km_rejected"))
+        assertEquals(listOf(380_400, 381_000, 381_101, 388_000), store.values("odometer_km"))
+        assertEquals(listOf(380_999, 381_101, 125_089, 999_999, 389_401), store.values("odometer_km_rejected"))
+    }
+
+    @Test fun `even the first odometer is checked, against a known reading of this car`() {
+        val store = open()
+        assertEquals(emptyList<Reading>(), store.record(start, km(900_000)))
+        assertEquals("the baseline isn't a sample", emptyList<Int>(), store.values("odometer_km"))
+        assertEquals(listOf(900_000), store.values("odometer_km_rejected"))
+        assertNull(store.trip!!.startKm)
+        assertEquals(km(380_400), store.record(start + day, km(380_400)))
+        assertEquals(listOf(380_400), store.values("odometer_km"))
+        assertEquals(380_400.0, store.trip!!.startKm!!, 0.0)
     }
 
     @Test fun `a clock set back can't loosen the odometer rule or stop the storing`() {
         val store = open()
-        store.record(start, km(1_000))
-        store.record(start - 30 * day, km(999))
-        store.record(start - 30 * day, km(1_800))
-        assertEquals(km(1_005), store.record(start - 29 * day, km(1_005)))
+        store.record(start, km(380_500))
+        store.record(start - 30 * day, km(380_499))
+        store.record(start - 30 * day, km(381_300))
+        assertEquals(km(380_505), store.record(start - 29 * day, km(380_505)))
     }
 
     @Test fun `a failed write is retried with the next reading`() {

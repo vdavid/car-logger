@@ -231,6 +231,13 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
         private const val DAY_MS = 24 * 60 * 60_000L
         private const val MAX_KM_A_DAY = 700
 
+        /**
+         * A real reading of this car, 2026-12-28 17:19:45 in Stockholm. A new database starts from it, so even its first
+         * odometer has something to be checked against. Never uploaded.
+         */
+        private const val BASELINE_TS = 1_798_474_785_000L
+        private const val BASELINE_KM = 380_367
+
         private val schema = listOf(
             """CREATE TABLE samples (
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -291,6 +298,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val log:
                     db.beginTransaction()
                     try {
                         schema.forEach(db::execSQL)
+                        db.execSQL("INSERT INTO odometer (ts, km) VALUES ($BASELINE_TS, $BASELINE_KM)")
                         db.version = 1
                         db.setTransactionSuccessful()
                     } finally {

@@ -2,7 +2,6 @@ package com.veszelovszki.car
 
 import android.Manifest
 import android.app.Application
-import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Intent
@@ -29,12 +28,9 @@ class LifecycleTest {
 
     @Before fun allow() = shadowOf(app).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
 
-    private fun startedBy(address: String, name: String, kind: Int?): Boolean {
+    private fun startedBy(address: String, name: String?): Boolean {
         val device = bluetooth.getRemoteDevice(address)
         shadowOf(device).setName(name)
-        shadowOf(device).setBluetoothClass(
-            kind?.let { BluetoothClass::class.java.getDeclaredConstructor(Int::class.java).apply { isAccessible = true }.newInstance(it) },
-        )
         StartReceiver().onReceive(app, Intent(BluetoothDevice.ACTION_ACL_CONNECTED).putExtra(BluetoothDevice.EXTRA_DEVICE, device))
         return shadowOf(app).nextStartedService?.component?.className == CarService::class.java.name
     }
@@ -47,19 +43,17 @@ class LifecycleTest {
         }
     }
 
-    @Test fun `the adapter and the car's hands-free start it, headphones don't`() {
-        assertTrue(startedBy("00:11:22:33:44:01", "OBDII", BluetoothClass.Device.Major.UNCATEGORIZED))
-        assertTrue(startedBy("00:11:22:33:44:02", "Toyota Touch", BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE))
-        assertTrue(startedBy("00:11:22:33:44:03", "Something", null))
-        assertFalse(startedBy("00:11:22:33:44:04", "Buds", BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET))
-        assertFalse(startedBy("00:11:22:33:44:05", "Watch", BluetoothClass.Device.WEARABLE_WRIST_WATCH))
+    @Test fun `only the adapter and the car's audio receiver start it`() {
+        assertTrue(startedBy("00:11:22:33:44:01", "OBDII"))
+        assertTrue(startedBy("00:11:22:33:44:02", "Ugreen-70601"))
+        for (other in listOf("Garmin", "Buds", "Ugreen", null)) assertFalse("$other", startedBy("00:11:22:33:44:03", other))
     }
 
     @Test fun `a reboot starts it, and its own connection attempts don't extend it`() {
         StartReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertNotNull(shadowOf(app).nextStartedService)
         val service = Robolectric.buildService(CarService::class.java).create()
-        assertFalse(startedBy("00:11:22:33:44:01", "OBDII", null))
+        assertFalse(startedBy("00:11:22:33:44:01", "OBDII"))
         service.destroy()
         assertFalse(CarService.isRunning)
     }
