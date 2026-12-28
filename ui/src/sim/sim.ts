@@ -26,7 +26,9 @@ export function install() {
 		ready() {
 			send();
 			const running = scene(0, Date.now())?.trip !== undefined;
-			window.car?.receiveTrips(query.get('trips') === 'none' ? [] : simTrips(Date.now(), running));
+			window.car?.receiveTrips(
+				query.get('trips') === 'none' || name === 'fresh' ? [] : simTrips(Date.now(), running)
+			);
 			setInterval(send, held === undefined ? 200 : 1000);
 		},
 		connect: log('connect'),
@@ -40,6 +42,9 @@ export function install() {
 		settingsOpen: (open) => console.info(`CarNative.settingsOpen(${open})`),
 		sendNow: log('sendNow'),
 		fixAutoStart: log('fixAutoStart'),
+		fixLocation: log('fixLocation'),
+		openDirections: log('openDirections'),
+		openMapCredit: log('openMapCredit'),
 		openLog: log('openLog')
 	};
 	if (held !== undefined) return;

@@ -47,7 +47,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
     @Volatile var lastUpload: Long? = null
         private set
 
-    private var lastAnswer = 0L
+    @Volatile private var lastAnswer = 0L
 
     private var meter: TripMeter? = null
     @Volatile private var pastTrips = emptyList<TripSummary>()
@@ -140,6 +140,9 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
                     "INSERT INTO samples (ts, trip, key, num, text) VALUES (?, ?, ?, ?, ?)",
                     ts, current.id, reading.key, reading.num, reading.text,
                 )
+                if (reading.key in LAST_VALUES) {
+                    write("INSERT OR REPLACE INTO last_values VALUES (?, ?, ?, ?)", reading.key, ts, reading.num, reading.text)
+                }
             }
             write("UPDATE state SET last_answer = ?", ts)
             save(db, meter.summary)
@@ -179,6 +182,35 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         db.rawQuery("SELECT ts, km FROM odometer WHERE ts <> ${baseline?.ts ?: 0} ORDER BY km DESC, ts DESC LIMIT 1", null).use {
             if (it.moveToFirst()) it.getLong(0) to it.getDouble(1) else null
         }
+
+    /** The newest value of each of [LAST_VALUES] and its time, also from earlier runs. The samples themselves leave the phone. */
+    fun lastValues(): List<Pair<Long, Reading>> = db.rawQuery("SELECT ts, key, num, text FROM last_values", null).use { row ->
+        buildList {
+            while (row.moveToNext()) {
+                add(row.getLong(0) to Reading(row.getString(1), row.doubleOrNull(2), if (row.isNull(3)) null else row.getString(3)))
+            }
+        }
+    }
+
+    /** Where the car is, as [Parking] last saw it. It stays on the phone: nothing here ever becomes a sample. */
+    fun parking(): ParkingRecord = db.rawQuery("SELECT parked_at, still, lat, lon, radius_m FROM parking", null).use {
+        if (!it.moveToFirst()) return ParkingRecord()
+        ParkingRecord(
+            if (it.isNull(0)) null else it.getLong(0), it.getInt(1) == 1,
+            if (it.isNull(2)) null else Spot(it.getDouble(2), it.getDouble(3), it.getDouble(4)),
+        )
+    }
+
+    @Synchronized
+    fun save(parking: ParkingRecord) = with(parking) {
+        write(
+            "INSERT OR REPLACE INTO parking VALUES (1, ?, ?, ?, ?, ?)",
+            parkedAt, if (isStill) 1 else 0, spot?.lat, spot?.lon, spot?.radiusM,
+        )
+    }
+
+    /** When the car last answered. 0 before it ever did. */
+    val lastAnswerAt: Long get() = lastAnswer
 
     /** The oldest samples the server never confirmed. */
     fun unconfirmed(limit: Int): List<Sample> = samples("confirmed_at IS NULL", emptyArray(), limit)
@@ -307,7 +339,13 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
     companion object {
         private fun Cursor.doubleOrNull(column: Int) = if (isNull(column)) null else getDouble(column)
 
-        private const val VERSION = 2
+        private const val VERSION = 3
+
+        /** What the screens show without the car, with its age. The odometer has a table of its own. */
+        val LAST_VALUES = setOf(
+            "hv_soc_pct", "fuel_l", "fuel_pct", "fault_codes", "fault_count", "mil", "since_codes_cleared_km",
+            "battery_12v", "hv_block_min_v", "hv_block_max_v", "hv_block_count",
+        )
         private const val MAX_TRIPS = 200
         private const val SAVE_TRIP_MS = 10_000L
         const val ODOMETER = "odometer_km"
@@ -375,6 +413,30 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
             for (meter in meters.values) save(db, meter.summary)
         }
 
+        /** Version 3: what the screens show without the car. */
+        private val third = listOf(
+            "CREATE TABLE last_values (key TEXT PRIMARY KEY, ts INTEGER NOT NULL, num REAL, text TEXT)",
+            """CREATE TABLE parking (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                parked_at INTEGER,
+                still INTEGER NOT NULL,
+                lat REAL, lon REAL, radius_m REAL
+            )""",
+        )
+
+        /** From the samples that are still here. The last drive that moved ended where the car is now, though nobody noted the spot. */
+        private fun lastFromSamples(db: SQLiteDatabase) {
+            // With MAX, SQLite takes the other columns from the same row.
+            db.execSQL(
+                """INSERT INTO last_values SELECT key, MAX(ts), num, text FROM samples
+                    WHERE key IN (${LAST_VALUES.joinToString { "'$it'" }}) GROUP BY key""",
+            )
+            db.execSQL(
+                """INSERT INTO parking (id, parked_at, still)
+                    SELECT 1, last_at, 1 FROM trips WHERE moving_ms > 0 ORDER BY started_at DESC LIMIT 1""",
+            )
+        }
+
         private val schema = listOf(
             """CREATE TABLE samples (
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -438,8 +500,12 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
                             schema.forEach(db::execSQL)
                             baseline?.let { db.execSQL("INSERT INTO odometer (ts, km) VALUES (${it.ts}, ${it.km})") }
                         }
-                        second.forEach(db::execSQL)
-                        tripsFromSamples(db)
+                        if (db.version < 2) {
+                            second.forEach(db::execSQL)
+                            tripsFromSamples(db)
+                        }
+                        third.forEach(db::execSQL)
+                        lastFromSamples(db)
                         db.version = VERSION
                         db.setTransactionSuccessful()
                     } finally {

@@ -2,15 +2,29 @@ package com.veszelovszki.car
 
 import android.Manifest
 import android.app.Application
+import android.app.Activity
+import android.app.AlertDialog
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
+import android.location.Location
+import android.location.LocationManager
+import android.os.Looper
 import android.os.SystemClock
 import com.google.android.gms.common.internal.safeparcel.SafeParcelableSerializer
 import com.google.android.gms.location.ActivityTransitionEvent
 import com.google.android.gms.location.ActivityTransitionResult
 import com.google.android.gms.location.DetectedActivity
+import com.veszelovszki.car.core.Fix
+import com.veszelovszki.car.core.Locator
+import com.veszelovszki.car.core.Parking
+import com.veszelovszki.car.core.ParkingRecord
+import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Reading
+import com.veszelovszki.car.core.Spot
+import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
 import com.veszelovszki.car.elm.ElmEvent
 import org.json.JSONArray
@@ -27,7 +41,11 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
+import java.time.Duration
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class LifecycleTest {
@@ -193,5 +211,142 @@ class LifecycleTest {
     @Test fun `without the permission, the state says why it can't start by itself`() {
         VehicleWatch.register(app)
         assertEquals("no-permission", JSONObject(AppState.toJson(2_000)).getString("autoStart"))
+    }
+
+    private val fine = Manifest.permission.ACCESS_FINE_LOCATION
+    private val coarse = Manifest.permission.ACCESS_COARSE_LOCATION
+    private val always = Manifest.permission.ACCESS_BACKGROUND_LOCATION
+
+    @Test fun `the location's state names what's missing`() {
+        assertEquals(LocationAccess.NO_PERMISSION, LocationAccess.of(app))
+        shadowOf(app).grantPermissions(coarse)
+        assertEquals(LocationAccess.NOT_PRECISE, LocationAccess.of(app))
+        shadowOf(app).grantPermissions(fine)
+        assertEquals(LocationAccess.NOT_ALWAYS, LocationAccess.of(app))
+        shadowOf(app).grantPermissions(always)
+        val manager = app.getSystemService(LocationManager::class.java)
+        shadowOf(manager).setLocationEnabled(false)
+        assertEquals(LocationAccess.OFF, LocationAccess.of(app))
+        shadowOf(manager).setLocationEnabled(true)
+        assertEquals(LocationAccess.ON, LocationAccess.of(app))
+    }
+
+    @Test fun `the location is asked for once, in two steps`() {
+        shadowOf(app).grantPermissions(Manifest.permission.ACTIVITY_RECOGNITION)
+        AppState.setLink(Phase.STOPPED)
+        fun open() = Robolectric.buildActivity(MainActivity::class.java).setup().also {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(16))
+        }
+        ShadowAlertDialog.reset()
+        val controller = open()
+        val activity = controller.get()
+        fun requested() = shadowOf(activity).lastRequestedPermission.requestedPermissions.toList()
+        val first = ShadowAlertDialog.getLatestAlertDialog()
+        assertEquals("Remember where the car is parked?", shadowOf(first).title)
+        first.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals("never together with the background one, or Android ignores both", listOf(fine, coarse), requested())
+
+        shadowOf(app).grantPermissions(fine, coarse)
+        activity.onRequestPermissionsResult(5, arrayOf(fine, coarse), intArrayOf(0, 0))
+        val second = ShadowAlertDialog.getLatestAlertDialog()
+        assertEquals("One more step", shadowOf(second).title)
+        second.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals(listOf(always), requested())
+        controller.pause().stop().destroy()
+
+        shadowOf(app).denyPermissions(fine, coarse)
+        ShadowAlertDialog.reset()
+        open().pause().stop().destroy()
+        assertNull("only once", ShadowAlertDialog.getLatestAlertDialog())
+    }
+
+    @Test fun `only the page gets the spot`() {
+        val spot = Spot(51.508, -0.1281, 12.0)
+        AppState.parking = Parking(PhoneClock, PhoneLocator(app), ParkingRecord(1_000, isStill = true, spot), 0, null, save = {})
+        val page = JSONObject(AppState.toJson(2_000, withSpot = true)).getJSONObject("parked")
+        assertEquals(1_000, page.getLong("at"))
+        val fields = page.getJSONObject("spot")
+        assertEquals(listOf(51.508, -0.1281, 12.0), listOf("lat", "lon", "radiusM").map(fields::getDouble))
+        assertFalse(JSONObject(AppState.toJson(2_000)).getJSONObject("parked").has("spot"))
+        AppState.parking!!.live()
+        assertFalse(JSONObject(AppState.toJson(2_000, withSpot = true)).has("parked"))
+        assertFalse(AppState.lastLines(500).any { "51.5" in it })
+        AppState.parking = null
+    }
+
+    @Test fun `walking directions open Google Maps, or whatever there is`() {
+        val spot = Spot(51.508, -0.1281, 12.0)
+        val activity = Robolectric.buildActivity(Activity::class.java).get()
+        Directions.open(activity, spot)
+        val maps = shadowOf(app).nextStartedActivity
+        assertEquals("com.google.android.apps.maps", maps.`package`)
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=51.508000,-0.128100&travelmode=walking", maps.dataString)
+
+        shadowOf(app).checkActivities(true)
+        val any = ComponentName("some.maps", "Map")
+        shadowOf(app.packageManager).addActivityIfNotPresent(any)
+        shadowOf(app.packageManager).addIntentFilterForActivity(any, IntentFilter(Intent.ACTION_VIEW).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addDataScheme("geo")
+        })
+        Directions.open(activity, spot)
+        assertEquals("geo:51.508000,-0.128100?q=51.508000,-0.128100", shadowOf(app).nextStartedActivity.dataString)
+        assertFalse(AppState.lastLines(500).any { "51.5" in it })
+    }
+
+    @Test fun `the phone's own location reaches the parking, and only while it listens`() {
+        shadowOf(app).grantPermissions(fine, coarse, always)
+        val manager = app.getSystemService(LocationManager::class.java)
+        shadowOf(manager).setLocationEnabled(true)
+        shadowOf(manager).setProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        val fixes = LinkedBlockingQueue<Fix>()
+        val locator = PhoneLocator(app)
+        fun place() = shadowOf(manager).simulateLocation(Location(LocationManager.GPS_PROVIDER).apply {
+            latitude = 51.508; longitude = -0.1281; accuracy = 5f
+            time = System.currentTimeMillis(); elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        })
+        locator.listen(30_000) { fixes += it }
+        place()
+        assertEquals(5.0, fixes.poll(5, TimeUnit.SECONDS)!!.accuracyM, 0.0)
+        locator.stop()
+        SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 5_000)
+        place()
+        assertNull(fixes.poll(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test fun `values from an earlier run come back with their own time and tier`() {
+        val car = Car.get(app)
+        val ts = 1_798_473_700_000
+        car.store.record(ts, listOf(Reading("fuel_pct", num = 60.0), Reading("fault_codes", text = "")))
+        car.recall()
+        val signals = JSONObject(AppState.toJson(ts + 86_400_000)).getJSONObject("signals")
+        assertEquals("""slow $ts""", signals.getJSONObject("fuel_pct").run { "${getString("tier")} ${getLong("ts")}" })
+        assertEquals("", signals.getJSONObject("fault_codes").getString("text"))
+    }
+
+    @Test fun `the end of a session parks a standing car, and never one that was lost on the road`() {
+        val store = Store.open(File.createTempFile("samples", ".db").also { it.delete(); it.deleteOnExit() }) {}
+        val nowhere = object : Locator {
+            override fun listen(forMs: Long, onFix: (Fix) -> Unit) {}
+            override fun stop() {}
+        }
+        val parking = Parking(PhoneClock, nowhere, store.parking(), 0, null, store::save)
+        fun session(vararg speeds: Int, end: (Recorder) -> Unit) = Recorder(store, parking).let { recorder ->
+            recorder.live(false) // Every session starts like this.
+            recorder.live(true)
+            for (kmh in speeds) recorder.readings(1_000, Tier.fast, listOf(Reading("speed_kmh", num = kmh.toDouble())))
+            end(recorder)
+            recorder.closed(wasLost = true)
+            parking.parked
+        }
+        assertNull(session(40, 40) {})
+        assertNotNull(session(40, 0) { it.live(false) })
+        assertNotNull(session(0) {})
+        assertNull(session(0, 40) {})
+        assertNotNull(session(40, 0) {})
+        AppState.setLink(Phase.STOPPED)
+        store.close()
     }
 }

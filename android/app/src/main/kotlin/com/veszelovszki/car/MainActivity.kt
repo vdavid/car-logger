@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -23,6 +24,8 @@ import android.webkit.WebViewClient
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.webkit.WebViewAssetLoader
+import com.veszelovszki.car.core.Store
+import com.veszelovszki.car.core.Tile
 import java.io.ByteArrayInputStream
 import kotlin.concurrent.thread
 
@@ -43,14 +46,20 @@ class MainActivity : Activity() {
     private val closeSettings = OnBackInvokedCallback { web?.evaluateJavascript("window.car?.back()", null) }
     private var settingsOpen = false
 
+    /** The app's own explanation before one of Android's questions. */
+    private var question: AlertDialog? = null
+    private var requestedAt = 0L
+
     private val push = object : Runnable {
         override fun run() {
             val now = SystemClock.elapsedRealtime()
+            // Nothing asks for a tap on the road. The settings still have it.
+            if (AppState.link.phase == Phase.LIVE) question?.dismiss()
             // Once a second even without news, since the page judges ages by the phone's clock.
             if (pageReady && (AppState.version != pushedVersion || now - pushedAt >= 1_000)) {
                 pushedVersion = AppState.version
                 pushedAt = now
-                web?.evaluateJavascript("window.car?.receive(${AppState.toJson(System.currentTimeMillis())})", null)
+                web?.evaluateJavascript("window.car?.receive(${AppState.toJson(System.currentTimeMillis(), withSpot = true)})", null)
             }
             // A running trip changes all the time, and nobody watches it that closely.
             if (pageReady && (pushedTrips == null || now - tripsAt >= TRIPS_EVERY_MS)) {
@@ -88,6 +97,7 @@ class MainActivity : Activity() {
         }
         if (canConnect() && !disconnected) connect()
         VehicleWatch.register(this)
+        AppState.location = LocationAccess.of(this)
         handler.postDelayed(askQuestions, ASK_AFTER_MS)
         web?.onResume()
         handler.post(push)
@@ -102,6 +112,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        question?.dismiss()
         web?.destroy()
         web = null
         super.onDestroy()
@@ -124,9 +135,9 @@ class MainActivity : Activity() {
         }
         page.addJavascriptInterface(Bridge(), "CarNative")
         page.webViewClient = object : WebViewClient() {
-            /** Answers everything itself, so no request ever reaches the network. */
+            /** Answers everything itself, so the page never reaches the network. The map's tiles come from [mapTile]. */
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
-                loader.shouldInterceptRequest(request.url)?.takeIf { it.data != null }
+                mapTile(request.url) ?: loader.shouldInterceptRequest(request.url)?.takeIf { it.data != null }
                     ?: WebResourceResponse("text/plain", "utf-8", 404, "Not in the app", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
@@ -144,6 +155,14 @@ class MainActivity : Activity() {
         web = page
         setContentView(page)
         page.loadUrl(PAGE)
+    }
+
+    /** Only around the car, and only while someone looks: the tile server's rules forbid anything else. */
+    private fun mapTile(url: Uri): WebResourceResponse? {
+        val tile = Tile.parse(url.path)?.takeIf { url.host == WebViewAssetLoader.DEFAULT_DOMAIN } ?: return null
+        val spot = AppState.parking?.parked?.spot
+        if (!isVisible || spot == null || !tile.isAround(spot)) return null
+        return AppState.tiles?.get(tile)?.let { WebResourceResponse("image/png", null, ByteArrayInputStream(it)) }
     }
 
     /** Exactly the methods in docs/architecture.md. They arrive on the WebView's own thread. */
@@ -177,6 +196,21 @@ class MainActivity : Activity() {
         @JavascriptInterface fun sendNow() = this@MainActivity.sendNow()
 
         @JavascriptInterface fun fixAutoStart() = runOnUiThread { this@MainActivity.fixAutoStart() }
+
+        @JavascriptInterface fun fixLocation() = runOnUiThread { this@MainActivity.fixLocation() }
+
+        /** The page can't choose where to. */
+        @JavascriptInterface fun openDirections() = runOnUiThread {
+            AppState.parking?.parked?.spot?.let { Directions.open(this@MainActivity, it) }
+        }
+
+        @JavascriptInterface fun openMapCredit() = runOnUiThread {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MAP_CREDIT)))
+            } catch (_: ActivityNotFoundException) {
+                AppState.log("No browser for $MAP_CREDIT")
+            }
+        }
 
         @JavascriptInterface fun openLog() = runOnUiThread {
             startActivity(Intent(this@MainActivity, LogActivity::class.java))
@@ -218,15 +252,22 @@ class MainActivity : Activity() {
      * means that nobody's driving.
      */
     private val askQuestions = Runnable {
-        if (!canConnect() || AppState.link.phase == Phase.LIVE) return@Runnable
-        if (!AdapterLink.askOnce(this)) askAboutVehicles()
+        if (!canConnect() || mayBeDriving()) return@Runnable
+        if (!AdapterLink.askOnce(this) && !askAboutVehicles()) askAboutLocation()
     }
 
-    private fun askAboutVehicles() {
+    /** The adapter can drop out on the road. A car that's off says so by being silent while the adapter answers. */
+    private fun mayBeDriving() = when (AppState.link.phase) {
+        Phase.LIVE -> true
+        Phase.ADAPTER_ONLY -> false
+        else -> System.currentTimeMillis() - (AppState.store?.lastAnswerAt ?: 0) in 0..Store.TRIP_GAP_MS
+    }
+
+    private fun askAboutVehicles(): Boolean {
         val prefs = getSharedPreferences("app", MODE_PRIVATE)
-        if (VehicleWatch.isAllowed(this) || prefs.getBoolean(ASKED_ACTIVITY, false)) return
+        if (VehicleWatch.isAllowed(this) || prefs.getBoolean(ASKED_ACTIVITY, false)) return false
         prefs.edit().putBoolean(ASKED_ACTIVITY, true).apply()
-        AlertDialog.Builder(this)
+        question = AlertDialog.Builder(this)
             .setTitle("Start by itself when you drive?")
             .setMessage(
                 "Android can tell the app when you're in a vehicle, and then it looks for the car for five minutes. " +
@@ -237,12 +278,68 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Not now", null)
             .show()
+        return true
+    }
+
+    /** Android wants two steps: the location at all, and then "all the time", on a page of its settings. */
+    private fun askAboutLocation() {
+        val prefs = getSharedPreferences("app", MODE_PRIVATE)
+        if (LocationAccess.of(this) != LocationAccess.NO_PERMISSION || prefs.getBoolean(ASKED_LOCATION, false)) return
+        prefs.edit().putBoolean(ASKED_LOCATION, true).apply()
+        question = AlertDialog.Builder(this)
+            .setTitle("Remember where the car is parked?")
+            .setMessage(
+                "The app can note the phone’s location at the end of a drive, and show the spot on a small map. It only looks when " +
+                    "the car slows down or stops.\n\nThe spot stays on this phone. The map around it comes from OpenStreetMap.",
+            )
+            .setPositiveButton("Continue") { _, _ -> request(PLACE, ASK_LOCATION) }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    private fun askForAlways() {
+        val always = packageManager.backgroundPermissionOptionLabel
+        question = AlertDialog.Builder(this)
+            .setTitle("One more step")
+            .setMessage("Most drives end with the app closed. So on the next page, pick “$always”.")
+            .setPositiveButton("Continue") { _, _ ->
+                request(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), ASK_ALWAYS)
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    private fun fixLocation() {
+        getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean(ASKED_LOCATION, true).apply()
+        when (LocationAccess.of(this)) {
+            LocationAccess.NO_PERMISSION, LocationAccess.NOT_PRECISE -> request(PLACE, ASK_LOCATION)
+            LocationAccess.NOT_ALWAYS -> askForAlways()
+            LocationAccess.OFF -> startActivity(Intent(AndroidSettings.ACTION_LOCATION_SOURCE_SETTINGS))
+            LocationAccess.ON -> AppState.location = LocationAccess.ON
+        }
+    }
+
+    private fun request(permissions: Array<String>, code: Int) {
+        requestedAt = SystemClock.elapsedRealtime()
+        requestPermissions(permissions, code)
+    }
+
+    private fun locationAnswered(requestCode: Int) {
+        val access = LocationAccess.of(this)
+        AppState.location = access
+        AppState.log("Location: ${access.word}")
+        when {
+            access == LocationAccess.ON || access == LocationAccess.OFF || AppState.link.phase == Phase.LIVE -> {}
+            access == LocationAccess.NOT_ALWAYS && requestCode == ASK_LOCATION -> askForAlways()
+            // An answer this fast is Android's own: after two refusals it stops asking, and only its settings page helps.
+            SystemClock.elapsedRealtime() - requestedAt < NOBODY_ASKED_MS -> openAppSettings()
+        }
     }
 
     @Deprecated("The replacement needs a library")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (AppState.link.phase != Phase.LIVE) askAboutVehicles()
+        if (!mayBeDriving() && !askAboutVehicles()) askAboutLocation()
     }
 
     private fun canConnect() =
@@ -263,6 +360,10 @@ class MainActivity : Activity() {
             ) openAppSettings()
             return
         }
+        if (requestCode == ASK_LOCATION || requestCode == ASK_ALWAYS) {
+            if (grantResults.isNotEmpty()) locationAnswered(requestCode)
+            return
+        }
         if (canConnect()) return connect()
         AppState.setLink(Phase.NO_PERMISSION)
         // After two refusals Android stops asking, and only its settings page helps.
@@ -278,6 +379,12 @@ class MainActivity : Activity() {
         private const val PAGE = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/index.html"
         private const val ASK_ACTIVITY = 3
         private const val FIX_ACTIVITY = 4
+        private const val ASK_LOCATION = 5
+        private const val ASK_ALWAYS = 6
+        private const val NOBODY_ASKED_MS = 400L
+        private val PLACE = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        private const val ASKED_LOCATION = "asked_about_location"
+        private const val MAP_CREDIT = "https://www.openstreetmap.org/copyright"
         private const val ASKED_ACTIVITY = "asked_about_vehicles"
         private const val ASK_AFTER_MS = 15_000L
         private const val PUSH_EVERY_MS = 200L

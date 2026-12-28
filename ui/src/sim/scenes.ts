@@ -65,6 +65,7 @@ function make(
 		app: { version: releases[0].version, built: '2026-12-28' },
 		settings: { keepScreenOn: true, learnDoors: true },
 		autoStart: 'on',
+		location: 'on',
 		...rest
 	};
 }
@@ -106,6 +107,12 @@ const everything: Values = {
 	tire_rr_bar: 2.1,
 	parking_brake: 'off'
 };
+/** Trafalgar Square, London: made up, like every place in this repo. */
+const square = (at: number, radiusM = 12) => ({
+	at,
+	spot: { lat: 51.508, lon: -0.1281, radiusM }
+});
+const away = { detail: 'The car isn’t nearby.' };
 const without = (values: Values, keys: string[]): Values =>
 	Object.fromEntries(Object.entries(values).filter(([key]) => !keys.includes(key)));
 const closed: Values = Object.fromEntries(openings.map(({ key }) => [key, 'closed']));
@@ -200,11 +207,49 @@ export type SceneMaker = (t: number, now: number) => CarState | null;
 export const scenes: Record<string, SceneMaker> = {
 	starting: () => null,
 	'no-permission': (_, now) => make(now, 'no-permission', {}, { upload: { pending: 0 } }),
-	'bluetooth-off': (_, now) => make(now, 'bluetooth-off', ready, { age: 14 * hour }),
+	'bluetooth-off': (_, now) =>
+		make(now, 'bluetooth-off', ready, { age: 14 * hour, parked: square(now - 14 * hour) }),
 	'not-paired': (_, now) => make(now, 'not-paired', {}, { upload: { pending: 0 } }),
 	connecting: (_, now) => make(now, 'connecting', ready, { age: 14 * hour }),
-	'adapter-only': (_, now) => make(now, 'adapter-only', ready, { age: 26 * minute }),
-	stopped: (_, now) => make(now, 'stopped', ready, { age: 2 * hour }),
+	'adapter-only': (_, now) =>
+		make(now, 'adapter-only', ready, { age: 5 * minute, parked: square(now - 5 * minute, 9) }),
+	/** Where the car is, and how it was: the screen without the car. */
+	parked: (_, now) =>
+		make(now, 'stopped', ready, { ...away, age: 3 * hour, parked: square(now - 3 * hour) }),
+	'parked-looking': (_, now) =>
+		make(now, 'connecting', ready, {
+			age: 3 * hour,
+			detail: 'The adapter didn’t answer. It’s probably out of range.',
+			parked: square(now - 3 * hour)
+		}),
+	/** The dev server has no tiles for a scene called this. */
+	'parked-no-tiles': (_, now) =>
+		make(now, 'stopped', ready, { ...away, age: 3 * hour, parked: square(now - 3 * hour) }),
+	/** A garage without GPS. */
+	'parked-rough': (_, now) =>
+		make(now, 'stopped', real, { ...away, age: 3 * hour, parked: square(now - 3 * hour, 143) }),
+	/** The location is allowed, and still nobody knows. */
+	'parked-no-spot': (_, now) =>
+		make(now, 'stopped', ready, { ...away, age: 3 * hour, parked: { at: now - 3 * hour } }),
+	'parked-no-location': (_, now) =>
+		make(now, 'stopped', ready, {
+			...away,
+			age: 3 * hour,
+			parked: { at: now - 3 * hour },
+			location: 'no-permission'
+		}),
+	/** Three weeks on, with codes from back then. */
+	'parked-faults': (_, now) =>
+		make(
+			now,
+			'stopped',
+			{ ...ready, mil: 'on', fault_count: 1, fault_codes: 'P0A80' },
+			{ ...away, age: 21 * 24 * hour, parked: square(now - 21 * 24 * hour) }
+		),
+	/** The link went on the road and never came back, so it isn't parked as far as anyone knows. */
+	'lost-for-good': (_, now) => make(now, 'stopped', ready, { ...away, age: 2 * hour }),
+	fresh: (_, now) =>
+		make(now, 'stopped', {}, { ...away, upload: { pending: 0 }, location: 'no-permission' }),
 	/** After an app start away from the car, the total km is all it remembers. */
 	'away-connecting': (_, now) =>
 		make(now, 'connecting', kmOnly, {
@@ -224,6 +269,7 @@ export const scenes: Record<string, SceneMaker> = {
 			age: 14 * hour,
 			detail: 'The car isn’t nearby.',
 			autoStart: 'no-permission',
+			location: 'not-always',
 			learningPaused: true,
 			upload: {
 				pending: 148_210,
@@ -271,7 +317,7 @@ export const scenes: Record<string, SceneMaker> = {
 	},
 	everything: (t, now) =>
 		make(now, 'live', { ...everything, ...closed }, { trip: trip(now, t, 23) }),
-	parked: (t, now) => make(now, 'live', { ...ready, ...closed }, { trip: trip(now, t, 23) }),
+	'parked-live': (t, now) => make(now, 'live', { ...ready, ...closed }, { trip: trip(now, t, 23) }),
 	city: (t, now) => make(now, 'live', { ...ready, ...city(t) }, { trip: trip(now, t, 6) }),
 	motorway: (t, now) =>
 		make(

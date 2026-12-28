@@ -4,6 +4,8 @@ import com.veszelovszki.car.core.Candidates
 import com.veszelovszki.car.core.Capture
 import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.core.Catalog
+import com.veszelovszki.car.core.MapTiles
+import com.veszelovszki.car.core.Parking
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
@@ -44,12 +46,17 @@ object AppState {
     @Volatile var captures: CaptureLog? = null
     @Volatile var catalog: Catalog? = null
     @Volatile var candidates: Candidates? = null
+    @Volatile var parking: Parking? = null
+    @Volatile var tiles: MapTiles? = null
 
     /** The running service's. */
     @Volatile var capture: Capture? = null
 
     /** Whether the app starts by itself. Null until Android answered. */
     @Volatile var autoStart: AutoStart? = null
+
+    /** Null until somebody looked. */
+    @Volatile var location: LocationAccess? = null
 
     /** Rises with every change the UI would show. */
     @Volatile var version = 0L
@@ -80,9 +87,15 @@ object AppState {
         if (signals.putIfAbsent(reading.key, Live(reading, ts, tier)) == null) version++
     }
 
-    /** The bridge's `CarState`. */
+    /** Something outside of here changed that the UI shows. */
     @Synchronized
-    fun toJson(now: Long): String {
+    fun touch() {
+        version++
+    }
+
+    /** The bridge's `CarState`. The parking spot is for the page only, so it takes asking for: nothing else may leave with it. */
+    @Synchronized
+    fun toJson(now: Long, withSpot: Boolean = false): String {
         val store = store
         val uploader = uploader
         val refused = store?.refused ?: 0
@@ -102,6 +115,11 @@ object AppState {
             "settings" to mapOf("keepScreenOn" to Settings.keepScreenOn, "learnDoors" to Settings.learnDoors),
             *listOfNotNull(
                 autoStart?.let { "autoStart" to it.word },
+                location?.let { "location" to it.word },
+                parking?.parked?.let { parked ->
+                    val spot = parked.spot?.takeIf { withSpot }
+                    "parked" to present("at" to parked.at, "spot" to spot?.let { mapOf("lat" to it.lat, "lon" to it.lon, "radiusM" to it.radiusM) })
+                },
                 if (capture?.isOff == true) "learningPaused" to true else null,
             ).toTypedArray(),
             *listOfNotNull(trip?.let {

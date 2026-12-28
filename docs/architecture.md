@@ -61,14 +61,18 @@ Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local
 
 ## UI bridge
 
-The page is served from the APK (`https://appassets.androidplatform.net/`), with all other network requests blocked.
+The page is served from the APK (`https://appassets.androidplatform.net/`), with all other network requests blocked. `tiles/{z}/{x}/{y}.png` on that address
+is the map: the native side answers it from its cache or from OpenStreetMap, only for zooms 14 to 16, at most two tiles from `parked.spot`, and only while the
+app is on the screen. Otherwise it's a 404.
 
 - Native to page: `window.car.receive(state)` with the whole state, at most five times a second. `window.car.back()`: Android's Back, sent only
   while something is open that it can close (`settingsOpen(true)`). It closes one step: the Software page leads to the settings, and those out.
 - Page to native: `window.CarNative.ready()`, `.connect()`, `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)` (right now, which
   the page decides from the state).
 - From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors', bool)` (kept on the phone, comes back in the state),
-  `.sendNow()`, `.fixAutoStart()` (asks for the permission, or registers again), `.openLog()`.
+  `.sendNow()`, `.fixAutoStart()` (asks for the permission, or registers again), `.fixLocation()` (goes wherever `location`'s missing piece can be
+  fixed), `.openLog()`.
+- From the map: `.openDirections()` (walking, to `parked.spot`) and `.openMapCredit()`. The page passes no address, so it can't choose one.
 
 ```ts
 interface CarState {
@@ -85,11 +89,20 @@ interface CarState {
   settings: { keepScreenOn: boolean; learnDoors: boolean }
   autoStart?: 'on' | 'off' | 'no-permission' // starts by itself in a vehicle; missing until Android answered
   learningPaused?: boolean          // listening went wrong, so it's off until the service starts again
+  parked?: {                        // missing while the car answers, and when nobody knows (lost on the road)
+    at: number
+    spot?: { lat: number; lon: number; radiusM: number }  // the car is within radiusM of it; missing without a good location
+  }
+  location?: 'on' | 'not-always' | 'not-precise' | 'no-permission' | 'off'  // may the app note the spot; missing until it looked
 }
 ```
 
 `adapter-only` means the adapter answers and the car doesn't (ignition off).
-After an app start, `odometer_km` holds the last accepted reading from earlier runs, with its real `ts`, so it shows as old. No other signal does.
+After an app start, `odometer_km` holds the last accepted reading from earlier runs, with its real `ts`, so it shows as old. So do the charge, the fuel, and what
+Service checks (`LAST_VALUES` in `Store.kt`). No other signal does.
+
+**The parking spot never leaves the phone.** It's in the page's state only: the debug server's `STATE` has `parked` without it, and it's never a sample, a log line,
+or a capture. Two things tell others roughly where it is, both because David looks: the map's tiles come from OpenStreetMap, and directions open in a map app.
 
 ## Passive capture
 

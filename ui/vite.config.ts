@@ -1,5 +1,6 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
+import { placeholderTile } from './src/sim/tiles.ts';
 
 // `wasm-unsafe-eval` is for the model's meshopt decoder, a small WebAssembly module inside the bundle.
 const policy =
@@ -19,6 +20,20 @@ export default defineConfig({
 					logger.warn(
 						'\nWARNING: VITE_PLATE is not set, so the car gets blank license plates. Put it in ui/.env.local.\n'
 					);
+			}
+		},
+		{
+			// In the APK, the native side serves the map's tiles. Here they're made up, and one scene has none.
+			name: 'placeholder-tiles',
+			apply: 'serve',
+			configureServer(server) {
+				server.middlewares.use('/tiles', (request, response) => {
+					const tile = request.url?.match(/^\/(\d+)\/(\d+)\/(\d+)\.png/);
+					response.statusCode = tile && !request.headers.referer?.includes('no-tiles') ? 200 : 404;
+					response.setHeader('Content-Type', 'image/svg+xml');
+					const [z, x, y] = (tile ?? []).slice(1).map(Number);
+					response.end(response.statusCode === 200 ? placeholderTile(z, x, y) : '');
+				});
 			}
 		},
 		{

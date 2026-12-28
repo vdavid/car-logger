@@ -1,10 +1,14 @@
 package com.veszelovszki.car
 
 import android.content.Context
+import android.database.SQLException
 import com.veszelovszki.car.core.Baseline
 import com.veszelovszki.car.core.Candidates
 import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.core.Catalog
+import com.veszelovszki.car.core.MapTiles
+import com.veszelovszki.car.core.Parking
+import com.veszelovszki.car.core.ParkingRecord
 import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Store
@@ -20,6 +24,25 @@ class Car private constructor(context: Context) {
     val catalog = Catalog.parse(context.assets.open("signals.json").use { it.readBytes().decodeToString() })
     val candidates = Candidates(store.trials(), AppState::log, store::save)
 
+    val tiles = MapTiles(File(context.cacheDir, "tiles"), BuildConfig.VERSION_NAME, PhoneClock, AppState::log)
+    val parking = Parking(
+        PhoneClock, PhoneLocator(context), store.parking(), store.lastAnswerAt, store.lastOdometer()?.second, ::save, AppState::touch,
+    )
+
+    private fun save(parking: ParkingRecord) = try {
+        store.save(parking)
+    } catch (e: SQLException) { // A full disk. The screen still has it.
+        AppState.log("Couldn't store the parking: ${e.javaClass.simpleName}")
+    }
+
+    private fun tierOf(key: String) = catalog.requests.find { request -> request.signals.any { it.key == key } }?.tier ?: Tier.once
+
+    /** The last known values, for the screens without the car. Their tier decides how soon they stop counting as live. */
+    fun recall() {
+        for ((ts, reading) in store.lastValues()) AppState.recall(ts, tierOf(reading.key), reading)
+        store.lastOdometer()?.let { (ts, km) -> AppState.recall(ts, Tier.once, Reading(Store.ODOMETER, num = km)) }
+    }
+
     companion object {
         private val baseline =
             if (BuildConfig.ODOMETER_BASELINE_KM > 0) Baseline(BuildConfig.ODOMETER_BASELINE_TS, BuildConfig.ODOMETER_BASELINE_KM) else null
@@ -34,7 +57,9 @@ class Car private constructor(context: Context) {
             AppState.captures = it.captures
             AppState.catalog = it.catalog
             AppState.candidates = it.candidates
-            it.store.lastOdometer()?.let { (ts, km) -> AppState.recall(ts, Tier.once, Reading(Store.ODOMETER, num = km)) }
+            AppState.tiles = it.tiles
+            AppState.parking = it.parking
+            it.recall()
         }
     }
 }

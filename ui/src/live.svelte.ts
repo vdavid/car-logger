@@ -3,7 +3,7 @@ import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/e
 import { nextMode, parked, type Mode } from './logic/mode';
 import { choose, firstScreen, navigate, type Navigation, type ScreenName } from './logic/navigate';
 import { packVolts } from './logic/power';
-import { clock, liveNum, read } from './logic/reading';
+import { clock, lastKnown, liveNum, read } from './logic/reading';
 import { screenFor } from './logic/screen';
 import { tripsOf } from './logic/trips';
 import { troublesOf } from './logic/troubles';
@@ -20,6 +20,8 @@ export class Live {
 	#receivedAt = 0;
 
 	get = (key: string) => read(this.car, key, this.now);
+	/** The same, but an old value stays, however old. */
+	last = (key: string) => lastKnown(this.car, key, this.now);
 	has = (key: string) => this.get(key).kind !== 'missing';
 
 	driving = $derived(this.mode.driving);

@@ -2,7 +2,7 @@
 	import type { CarState } from './bridge';
 	import type { ModelCredit } from './car/scene';
 	import * as format from './logic/format';
-	import { autoStartLine, screenFor } from './logic/screen';
+	import { autoStartLine, locationLine, screenFor } from './logic/screen';
 	import Switch from './Switch.svelte';
 	import Sheet from './ui/Sheet.svelte';
 
@@ -21,6 +21,7 @@
 	const phase = $derived(car?.link.phase);
 	const upload = $derived(car ? format.upload(car.upload, now) : null);
 	const autoStart = $derived(autoStartLine(car?.autoStart));
+	const location = $derived(locationLine(car?.location));
 	const canStop = $derived(phase && phase !== 'stopped' && phase !== 'no-permission');
 </script>
 
@@ -61,6 +62,16 @@
 				</div>
 				{#if autoStart.fix && !driving}
 					<button class="second" onclick={() => native?.fixAutoStart()}>{autoStart.fix}</button>
+				{/if}
+			</section>
+
+			<section>
+				<div class="words">
+					<h3>Parking spot</h3>
+					<p>{location.text}</p>
+				</div>
+				{#if location.fix && !driving}
+					<button class="second" onclick={() => native?.fixLocation()}>{location.fix}</button>
 				{/if}
 			</section>
 		</div>
@@ -106,8 +117,8 @@
 		<div class="about">
 			<p>
 				The app only reads the car, and changes nothing in it. Dimmed values are old, and what the
-				car doesn’t share isn’t shown. A door the app knows nothing about looks closed on the 3D car.
-				The energy view is simplified: a part of the engine’s power always goes through the
+				car doesn’t share isn’t shown. A door the app knows nothing about looks closed on the 3D
+				car. The energy view is simplified: a part of the engine’s power always goes through the
 				generator and the motor.
 			</p>
 		</div>

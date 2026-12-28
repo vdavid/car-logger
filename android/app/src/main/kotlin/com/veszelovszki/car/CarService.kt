@@ -215,7 +215,8 @@ class CarService : Service() {
 
     private fun runSession(car: Car, onReady: () -> Unit): Poller.End {
         if (AppState.link.phase != Phase.CONNECTING) AppState.setLink(Phase.CONNECTING)
-        val recorder = Recorder(car.store)
+        val recorder = Recorder(car.store, car.parking)
+        var wasLost = true
         try {
             val socket = connector.connect()
             ElmSession(socket.inputStream, socket.outputStream, onEvent = ::record).use { session ->
@@ -229,11 +230,13 @@ class CarService : Service() {
                 uploads?.now()
                 return Poller(session, car.catalog, PhoneClock, recorder, AppState.capture, car.candidates)
                     .run(stop = { stopAsked }, watching = { MainActivity.isVisible })
+                    .also { wasLost = it == Poller.End.ADAPTER_GONE }
             }
         } finally {
             AppState.session = null
             AppState.adapter = null
             connector.close()
+            recorder.closed(wasLost)
             if (recorder.wasLive) hope()
         }
     }

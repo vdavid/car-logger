@@ -23,14 +23,18 @@ export const shownFor: Record<Tier, number> = {
 export type Reading =
 	{ kind: 'missing' } | { kind: 'live' | 'old'; num?: number; text?: string; age: number };
 
+/** The last value, however old it is, for the screens without the car. It's never a live one there. */
+export const lastKnown = (state: CarState | null, key: string, now: number): Reading =>
+	read(state, key, now, true);
+
 /** Without a live link every value is an old one, however recent. */
-export function read(state: CarState | null, key: string, now: number): Reading {
+export function read(state: CarState | null, key: string, now: number, forever = false): Reading {
 	const signal = state?.signals[key];
 	if (!state || !signal) return { kind: 'missing' };
 	if (signal.num === undefined && signal.text === undefined) return { kind: 'missing' };
 	if (signal.num !== undefined && !Number.isFinite(signal.num)) return { kind: 'missing' };
 	const age = Math.max(0, now - signal.ts);
-	if (age > shownFor[signal.tier]) return { kind: 'missing' };
+	if (!forever && age > shownFor[signal.tier]) return { kind: 'missing' };
 	const live = state.link.phase === 'live' && age <= liveFor[signal.tier];
 	return { kind: live ? 'live' : 'old', num: signal.num, text: signal.text, age };
 }

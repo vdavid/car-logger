@@ -16,7 +16,8 @@ const at = {
 };
 const all = [
 	'real-driving real-parked real-driving@energy real-driving@energy+tap real-driving@trips real-parked@trips+first real-parked@service',
-	'starting no-permission not-paired connecting adapter-only away-stopped away-stopped@drive away-stopped@energy away-stopped@service',
+	'starting no-permission not-paired connecting adapter-only bluetooth-off away-stopped away-stopped@drive away-stopped@energy away-stopped@service',
+	'parked parked-looking parked-no-tiles parked-rough parked-no-spot parked-no-location parked-faults parked-faults@service parked@service lost-for-good fresh',
 	'city@drive motorway fault fault@service link-lost link-lost@energy stale-values everything everything@energy open-tailgate open-all',
 	'energy-standing@energy energy-electric@energy energy-engine@energy energy-engine-charging@energy energy-both@energy',
 	'energy-braking@energy energy-coasting@energy energy-warming-up@energy energy-standing-charging@energy energy-stale@energy',
@@ -49,7 +50,7 @@ for (const [shape, width, height] of [
 			`http://127.0.0.1:21873/?scene=${scene}&t=${at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}`
 		);
 		if (screen !== 'trips' && screen !== 'service') {
-			await page.waitForSelector('[data-ready=true]', { timeout: 20_000 });
+			await page.waitForSelector('[data-ready=true]', { state: 'attached', timeout: 20_000 });
 			await page.waitForTimeout(1300);
 		} else await page.waitForSelector('main > *');
 		if (action === 'settings' || action === 'software')
