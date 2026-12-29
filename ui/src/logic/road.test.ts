@@ -70,7 +70,18 @@ describe('the road', () => {
 		expect(lines('faded', 'none')).toEqual([false, false, 'none']);
 		expect(lines('solid', 'orange')).toEqual([true, true, 'right']);
 		// Crossed a while ago, it's a plain line again.
-		expect(lines('solid', 'orange', 3000)).toEqual([true, true, 'none']);
+		expect(lines('solid', 'orange', 2500)).toEqual([true, true, 'none']);
+	});
+	it('drops a lane line after three seconds, however slow its tier', () => {
+		const at = (age: number) => {
+			const state = car({ lane_left: 'solid', lane_right: 'orange' }, age);
+			for (const key of ['lane_left', 'lane_right']) state.signals[key].tier = 'slow';
+			const road = roadOf(state, now);
+			return [road.left, road.right];
+		};
+		expect(at(2900)).toEqual([true, true]);
+		expect(at(3000)).toEqual([false, false]);
+		expect(at(120_000)).toEqual([false, false]);
 	});
 	it('drops the car ahead after two seconds, and beyond 80 m', () => {
 		const lead = (meters: number, age = 0) => roadOf(car({ lead_m: meters }, age), now).lead;

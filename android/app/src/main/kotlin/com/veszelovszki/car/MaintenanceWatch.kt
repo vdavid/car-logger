@@ -19,8 +19,10 @@ import kotlin.concurrent.thread
  * Keeps the snoozes, and one quiet notification while something is overdue: that's what puts the dot on the app's icon, since
  * Android has no dot without a notification. What a task is called goes there and to the page, and into no log.
  */
-class MaintenanceWatch(private val context: Context, private val crm: CrmCopy) {
-    private val prefs = context.getSharedPreferences("maintenance", Context.MODE_PRIVATE)
+class MaintenanceWatch(context: Context, private val crm: CrmCopy) {
+    /** It lives as long as the process, so it must never hold an activity. */
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("maintenance", Context.MODE_PRIVATE)
     private var snoozes: Map<String, Snooze> = Maintenance.read(prefs.getString(SNOOZES, "{}")!!)
 
     /** Null without a CRM. */
@@ -56,22 +58,22 @@ class MaintenanceWatch(private val context: Context, private val crm: CrmCopy) {
         crm.tasks?.let { snoozes = Maintenance.active(it, snoozes, now) }
         prefs.edit().putString(SNOOZES, Maintenance.write(snoozes)).apply()
         val attention = attention(now)
-        val title = attention?.title?.takeIf { Settings.isIconDotOn(context) }
-        val notifications = context.getSystemService(NotificationManager::class.java)
+        val title = attention?.title?.takeIf { Settings.isIconDotOn(appContext) }
+        val notifications = appContext.getSystemService(NotificationManager::class.java)
         if (title == null) notifications.cancel(NOTIFICATION) else notifications.notify(NOTIFICATION, notification(title))
 
-        val alarms = context.getSystemService(AlarmManager::class.java)
+        val alarms = appContext.getSystemService(AlarmManager::class.java)
         val runsOut = broadcast(RUNS_OUT)
         val next = attention?.nextChange
         if (next == null) alarms.cancel(runsOut) else alarms.set(AlarmManager.RTC, next, runsOut)
     }
 
     private fun notification(title: String): Notification {
-        createChannel(context)
+        createChannel(appContext)
         val open = PendingIntent.getActivity(
-            context, 0, Intent(context, MainActivity::class.java).setAction(MainActivity.OPEN_SERVICE), PendingIntent.FLAG_IMMUTABLE,
+            appContext, 0, Intent(appContext, MainActivity::class.java).setAction(MainActivity.OPEN_SERVICE), PendingIntent.FLAG_IMMUTABLE,
         )
-        return Notification.Builder(context, CHANNEL)
+        return Notification.Builder(appContext, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentIntent(open)
@@ -82,7 +84,7 @@ class MaintenanceWatch(private val context: Context, private val crm: CrmCopy) {
     }
 
     private fun broadcast(action: String) = PendingIntent.getBroadcast(
-        context, 0, Intent(context, MaintenanceReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE,
+        appContext, 0, Intent(appContext, MaintenanceReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE,
     )
 
     companion object {
