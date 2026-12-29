@@ -20,6 +20,7 @@
 				? ''
 				: `, ${distance(km).toLowerCase()}`}
 			<small>
+				{live.estimated ? 'Estimated. ' : ''}
 				{result.usual ? `Usually ${number(result.usual.value, 1)}` : 'What made it so'}
 			</small>
 		</span>

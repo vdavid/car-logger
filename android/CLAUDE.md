@@ -38,6 +38,8 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - `FaultCodes`: services 03 and 07 aren't in the catalog, since its signals can't express a list. Empty text only when the ECUs said "none". Silence gives no text, and a line in the log.
 - `TripMeter` works on every reading, before the store skips unchanged ones. The row is saved with each sample, and every 10 s without one, so a crash costs that much. Trips never get deleted.
 - **Fuel** (`Fuel.kt`, [docs/specs/fuel-counter.md](../docs/specs/fuel-counter.md)): `FuelMeter` turns the air flow into liters, and `FuelBook` has them per km of the odometer, for the tank and the check against the pump. What isn't known isn't counted, and the database never holds the pump's factor. Only live readings count: stored samples have too many holes.
+- The battery's km count only while the air flow may be asked for (`PollerEvents.airFlow`) and answers. Alone, they'd look like driving for free.
+- `Candidates.mayAsk` lets the air flow try again minutes after it disturbed the adapter, three times. Everything else rests for the day.
 - While the engine runs, `Poller` asks for the air flow like an everyday medium request, and for the engine load a quarter as often to make room.
 - Version 4 of the database added the trips' fuel and `fuel_by_km`. Its step runs ahead of `tripsFromSamples`, which saves trips the way they are now.
 - Version 3 of the database added `last_values` and `parking`, filled from the samples and trips that were there. `StoreTest` has version 2 as it shipped.

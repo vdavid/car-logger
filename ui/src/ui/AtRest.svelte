@@ -4,7 +4,7 @@
 	import Icon from './Icon.svelte';
 
 	let { live }: { live: Live } = $props();
-	const facts = $derived(restFacts(live.tank, live.season, live.trip));
+	const facts = $derived(restFacts(live.tank, live.season, live.trip, !live.estimated));
 </script>
 
 <dl>

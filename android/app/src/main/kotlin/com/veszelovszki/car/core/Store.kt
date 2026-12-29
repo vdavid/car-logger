@@ -53,6 +53,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
     @Volatile private var odometer: Int? = null
 
     private var meter: TripMeter? = null
+    private var isAirAsked = false
     private val book = FuelBook(storedFuel())
 
     /** The km whose sums aren't in the database yet. */
@@ -84,7 +85,15 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         meter = trip?.let { now -> meterFor(trips.find { it.id == now.id } ?: TripSummary(now.id, now.startedAt, lastAnswer, now.startKm)) }
     }
 
-    private fun meterFor(summary: TripSummary) = TripMeter(summary) { km, burned -> unsavedKm[km] = book.add(km, burned) }
+    private fun meterFor(summary: TripSummary) =
+        TripMeter(summary) { km, burned -> unsavedKm[km] = book.add(km, burned) }.also { it.isAirAsked = isAirAsked }
+
+    /** While nobody can ask for the air flow, no fuel counts. */
+    @Synchronized
+    fun airFlow(isAsked: Boolean) {
+        isAirAsked = isAsked
+        meter?.isAirAsked = isAsked
+    }
 
     /**
      * The bridge's `fuel`. [refuels] come from the CRM. The running trip has none while too much of it is unknown, or while the car never
@@ -94,12 +103,15 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         if (!book.hasSource) return null
         val (factor, isChecked) = book.check(refuels)
         val meter = meter
-        val running = meter?.summary?.takeIf { isLive && meter.isCounted }
+        // In this order: another thread counts, and each summary has at least what the one before had.
+        val countedAt = meter?.takeIf { isLive && it.isCounted }?.countedAt
+        val running = meter?.summary
         val at = odometer
         val tank = if (at == null) null else book.tank(refuels, at)
         return listOfNotNull(
             "checked" to isChecked,
-            running?.let { "trip" to mapOf("liters" to it.fuelL!! * factor, "km" to it.fuelKm!!, "ts" to meter.countedAt!!) },
+            if (countedAt == null || running?.fuelL == null || running.fuelKm == null) null
+            else "trip" to mapOf("liters" to running.fuelL * factor, "km" to running.fuelKm, "ts" to countedAt),
             tank?.let { "tank" to mapOf("on" to it.on, "km" to it.km, "countedKm" to it.counted.km, "liters" to it.counted.liters * factor) },
         ).toMap()
     }
@@ -324,7 +336,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
 
     private fun storedTrips(): List<TripSummary> = db.rawQuery(
         """SELECT id, started_at, last_at, start_km, end_km, max_kmh, moving_ms, electric_ms, soc_start, soc_end,
-            fuel_l, fuel_km, marks, outside_c, coolant_start_c, warm_km, regen_kwh FROM trips ORDER BY started_at DESC LIMIT $MAX_TRIPS""", null,
+            fuel_l, fuel_km, marks, outside_c, coolant_start_c, warm_km, regen_kwh, driven_km FROM trips ORDER BY started_at DESC LIMIT $MAX_TRIPS""", null,
     ).use { row ->
         buildList {
             while (row.moveToNext()) {
@@ -333,7 +345,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
                         row.getString(0), row.getLong(1), row.getLong(2), row.doubleOrNull(3), row.doubleOrNull(4),
                         row.doubleOrNull(5), row.getLong(6), row.getLong(7), row.doubleOrNull(8), row.doubleOrNull(9),
                         row.doubleOrNull(10), row.doubleOrNull(11), marks(row.getString(12)), row.doubleOrNull(13), row.doubleOrNull(14),
-                        row.doubleOrNull(15), row.doubleOrNull(16),
+                        row.doubleOrNull(15), row.doubleOrNull(16), row.doubleOrNull(17),
                     ),
                 )
             }
@@ -411,11 +423,11 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
 
         private fun save(db: SQLiteDatabase, trip: TripSummary) = with(trip) {
             db.execSQL(
-                "INSERT OR REPLACE INTO trips VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO trips VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 arrayOf<Any?>(
                     id, startedAt, lastAt, startKm, endKm, maxKmh, movingMs, electricMs, socStart, socEnd,
                     fuelL, fuelKm, marks.joinToString(" ") { (km, liters) -> "$km:$liters" }.ifEmpty { null },
-                    outsideC, coolantStartC, warmKm, regenKwh,
+                    outsideC, coolantStartC, warmKm, regenKwh, drivenKm,
                 ),
             )
         }
@@ -427,7 +439,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         }
 
         /** Version 4: the fuel. Older trips never have any. */
-        private val fourth = listOf("fuel_l", "fuel_km", "marks", "outside_c", "coolant_start_c", "warm_km", "regen_kwh")
+        private val fourth = listOf("fuel_l", "fuel_km", "marks", "outside_c", "coolant_start_c", "warm_km", "regen_kwh", "driven_km")
             .map { "ALTER TABLE trips ADD COLUMN $it ${if (it == "marks") "TEXT" else "REAL"}" } +
             "CREATE TABLE fuel_by_km (km INTEGER PRIMARY KEY, liters REAL NOT NULL, counted_km REAL NOT NULL)"
 

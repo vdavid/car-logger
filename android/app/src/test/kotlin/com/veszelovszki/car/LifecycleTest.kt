@@ -219,6 +219,7 @@ class LifecycleTest {
         val before = AppState.store
         AppState.store = store
         try {
+            store.airFlow(isAsked = true)
             store.record(1_000, listOf(Reading("odometer_km", num = 52_000.0)))
             repeat(20) {
                 store.record(1_000L * it + 1_000, listOf(Reading("rpm", num = 1_700.0), Reading("maf_g_s", num = 9.0), Reading("speed_kmh", num = 60.0)))

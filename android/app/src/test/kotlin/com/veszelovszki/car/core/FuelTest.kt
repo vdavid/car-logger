@@ -61,6 +61,31 @@ class FuelTest {
         assertEquals(5.0, meter.drivenKm, 0.03)
     }
 
+    @Test fun `while nobody can ask for the air flow, the battery's km don't count either`() {
+        drive(300, 60.0, 1_700.0, 9.0)
+        val before = total
+        meter.isAsked = false
+        repeat(5) {
+            drive(60, 60.0, 0.0, null)
+            drive(60, 60.0, 1_700.0, null)
+        }
+        assertEquals("or the average would fall for nothing", before, total)
+        meter.isAsked = true
+        drive(300, 60.0, 1_700.0, 9.0)
+        assertEquals(before.liters / before.km, total.liters / total.km, 0.002)
+    }
+
+    @Test fun `once an engine stretch got lost, the battery's km wait for the next air flow`() {
+        drive(60, 60.0, 1_700.0, 9.0)
+        drive(120, 60.0, 1_700.0, null)
+        val before = total
+        drive(60, 60.0, 0.0, null)
+        assertEquals(before, total)
+        drive(30, 60.0, 1_700.0, 9.0)
+        drive(60, 60.0, 0.0, null)
+        assertEquals(before.km + 1.5, total.km, 0.05)
+    }
+
     @Test fun `a silence and an rpm from before a start are left out`() {
         drive(30, 60.0, 1_700.0, 9.0)
         val before = total
@@ -116,6 +141,19 @@ class FuelTest {
         val half = log.map { if (it.km == 1_500) it.copy(liters = 12.0) else it }
         assertFalse(book().check(half).isChecked)
         assertFalse(FuelBook(emptyMap()).check(log).isChecked)
+    }
+
+    @Test fun `two part-filled tanks check nothing, and one odd tank among good ones doesn't matter`() {
+        // 25 l counted each. Filled up to 85%, then the rest with the next one.
+        fun refuels(vararg liters: Double) = liters.mapIndexed { i, it -> Refuel("2026-0${i + 1}-01", 1_000 + i * 500, it) }
+        fun check(vararg liters: Double) = FuelBook((900 until 4_000).associateWith { Burned(0.05, 1.0) }).check(refuels(30.0, *liters))
+        assertFalse(check(21.5, 28.5).isChecked)
+        assertFalse("one is no comparison", check(26.0).isChecked)
+        assertTrue(check(26.0, 26.5).isChecked)
+        val odd = check(26.0, 21.0, 26.5)
+        assertTrue(odd.isChecked)
+        assertEquals(1.05, odd.factor, 0.001)
+        assertFalse("two of four aren't most", check(26.0, 21.0, 26.5, 30.5).isChecked)
     }
 
     @Test fun `it has a source only once something burned`() {

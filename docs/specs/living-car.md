@@ -129,7 +129,7 @@ Expected, not measured. The formula, the sources, and the pump's correction are 
 - The trip, before the pump has checked it: 5 to 10%. After: 4 to 6% from 5 km on, and more on shorter ones. Mostly the same error for all trips, so comparing them is better than each number.
 - Since the refuel: 2 to 4% once checked. A hole in it adds to that, and it says how much of the way was counted.
 - The liters next to braking and the battery: about a fifth. Hence "about".
-- "Estimated" stands next to the numbers until two full tanks were compared with the pump.
+- "Estimated" stands next to the numbers until two full tanks agreed with the pump. That goes for every screen with a number from the count.
 
 ### Where the modes may come from
 

@@ -3,6 +3,7 @@ package com.veszelovszki.car.core
 import com.veszelovszki.car.elm.ElmSession
 import com.veszelovszki.car.elm.ElmTimeouts
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +41,7 @@ class PaceTest {
     /** The car keeps quiet about these. */
     private var silent = emptySet<String>()
     private var trouble: (String) -> Trouble? = { null }
+    private val airFlow = mutableListOf<Pair<Long, Boolean>>()
     private var stands: () -> Boolean = { false }
 
     private fun Request.name() = "$this"
@@ -74,6 +76,7 @@ class PaceTest {
                 store.record(ts, readings)
                 for (reading in readings) arrived.getOrPut(reading.key) { mutableListOf() } += clock.mono()
             }
+            override fun airFlow(isAsked: Boolean) { airFlow += clock.mono() to isAsked }
             override fun log(line: String) { log += line }
         }
         try {
@@ -277,6 +280,39 @@ class PaceTest {
         assertEquals("$log", listOf(false, true, false, true), live)
         assertTrue("${gaps("7E0 010D").average()}", gaps("7E0 010D").average() <= 1_100)
         assertTrue(otherMedium.all { it == culprit || times(it.name()).isNotEmpty() })
+        store.close()
+    }
+
+    @Test fun `one miss of the air flow costs minutes, not the day, and nobody counts meanwhile`() {
+        proveAll()
+        open("air.db")
+        var hangs = 1
+        trouble = { if (it == "0110" && hangs-- > 0) Trouble.SILENT else null }
+        drive(900) // It ends with the hang.
+        val hung = times(AIR_FLOW).last()
+        airFlow.clear()
+        drive(900)
+        assertFalse("not while it rests", airFlow.first().second)
+        val back = times(AIR_FLOW).first() - hung
+        println("The air flow is back after ${back / 1_000} s")
+        assertTrue("$back", back in 300_000..330_000)
+        assertTrue(airFlow.last().second)
+        store.close()
+    }
+
+    @Test fun `an adapter that hangs on the air flow every time is left alone for the day`() {
+        proveAll()
+        open("hangs.db")
+        trouble = { if (it == "0110") Trouble.SILENT else null }
+        val hung = mutableListOf<Long>()
+        val start = clock.mono()
+        while (clock.mono() - start < 3 * 3_600_000) {
+            drive(600)
+            hung += asked[AIR_FLOW].orEmpty()
+        }
+        println("Hung after ${hung.map { (it - start) / 60_000 }} min")
+        assertEquals("the first one and three more tries", 4, hung.size)
+        assertTrue(hung.zipWithNext { a, b -> b - a }.zipWithNext().all { (a, b) -> b > a * 1.5 })
         store.close()
     }
 

@@ -58,6 +58,7 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **Drive modes stand next to the status line** (`driveMode.ts`, `Modes.svelte`): only what's on, and never normal mode. EV goes together with ECO and PWR.
 - **Consumption** (`consumption.ts`; why it's like this: [living-car.md](../docs/specs/living-car.md), "Drive modes and consumption"): the phone sends sums, and the page subtracts and divides. Without `fuel` in the state, nothing of it shows and the total km keep their size.
 - **Compare a trip only with its like**: similar weather, the same kind of start, and at the same distance (`usualBy`). Tanks compare with the same season (`seasonScale`). A number without a fair comparison has no color.
+- **A number from the count says "estimated"** while `live.estimated`, on every screen. A tank with less than 80% counted is on the Fuel page only (`Tank.sure`).
 - **No gamification**: no points, streaks, badges, or praise. Real numbers only. Braking's kWh never count as good.
 - **"Now" is never zero**: with the engine off it says so, and below about 15 km/h it's liters per hour.
 - **At a red light, `AtRest` takes the total's place at the same height**, so the 3D car doesn't change its size. Not with a warning.

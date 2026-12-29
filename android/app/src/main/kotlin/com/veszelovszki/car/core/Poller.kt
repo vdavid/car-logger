@@ -11,6 +11,9 @@ interface PollerEvents {
     fun answered(ts: Long)
     fun readings(ts: Long, tier: Tier, readings: List<Reading>)
     fun log(line: String)
+
+    /** Whether the car's air flow, which it's known to answer, may be asked for now. First thing in a session, and with each change. */
+    fun airFlow(isAsked: Boolean) {}
 }
 
 /**
@@ -66,6 +69,7 @@ class Poller(
     private val airFlow = untried.find { request -> request.signals.any { it.key == "maf_g_s" } }
     private val engineLoad = everyday.find { request -> request.signals.any { it.key == "engine_load_pct" } }
     private var rpm = 0.0
+    private var toldAirFlow: Boolean? = null
 
     /** Worth another look when the car stops, since it may be off soon. Candidates are too many for that. */
     private val lastLook = everyday.filter { it.tier == Tier.once && it !in FaultCodes.requests && !it.onlyStandingStill }
@@ -133,6 +137,7 @@ class Poller(
         try {
             while (true) {
                 if (session.isClosed) return End.ADAPTER_GONE
+                tellAirFlow()
                 if (stop()) {
                     finish()
                     return End.STOPPED
@@ -201,6 +206,12 @@ class Poller(
 
     /** Without the engine there's no fuel to count, and until the car answered it once, it's a candidate like the others. */
     private fun countsAir() = airFlow != null && rpm > 0 && isProven(airFlow) && mayAsk(airFlow)
+
+    private fun tellAirFlow() {
+        val isAsked = airFlow != null && isProven(airFlow) && candidates.mayAsk(airFlow, clock.wall(), isNeeded = true)
+        if (isAsked != toldAirFlow) events.airFlow(isAsked)
+        toldAirFlow = isAsked
+    }
 
     private fun everyday() = if (countsAir()) everyday + airFlow!! else everyday
 
@@ -307,7 +318,7 @@ class Poller(
     private fun isProven(request: Request) = candidates.of(request).verdict == Verdict.answers
 
     private fun mayAsk(request: Request) =
-        !request.isCandidate || !(oneByOne && unproven.isNotEmpty()) && candidates.of(request).mayAsk(clock.wall())
+        !request.isCandidate || !(oneByOne && unproven.isNotEmpty()) && candidates.mayAsk(request, clock.wall(), isNeeded = request == airFlow)
 
     private fun record(request: Request, outcome: Outcome, raw: String) {
         if (request.isCandidate) candidates.record(request, outcome, moving = stillSince == null, raw, clock.wall())

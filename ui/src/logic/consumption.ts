@@ -14,7 +14,7 @@ const second = 1000;
 /** Below this, an average is mostly about the first corner. */
 export const leastKm = 1;
 /** Counted on less of the way than this, a trip's or a tank's average could be about another drive. */
-const leastCounted = { trip: 0.9, tank: 0.5 };
+const leastCounted = { trip: 0.9, tank: 0.5, sureTank: 0.8 };
 
 const per100 = (liters: number, km: number) => (liters / km) * 100;
 
@@ -123,10 +123,11 @@ export const averageOf = (liters: number | undefined, km: number | undefined) =>
 
 /** A trip's own. Undefined when the fuel was unknown for too much of it. */
 export function tripConsumption(trip: TripSummary): number | undefined {
-	const { fuelL, fuelKm } = trip;
+	const { fuelL, fuelKm, drivenKm } = trip;
 	const length = tripLength(trip);
-	if (fuelKm === undefined) return undefined;
-	// The odometer's length can be a whole km too long.
+	if (fuelKm === undefined || drivenKm === undefined) return undefined;
+	if (fuelKm < drivenKm * leastCounted.trip) return undefined;
+	// Without the adapter, nobody measured the speed either. The odometer's length can be a whole km too long.
 	if (length !== undefined && fuelKm < (length - 1) * leastCounted.trip) return undefined;
 	return averageOf(fuelL, fuelKm);
 }
@@ -138,6 +139,8 @@ export interface Tank {
 	liters: number;
 	/** In percent, when a part of the way is missing. */
 	counted?: number;
+	/** Enough was counted to drive against it. Otherwise it's only an estimate, on the Fuel page. */
+	sure: boolean;
 }
 /** Since the last refuel. Too little of it counted, or too short a way, is none. */
 export function tankOf(fuel: FuelCount | undefined): Tank | undefined {
@@ -150,7 +153,8 @@ export function tankOf(fuel: FuelCount | undefined): Tank | undefined {
 		on: tank.on,
 		km: tank.km,
 		liters: tank.liters,
-		counted: share < 0.95 ? Math.round(share * 100) : undefined
+		counted: share < 0.95 ? Math.round(share * 100) : undefined,
+		sure: share >= leastCounted.sureTank
 	};
 }
 
@@ -237,7 +241,7 @@ export function targetOf(
 	const { coolantStartC } = current ?? {};
 	if (km < 5)
 		return coolantStartC !== undefined && coolantStartC < cold ? { kind: 'cold' } : undefined;
-	return tank && { kind: 'tank', value: tank.value };
+	return tank?.sure ? { kind: 'tank', value: tank.value } : undefined;
 }
 
 export interface Fact {
@@ -251,12 +255,13 @@ export interface Fact {
 export function restFacts(
 	tank: Tank | undefined,
 	season: Scale | undefined,
-	trip: TripSummary | undefined
+	trip: TripSummary | undefined,
+	checked: boolean
 ): Fact[] {
 	const facts: Fact[] = [];
-	if (tank)
+	if (tank?.sure)
 		facts.push({
-			label: 'Since refuel',
+			label: checked ? 'Since refuel' : 'Since refuel, estimated',
 			icon: 'gas-station',
 			value: number(tank.value, 1),
 			unit: 'l/100 km',

@@ -24,10 +24,10 @@
 		/** Counted by the phone since the last refuel. */
 		tank?: Tank;
 		season?: Scale;
-		checked?: boolean;
+		estimated: boolean;
 		oncosts: (currency: string) => void;
 	}
-	let { car, age, tank, season, checked, oncosts }: Props = $props();
+	let { car, age, tank, season, estimated, oncosts }: Props = $props();
 	const first = 5;
 	let all = $state(false);
 	const shown = $derived(all ? car.fuelings : car.fuelings.slice(0, first));
@@ -61,7 +61,7 @@
 						`${number(tank.km)} km`,
 						tank.counted !== undefined && `counted on ${tank.counted}% of the way`,
 						season && `usual in this season: ${number(season.mid, 1)}`,
-						checked === false && 'estimated'
+						(estimated || !tank.sure) && 'estimated'
 					]
 						.filter(Boolean)
 						.join(', ')}

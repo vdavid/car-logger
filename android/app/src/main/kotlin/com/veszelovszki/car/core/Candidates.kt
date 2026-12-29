@@ -89,16 +89,39 @@ class Candidates(known: List<Trial> = emptyList(), private val log: (String) -> 
     @Synchronized
     fun of(request: Request): Trial = "$request".let { trials[it] ?: Trial(it) }
 
+    /** How often in a row a request disturbed the adapter, in this run of the app. */
+    private val disturbances = HashMap<String, Int>()
+
+    /**
+     * Whether it may be asked now. One that disturbed the adapter rests for the day. But one that [isNeeded] and has answered before gets
+     * another try after five, ten, and twenty minutes, since David's adapter now and then hangs for no reason. After the fourth time in a
+     * row, it rests for the day too.
+     */
+    @Synchronized
+    fun mayAsk(request: Request, now: Long, isNeeded: Boolean = false): Boolean {
+        val trial = of(request)
+        if (!isNeeded || trial.verdict != Verdict.answers || trial.mayAsk(now)) return trial.mayAsk(now)
+        val times = disturbances[trial.request] ?: 1 // From before the app started.
+        return times == 0 || times <= RETRIES && now - trial.lastAt !in 0 until (RETRY_MS shl (times - 1))
+    }
+
     @Synchronized
     fun record(request: Request, outcome: Outcome, moving: Boolean, raw: String, now: Long) {
         val before = of(request)
         val after = before.after(outcome, moving, raw, now)
         trials[after.request] = after
+        if (outcome == Outcome.ANSWERED) disturbances[after.request] = 0
+        if (outcome == Outcome.DISTURBED) disturbances.merge(after.request, 1, Int::plus)
         if (after.verdict != before.verdict) log("Candidate $request: ${after.verdict}, last $raw")
         try {
             save(after)
         } catch (e: SQLException) {
             log("Couldn't store how $request did: ${e.message}")
         }
+    }
+
+    private companion object {
+        const val RETRIES = 3
+        const val RETRY_MS = 5 * 60_000L
     }
 }

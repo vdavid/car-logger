@@ -18,7 +18,7 @@
 
 <dl>
 	<div class="trip">
-		<dt>This trip{fuel?.checked === false ? ', estimated' : ''}</dt>
+		<dt>This trip{live.estimated ? ', estimated' : ''}</dt>
 		{#if average === undefined}
 			<dd class="wait">Average from {number(leastKm)} km on</dd>
 		{:else}

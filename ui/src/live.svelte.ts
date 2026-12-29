@@ -76,6 +76,8 @@ export class Live {
 	/** The one that's running. */
 	trip = $derived(this.trips.find(({ running }) => running));
 	tank = $derived(tankOf(this.car?.fuel));
+	/** Until the pump has checked the count, every number from it says that it's an estimate. */
+	estimated = $derived(!this.car?.fuel?.checked);
 	/** What a tank usually takes at this time of the year, from the fuel log. */
 	season = $derived(this.records && seasonScale(this.records.fuelings, this.now));
 	/** At a red light: standing long enough to look, and to not come and go in a queue. */

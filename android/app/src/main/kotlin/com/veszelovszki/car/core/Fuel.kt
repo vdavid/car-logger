@@ -19,7 +19,8 @@ data class Refuel(val on: String, val km: Int, val liters: Double)
  * air one turn takes, which changes less than the flow, and lets rpm say how many turns there were. After a start, a stretch waits for
  * the first air flow. With the engine at 0 rpm it's no fuel, and needs no air flow.
  *
- * What can't be known isn't counted, neither the liters nor the km. Never a guess.
+ * What can't be known isn't counted, neither the liters nor the km. Never a guess. And the km on the battery count only while those with
+ * the engine would too: alone, they'd look like driving for free.
  */
 class FuelMeter(private val counted: (ts: Long, Burned) -> Unit) {
     private class Read(val ts: Long, val num: Double)
@@ -35,6 +36,19 @@ class FuelMeter(private val counted: (ts: Long, Burned) -> Unit) {
     private var waiting: Burned? = null
     private var waitingSince = 0L
     private var waitingUntil = 0L
+
+    /** Whether the air flow gets asked for at all. While it rests, nothing counts. */
+    var isAsked = true
+        set(value) {
+            field = value
+            if (!value) lose()
+        }
+
+    /** A stretch with the engine got lost, so the battery's km wait for the next air flow. */
+    private var lostSome = false
+
+    /** What isn't decided yet. */
+    val waitingKm get() = waiting?.km ?: 0.0
 
     /** By the speed, whether the fuel was known or not. */
     var drivenKm = 0.0
@@ -57,7 +71,9 @@ class FuelMeter(private val counted: (ts: Long, Burned) -> Unit) {
         val turns = rpm?.takeIf { ts - it.ts in 0..FRESH_MS }?.num ?: return
         val next = gramsPerSecond / turns
         if (turns < RUNNING_RPM || next !in PLAUSIBLE) return
+        if (!isAsked) return
         settle(next)
+        lostSome = false
         airPerRpm = Read(ts, next)
     }
 
@@ -67,18 +83,25 @@ class FuelMeter(private val counted: (ts: Long, Burned) -> Unit) {
         val km = from.num * ms / HOUR_MS
         drivenKm += km
         val turns = rpm?.takeIf { ts - it.ts in 0..MAX_GAP_MS }?.num ?: return
+        if (!isAsked) return
         if (turns == 0.0) {
             // It ran too shortly to get an air flow of its own, so the last one has to do.
-            airPerRpm?.let { settle(it.num) }
-            waiting = null
-            return counted(ts, Burned(0.0, km))
+            val last = airPerRpm
+            if (last != null && !lostSome) settle(last.num) else lose()
+            if (!lostSome) counted(ts, Burned(0.0, km))
+            return
         }
-        if (waiting != null && ts - waitingSince > WAIT_MS) waiting = null
+        if (waiting != null && ts - waitingSince > WAIT_MS) lose()
         if (waiting == null) waitingSince = from.ts
         val mixture = lambda?.takeIf { ts - it.ts in 0..LAMBDA_MS && it.num in 0.6..1.4 }?.num ?: 1.0
         waiting = (waiting ?: Burned(0.0, 0.0)) + Burned(turns * LITERS_PER_HOUR / mixture * ms / HOUR_MS, km)
         waitingUntil = ts
         airPerRpm?.takeIf { ts - it.ts in 0..WAIT_MS }?.let { settle(it.num) }
+    }
+
+    private fun lose() {
+        if (waiting != null) lostSome = true
+        waiting = null
     }
 
     private fun settle(air: Double) {
@@ -129,7 +152,10 @@ class FuelBook(known: Map<Int, Burned>) {
     /** From [from] up to [until], without it. */
     private fun sum(from: Int, until: Int) = perKm.subMap(from, until).values.fold(Burned(0.0, 0.0), Burned::plus)
 
-    /** Compares each full tank with what went in at its end. One could be odd, so it takes two, and then the middle of the last five. */
+    /**
+     * Compares each full tank with what went in at its end. Nobody says whether it was filled up, so one number proves nothing: of the
+     * last five, most have to agree, and at least two.
+     */
     fun check(refuels: List<Refuel>): Check {
         checked?.let { (list, check) -> if (list === refuels) return check }
         val factors = refuels.sortedBy { it.km }.zipWithNext().mapNotNull { (from, to) ->
@@ -138,7 +164,8 @@ class FuelBook(known: Map<Int, Burned>) {
             if (km < LEAST_TANK_KM || burned.km < km * COUNTED || burned.liters <= 0) return@mapNotNull null
             (to.liters / (burned.liters * km / burned.km)).takeIf { it in BELIEVABLE }
         }.takeLast(5).sorted()
-        val check = if (factors.size < 2) Check(1.0, false) else Check((factors[(factors.size - 1) / 2] + factors[factors.size / 2]) / 2, true)
+        val agreeing = factors.map { low -> factors.filter { it in low..low * AGREEING } }.maxByOrNull { it.size }.orEmpty()
+        val check = if (agreeing.size < 2 || agreeing.size * 2 <= factors.size) Check(1.0, false) else Check(agreeing.average(), true)
         checked = refuels to check
         return check
     }
@@ -154,6 +181,9 @@ class FuelBook(known: Map<Int, Burned>) {
         const val LEAST_TANK_KM = 150
         const val COUNTED = 0.9
         val BELIEVABLE = 0.8..1.25
+
+        /** The highest over the lowest. Nozzles stop a liter apart, and the count isn't perfect. */
+        const val AGREEING = 1.06
     }
 }
 

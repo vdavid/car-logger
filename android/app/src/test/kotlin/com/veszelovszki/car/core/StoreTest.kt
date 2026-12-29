@@ -240,7 +240,7 @@ class StoreTest {
         assertEquals(live[0], built[0])
         assertTrue("${built[1]}", built[1].movingMs in 115_000..121_000 && built[1].electricMs in 55_000..61_000)
         // Stored samples have too many holes to count fuel.
-        assertEquals(live[1].copy(movingMs = 0, electricMs = 0, lastAt = 0, fuelL = null, fuelKm = null), built[1].copy(movingMs = 0, electricMs = 0, lastAt = 0))
+        assertEquals(live[1].copy(movingMs = 0, electricMs = 0, lastAt = 0, drivenKm = null), built[1].copy(movingMs = 0, electricMs = 0, lastAt = 0))
         assertEquals(live[0].id, store.trip!!.id)
     }
 
@@ -327,12 +327,30 @@ class StoreTest {
         store.record(ts + 400, listOf(Reading("speed_kmh", num = 60.0)))
     }
 
+    @Test fun `a short trip that lost its engine isn't counted, and says how far it really went`() {
+        val store = open()
+        store.airFlow(isAsked = true)
+        store.record(start, km(380_400))
+        // 1.8 km on the battery, then 1.2 km with an engine that nobody could ask.
+        drive(store, start + 1_000, 108, { 60 }, { 0 })
+        store.airFlow(isAsked = false)
+        drive(store, start + 110_000, 72, { 60 }, { 1_700 })
+        val trip = store.trips().single()
+        assertEquals(1.8, trip.fuelKm!!, 0.1)
+        assertEquals(3.0, trip.drivenKm!!, 0.1)
+        assertNull(store.fuel(emptyList(), isLive = true)?.get("trip"))
+        store.close()
+        assertEquals(3.0, open().trips().single().drivenKm!!, 0.1)
+    }
+
     @Test fun `the fuel survives a crash, once, for the trip and for the tank`() {
         val refuels = listOf(Refuel("2026-12-20", 380_390, 30.0))
         var store = open()
+        store.airFlow(isAsked = true)
         store.record(start, km(380_400) + listOf(Reading("coolant_c", num = 8.0)))
         burn(store, start + 1_000, 300)
         store = open(crashCopy(file, File(folder.root, "crash")))
+        store.airFlow(isAsked = true)
         val afterCrash = store.trips().single()
         assertEquals("ten seconds at most are gone", 5.0, afterCrash.fuelKm!!, 0.2)
         assertEquals(listOf(1, 2, 3), afterCrash.marks.map { it.first }.take(3))

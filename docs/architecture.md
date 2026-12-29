@@ -269,6 +269,7 @@ interface TripSummary {
   electricMs: number          // of that, with the engine at 0 rpm
   fuelL?: number              // the counted liters, and the km they're for
   fuelKm?: number
+  drivenKm?: number           // the whole way by the same measure, whether the fuel was known or not
   marks?: [km: number, liters: number][]  // the counted liters at 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200 km
   outsideC?: number           // at the start, like the coolant
   coolantStartC?: number

@@ -46,6 +46,7 @@ export const withFuel = (trips: TripSummary[]): TripSummary[] =>
 		return {
 			...trip,
 			fuelKm: km,
+			drivenKm: km,
 			fuelL: burned(km, foot, cold),
 			marks: marks.filter((at) => at <= km).map((at) => [at, burned(at, foot, cold)]),
 			outsideC: 4 + ((i * 3) % 7) - 3,
@@ -63,6 +64,7 @@ export const summedUp = (
 ) => ({
 	...trip,
 	fuelKm: fuel?.trip?.km,
+	drivenKm: fuel?.trip?.km,
 	fuelL: fuel?.trip?.liters,
 	outsideC: 4,
 	coolantStartC: 7,

@@ -41,6 +41,8 @@ class Recorder(private val store: Store, private val parking: Parking) : PollerE
         AppState.show(ts, tier, believed)
     }
 
+    override fun airFlow(isAsked: Boolean) = store.airFlow(isAsked)
+
     override fun log(line: String) = AppState.log(line)
 
     /** A full disk must not stop the live view. */

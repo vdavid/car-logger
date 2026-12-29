@@ -22,6 +22,8 @@ data class TripSummary(
     val coolantStartC: Double? = null,
     val warmKm: Double? = null,
     val regenKwh: Double? = null,
+    /** By the speed, like [fuelKm], whether the fuel was known or not. */
+    val drivenKm: Double? = null,
 ) {
     /** For the page. Missing values stay missing. Without a [fuelFactor] there's nothing about fuel. */
     fun fields(isRunning: Boolean, fuelFactor: Double? = null): Map<String, Any> = listOfNotNull(
@@ -31,7 +33,7 @@ data class TripSummary(
         socStart?.let { "socStart" to it }, socEnd?.let { "socEnd" to it },
         outsideC?.let { "outsideC" to it }, coolantStartC?.let { "coolantStartC" to it }, regenKwh?.let { "regenKwh" to it },
     ).toMap() + if (fuelFactor == null || fuelL == null || fuelKm == null) emptyMap() else listOfNotNull(
-        "fuelL" to fuelL * fuelFactor, "fuelKm" to fuelKm, warmKm?.let { "warmKm" to it },
+        "fuelL" to fuelL * fuelFactor, "fuelKm" to fuelKm, drivenKm?.let { "drivenKm" to it }, warmKm?.let { "warmKm" to it },
         "marks" to marks.map { (km, liters) -> listOf(km, liters * fuelFactor) },
     ).toMap()
 }
@@ -61,10 +63,13 @@ class TripMeter(
     private var odometer: Double? = null
     private var sinceOdometer = 0.0
     private var unplaced = Burned(0.0, 0.0)
-    private val countedBefore = summary.fuelKm ?: 0.0
+    private val drivenBefore = summary.drivenKm ?: 0.0
 
-    /** Whether the fuel is known for nearly all of the way since this meter started. */
-    val isCounted get() = countedAt != null && (summary.fuelKm ?: 0.0) - countedBefore >= fuel.drivenKm * COUNTED - WAITING_KM
+    /** Whether the fuel is known for nearly all of the way. What still waits for its air flow counts as known. */
+    val isCounted get() = countedAt != null && (summary.fuelKm ?: 0.0) + fuel.waitingKm >= (summary.drivenKm ?: 0.0) * COUNTED
+
+    /** Whether the air flow gets asked for. */
+    var isAirAsked by fuel::isAsked
 
     fun answered(ts: Long) {
         summary = summary.copy(lastAt = ts)
@@ -111,6 +116,7 @@ class TripMeter(
             "hv_current_a" -> regenerate(ts, num)
         }
         fuel.read(ts, reading)
+        if (fuel.drivenKm > 0) summary = summary.copy(drivenKm = drivenBefore + fuel.drivenKm)
     }
 
     private fun count(ts: Long, more: Burned) {
@@ -144,8 +150,6 @@ class TripMeter(
         val MARKS = listOf(1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200)
         private const val COUNTED = 0.9
 
-        /** What may still wait for its air flow at speed. */
-        private const val WAITING_KM = 0.3
         private const val START_MS = 180_000L
         private const val WARM_C = 60.0
         private const val NOMINAL_V = 201.6

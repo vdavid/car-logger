@@ -93,6 +93,8 @@ export interface TripSummary {
 	/** The counted liters, and the km they're for. */
 	fuelL?: number;
 	fuelKm?: number;
+	/** The whole way by the same measure, so `fuelKm` can be a part of it. */
+	drivenKm?: number;
 	/** The counted liters after so many counted km: [1, 0.09], [2, 0.16], … */
 	marks?: [km: number, liters: number][];
 	/** When it started. */

@@ -104,7 +104,8 @@ describe('averages', () => {
 	const count = (more: object): FuelCount => ({ checked: true, tank: { ...tank, ...more } });
 	it('since the refuel are for the counted km, and say when some are missing', () => {
 		expect(tankOf(count({}))).toMatchObject({ value: expect.closeTo(5.64, 2), counted: undefined });
-		expect(tankOf(count({ countedKm: 300 }))?.counted).toBe(75);
+		expect(tankOf(count({ countedKm: 300 }))).toMatchObject({ counted: 75, sure: false });
+		expect(tankOf(count({ countedKm: 330 }))).toMatchObject({ counted: 83, sure: true });
 	});
 	it('since the refuel are none with too little counted', () => {
 		expect(tankOf(count({ countedKm: 150 }))).toBeUndefined();
@@ -137,6 +138,7 @@ const trip = (id: string, km: number, foot: number, more: Partial<Trip> = {}): T
 	electricMs: 500,
 	running: false,
 	fuelKm: km,
+	drivenKm: km,
 	fuelL: 0.1 + 0.05 * km * foot,
 	marks: [1, 2, 5, 10, 20].filter((at) => at <= km).map((at) => [at, 0.1 + 0.05 * at * foot]),
 	outsideC: 4,
@@ -168,8 +170,13 @@ describe('like with like', () => {
 		expect(usualBy([...past.slice(1), ...odd], running, 2)).toBeUndefined();
 		expect(usualBy([...past, ...odd], running, 2)?.count).toBe(5);
 	});
+	it('never drives against a tank with a big hole', () => {
+		const holey = { value: 3.3, on: '2026-12-23', km: 300, liters: 5, sure: false };
+		expect(targetOf([], running, 6, holey)).toBeUndefined();
+		expect(restFacts(holey, undefined, undefined, true)).toEqual([]);
+	});
 	it('falls back to the tank, and says why it’s high before that', () => {
-		const tank = { value: 5.6, on: '2026-12-23', km: 300, liters: 17 };
+		const tank = { value: 5.6, on: '2026-12-23', km: 300, liters: 17, sure: true };
 		expect(targetOf(past, running, 2, tank)?.kind).toBe('usual');
 		expect(targetOf([], running, 2, tank)).toEqual({ kind: 'cold' });
 		expect(targetOf([], { ...running, coolantStartC: 70 }, 2, tank)).toBeUndefined();
@@ -183,6 +190,11 @@ describe('after the drive', () => {
 		expect(tripConsumption(trip('a', 8, 1))).toBeCloseTo(6.25);
 		expect(tripConsumption(trip('a', 8, 1, { fuelKm: 5 }))).toBeUndefined();
 		expect(tripConsumption(trip('a', 8, 1, { fuelKm: undefined }))).toBeUndefined();
+		expect(tripConsumption(trip('a', 8, 1, { drivenKm: undefined }))).toBeUndefined();
+		// 1.8 km on the battery of a trip whose engine told nothing.
+		expect(tripConsumption(trip('a', 3, 1, { fuelKm: 1.8, fuelL: 0 }))).toBeUndefined();
+		// The adapter was gone for half of it.
+		expect(tripConsumption(trip('a', 16, 1, { fuelKm: 8, drivenKm: 8 }))).toBeUndefined();
 		expect(resultOf(trip('a', 8, 1, { fuelL: undefined }), past)).toBeUndefined();
 	});
 	it('stands next to the usual and the lowest of trips about as long', () => {
@@ -219,9 +231,10 @@ describe('after the drive', () => {
 
 describe('at a red light', () => {
 	it('shows only what’s known', () => {
-		expect(restFacts(undefined, undefined, undefined)).toEqual([]);
-		const tank = { value: 5.62, on: '2026-12-23', km: 300, liters: 17 };
-		const facts = restFacts(tank, { low: 5, mid: 6, high: 7 }, running);
+		expect(restFacts(undefined, undefined, undefined, true)).toEqual([]);
+		const tank = { value: 5.62, on: '2026-12-23', km: 300, liters: 17, sure: true };
+		expect(restFacts(tank, undefined, undefined, false)[0].label).toBe('Since refuel, estimated');
+		const facts = restFacts(tank, { low: 5, mid: 6, high: 7 }, running, true);
 		expect(facts.map(({ label, value }) => [label, value])).toEqual([
 			['Since refuel', '5.6'],
 			['Electric', '50']

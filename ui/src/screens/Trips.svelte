@@ -78,7 +78,7 @@
 			car={live.records}
 			tank={live.tank}
 			season={live.season}
-			checked={live.car?.fuel?.checked}
+			estimated={live.estimated}
 			age={copyAge(live.crm, live.now)}
 			{oncosts}
 		/>
@@ -115,9 +115,12 @@
 									{#if item.running}<em>Now</em>{/if}
 								</span>
 								<span class="when">
-									{clockSpan(item)}{timeOf(item) ? `, ${timeOf(item)}` : ''}{burned === undefined
-										? ''
-										: `, ${consumptionText(burned)}`}
+									{clockSpan(item)}{timeOf(item)
+										? `, ${timeOf(item)}`
+										: ''}{#if burned !== undefined},
+										<span class="burned">
+											{live.estimated ? 'estimated ' : ''}{consumptionText(burned)}
+										</span>{/if}
 								</span>
 								{#if electric !== undefined}
 									<span class="electric">{electric}%{@render share(electric)}</span>
@@ -236,6 +239,7 @@
 		display: grid;
 		grid-template-columns: 1fr auto;
 		align-items: center;
+		column-gap: 14px;
 		width: 100%;
 		min-height: 76px;
 		padding: 12px 0;
@@ -259,6 +263,9 @@
 	.when {
 		grid-column: 1;
 		color: var(--quiet);
+	}
+	.burned {
+		white-space: nowrap;
 	}
 	.electric {
 		display: grid;

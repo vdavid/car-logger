@@ -33,8 +33,8 @@
 			{:else}
 				<small>No usual yet: it takes five trips about as long and as cold.</small>
 			{/if}
-			{#if live.car?.fuel?.checked === false}<small>
-					Estimated, until two full tanks compared it with the pump.
+			{#if live.estimated}<small>
+					Estimated, until two full tanks agreed with the pump.
 				</small>{/if}
 		</p>
 	</section>

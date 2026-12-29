@@ -338,7 +338,8 @@ const fuelScenes: Record<string, SceneMaker> = {
 	'light-engine': fuelled(
 		toTheLight({ rpm: 1290, hv_current_a: -17, drive_mode: 'eco' }),
 		6.3,
-		0.4
+		0.4,
+		{ checked: false }
 	),
 	'light-fault': fuelled(toTheLight({ mil: 'on', fault_count: 2, drive_mode: 'eco' }), 6.3, 0.4),
 	queue: fuelled(() => ({ ...cruise, speed_kmh: 9, rpm: 1290, hv_current_a: -9 }), 7.2, 0.45),
@@ -391,7 +392,7 @@ const fuelScenes: Record<string, SceneMaker> = {
 		return make(now, 'live', home, { trip: trip(now, t, 6), fuel });
 	},
 	away: (t, now) => {
-		const { tank, checked } = counted(() => home, t, now, { km: 6.2, liters: 0.36 });
+		const { tank, checked } = counted(() => home, t, now, { km: 6.2, liters: 0.36 }, false);
 		return make(now, 'stopped', ready, {
 			...away,
 			age: 3 * hour,
