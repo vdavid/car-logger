@@ -4,7 +4,8 @@
  *   node stills.mjs [<another.glb>]    # screenshots/: each part open, all open, and closed (beside the other file, if given)
  *
  * `stills(shots, outdir)` takes others: `{ name, file, beside?, from: [x,y,z], at?, fov?, open?: { node: 0..1 }, only?,
- * hide?, paint?: { pattern: color } }`.
+ * hide?, paint?: { pattern: color }, seats?: { '2l': { fold: 0..1, slide: meters } }, extra?: <a .glb to put into the car>, cut?: <no
+ * walls above this height>, sheet?: [views side by side] }`.
  */
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -40,24 +41,45 @@ const looks = [
 	[/^lights-front/, std('#f2f4f7', 0.25)], [/^lights-rear/, std('#b3202a', 0.25)],
 	[/^body/, new T.MeshPhysicalMaterial({ color: '#5c6672', metalness: 0.2, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 })],
 	[/^(rim|chrome)/, std('#b9bcc2', 0.3, 0.8)], [/^(alloy|brake|bezel)/, std('#5e5c5a', 0.45, 0.6)], [/^badge/, std('#2f6fc4', 0.3, 0.5)],
-	[/^(interior|lining)/, std('#4a4540', 1)], [/^tire/, std('#141414', 0.95)], [/^/, std('#1b1b1c', 0.75)]
+	[/^cargo/, std('#e08a2c', 0.7)], [/^lining/, std('#5a544d', 1)], [/^interior/, std('#4a4540', 1)], [/^tire/, std('#141414', 0.95)], [/^/, std('#1b1b1c', 0.75)]
 ];
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const files = {};
-const draw = async ({ file, from, at = [0, 0.75, 0], fov = 28, open = {}, only, hide, paint = {}, width = 1100, height = 700 }) => {
+/** Folds and slides the seats, as the app does. */
+const pose = (car, seats) => {
+	for (const [name, { fold = 0, slide = 0 }] of Object.entries(seats)) {
+		const seat = car.getObjectByName('seat-' + name);
+		if (!seat) continue;
+		seat.position.z += Math.min(slide, seat.userData.slide ?? 0);
+		seat.traverse((node) => {
+			const { hinge, openAngle, move } = node.userData;
+			if (hinge) node.quaternion.setFromAxisAngle(new T.Vector3(...hinge), openAngle * fold);
+			if (move) node.position.addScaledVector(new T.Vector3(...move), fold);
+		});
+	}
+};
+const draw = async ({ file, extra, seats, cut, from, at = [0, 0.75, 0], fov = 28, open = {}, only, hide, paint = {}, width = 1100, height = 700 }) => {
 	files[file] ??= await loader.loadAsync('/file?' + encodeURIComponent(file));
 	const car = files[file].scene.clone();
 	const scene = new T.Scene();
 	scene.background = new T.Color('#d8dbe0');
 	scene.environment = environment;
 	scene.add(car);
+	if (seats) pose(car, seats);
+	if (extra) {
+		files[extra] ??= await loader.loadAsync('/file?' + encodeURIComponent(extra));
+		car.add(files[extra].scene.clone());
+	}
+	renderer.localClippingEnabled = !!cut;
+	const planes = cut ? [new T.Plane(new T.Vector3(0, -1, 0), cut)] : [];
 	car.traverse((node) => {
 		const { hinge, openAngle } = node.userData;
 		if (hinge && open[node.name]) node.quaternion.setFromAxisAngle(new T.Vector3(...hinge), openAngle * open[node.name]);
 		if (!node.isMesh) return;
-		node.material = looks.find(([name]) => name.test(node.name))[1];
+		node.material = looks.find(([name]) => name.test(node.name))[1].clone();
+		if (!/^(interior-(row|seat|back|headrest)|cargo)/.test(node.name)) node.material.clippingPlanes = planes;
 		for (const [name, color] of Object.entries(paint)) if (new RegExp(name).test(node.name)) node.material = std(color, 0.6);
-		if (/winter|^(lamp|person|edge|interior-row3)/.test(node.name) || (only && !new RegExp(only).test(node.name)) || (hide && new RegExp(hide).test(node.name))) node.visible = false;
+		if (/winter|^(lamp|person|edge)/.test(node.name) || (only && !new RegExp(only).test(node.name)) || (hide && new RegExp(hide).test(node.name))) node.visible = false;
 	});
 	const camera = new T.PerspectiveCamera(fov, width / height, 0.05, 60);
 	camera.position.set(...from);
@@ -65,7 +87,20 @@ const draw = async ({ file, from, at = [0, 0.75, 0], fov = 28, open = {}, only, 
 	renderer.setSize(width, height);
 	renderer.render(scene, camera);
 };
-window.shoot = async ({ beside, ...shot }) => {
+window.shoot = async ({ beside, sheet: views, ...shot }) => {
+	// Several views of the same thing, side by side.
+	if (views) {
+		const wide = views.reduce((sum, { width = 1100 }) => sum + width, 0);
+		const sheet = new OffscreenCanvas(wide, Math.max(...views.map(({ height = 700 }) => height)));
+		let x = 0;
+		for (const view of views) {
+			await draw({ ...shot, ...view });
+			sheet.getContext('2d').drawImage(renderer.domElement, x, 0);
+			x += view.width ?? 1100;
+		}
+		const bytes = new Uint8Array(await (await sheet.convertToBlob({ type: 'image/webp', quality: 0.85 })).arrayBuffer());
+		return bytes.toBase64();
+	}
 	const { width = 1100, height = 700 } = shot;
 	const sheet = new OffscreenCanvas(width * (beside ? 2 : 1), height);
 	for (const [k, file] of [shot.file, beside].filter(Boolean).entries()) {
@@ -80,7 +115,7 @@ window.ready = true;
 
 export async function stills(shots, outdir) {
 	mkdirSync(outdir, { recursive: true });
-	const allowed = new Set(shots.flatMap((s) => [s.file, s.beside]));
+	const allowed = new Set(shots.flatMap((s) => [s.file, s.beside, s.extra]));
 	const server = createServer((request, response) => {
 		const [path, query = ''] = request.url.split('?');
 		if (path === '/') return response.setHeader('content-type', 'text/html').end(page);

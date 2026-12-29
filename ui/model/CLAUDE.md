@@ -6,6 +6,7 @@ Builds `prius-plus.glb` (2 MB, at most 2.6) from ["2012 Toyota Prius V" on Sketc
 pnpm install
 node build.mjs <the download>/Toyota_Prius_V_2012.obj prius-plus.glb
 node stills.mjs [<another.glb>]    # screenshots/, rendered headless; look at them after a build
+node fits.mjs --seats two 180x80x40    # does it fit in the car? See "Does it fit?"
 node --test
 ```
 
@@ -16,10 +17,11 @@ The source stays out of git, and so do photos of the real car (they show the pla
 - **Opening**: each of the six has its origin on its hinge line and `extras` (three.js: `userData`) `{ hinge, openAngle }`. Set `quaternion.setFromAxisAngle(hinge, openAngle * t)`, `t` 0 (closed) to 1.
 - **Children** are `<material>-<node>`: `body-door-fl`, `trim-door-fl`, `chrome-tailgate`. Match the longest prefix: `glass-rear-…` is the tinted glass, `glass-…` the clear one. `interior-door-…` is the door's lining.
 - **`window-fl`** … `window-rr` hang in their doors and slide the same way: hinge and angle, around the middle of the pane's own curve, so it stays in its slot. `edge-window-…` in it is the bright cut edge on top; show it only between open and closed. The small panes are fixed.
-- **`wiper-left`, `wiper-right`, `wiper-rear`** turn the same way, from resting to the far end.
+- **`wiper-left`, `wiper-right`, `wiper-rear`** turn the same way, from resting to the far end. The rear one hangs on the tailgate.
 - **`lamp-<kind>-l`** and `-r` (`position`, `low`, `high`, `fog-front`, `turn-front`, `turn-mirror`, `turn-rear`, `tail`, `brake`, `reverse`), plus `lamp-stop` and `lamp-fog-rear`: patches that lie on the lamps, with UVs from the bottom outer corner, and `extras.shape` for how to draw them. Hide them while they're off. The mirror's and the stop lamp move with their door.
 - **`person`** is one seated figure around the middle of its hips, `extras` `{ worn, loose }` the belt's way as `[x, y, z, nx, ny, nz]` places for someone on the left. It stands at the origin: take it out and copy it.
-- **`interior-row3-l`, `-r`** are two seats the source doesn't have. **`lining`** is the cabin's walls and roof, apart from `interior` so a view from above can cut it.
+- **Seats**: `seat-2l`, `-2c`, `-2r` (second row) and `seat-3l`, `-3r`, each on its own. To fold one by `t` (0 to 1): turn its child `back-…` by `openAngle * t` around `hinge`, and shift every node in it that has `extras.move` by `move * t` (the back sinks, the cushion makes room, the headrest goes down). Slide a second-row seat forward along `z` by up to its `extras.slide`. They stand upright and all the way back in the file. The front seats are part of `interior` and don't move.
+- **`lining`** is the cabin's walls and roof, apart from `interior` so a view from above can cut it. The boot is in it too: its floor, wheel arches, and side trim, from `seats.mjs`.
 - **`inner-<node>`** (a part's dark back and edges) and **`opening-<node>`** (the dark frame that stays on the car, at the root) want a dark, matte material. **Hide both while that part is closed**: they'd show faintly through a translucent body and as a thin dark line inside the windows.
 - Keep materials single-sided. The cabin's lining faces inward only, which is what lets you see in.
 - The credit is in `asset.extras`; the UI has to show it (CC BY 4.0).
@@ -29,9 +31,65 @@ The source stays out of git, and so do photos of the real car (they show the pla
 - `obj.mjs` reads the source, `parts.mjs` names its parts and materials, `facelift.mjs` turns the 2012 car into the 2015 one, `rims.mjs` draws the wheels, and `geometry.mjs` is the math. David's personal CRM (another project) shows the same car without doors: `build.mjs --closed` makes that file.
 - `doors.mjs` sorts parts to doors. The source has a separate sheet for each panel, pane, and handle, so `ownerOf` picks whole sheets by their box. Only three things are cut: the window frames at the B-pillar's groove, the seal under the windows, and the cabin's lining.
 - **Doors come off after simplifying**, so a closed car has the same surfaces and normals as one built without doors.
-- `living.mjs`: panes, wipers, lamps, and the third row. Lamps are corners in front or rear view, laid onto the named source piece. Front ones follow David's photos (the upright lamp fills only the lower part of its slot). The rear ones follow pictures of a lit 2015 Prius v lamp: three bars are the tail light, the gaps fill in for braking, and below are the turn signal and the reverse light. **The one rear fog lamp, left in the bumper, is a guess**: no photo shows it lit.
+- `living.mjs`: panes, wipers, and lamps. Lamps are corners in front or rear view, laid onto the named source piece. Front ones follow David's photos (the upright lamp fills only the lower part of its slot). The rear ones follow pictures of a lit 2015 Prius v lamp: three bars are the tail light, the gaps fill in for braking, and below are the turn signal and the reverse light. **The one rear fog lamp, left in the bumper, is a guess**: no photo shows it lit.
 - The wipers' hinges in `living.mjs` were fitted by trying axes until the blades stayed within 5 mm of the curved glass. Another windscreen needs that again.
 - `person.mjs`: the figure, as a soft surface around simple shapes, and its belt, pulled tight over it.
+- `measures.mjs` (every inside size, its source, and its error), `space.mjs` (the room they make), and `seats.mjs` (what's drawn from it: seats and boot). `packing.mjs` searches, `room-mesh.mjs` reads and writes meshes, `nets.mjs` makes them.
 - `solid.mjs`: the pure geometry: a part's outline from one side, cutting along it, and walls that give sheets a thickness.
 - The rear lamps sit wholly on the body beside the tailgate, as on the real car, so none of them moves with it. The small front panes stay on the car too.
 - The bay under the hood is an empty dark tub: the source has no engine.
+
+## Does it fit?
+
+`fits.mjs` answers whether something fits in the car, for David and for agents who plan a transport. It needs `pnpm install` once, but not the source car. **Ask it instead of judging by the picture.**
+
+```
+node fits.mjs 160x80x30                  # length x width x height in cm; tries seven, five, and two seats in turn
+# YES (exit 0): lengthwise with two seats, how far it can still move each way, and a picture
+
+node fits.mjs --seats two 270x20x3       # a plank
+# TOO CLOSE TO CALL (exit 2): it needs the dashboard's distance, which is a guess: measure dashLength
+
+node fits.mjs --seats two chair.stl      # any .stl (millimeters) or .glb (meters), or several boxes at once
+node fits.mjs --fold 2r,3l,3r 90x40x35   # exactly these seats folded; l is the car's left, the driver's side
+node fits.mjs --seats two --space room.stl    # the empty room as a closed mesh in meters, for a tool of your own
+```
+
+- **Exit codes**: 0 yes, 1 no, 2 too close to call, 3 wrong question. `--json` has the pose too. `--help` lists the rest: `--slide`, `--front`, `--passenger reclined`, `--tailgate open`, `--upright`.
+- **Yes** means that it fits, and goes in through the tailgate, even if every size around it is off by its error in the bad direction, plus half a centimeter of air. **No** means that it doesn't even with all of them off in the good one. Anything between is too close, and it names what to measure.
+- **The search tries many tilted places**, so a yes is sure within the errors. A no is what a good search didn't find, never a proof. Several things at once only go along the car's axes, and count as their boxes: there, a no is weaker.
+- **Things are stiff in it, and so are seats.** It knows nothing about weight, tying down, or the view to the back. It counts nobody's seat as free unless it's folded.
+- **`--passenger reclined`**: the manual describes leaning the front seats back flat, without headrests, for resting in a parked car. It forbids driving with cargo on them. Say so when you suggest it. The backs don't fold forward.
+- **The picture is only an illustration.** The source car is 4% too high, 2% too narrow, and its rear doors' lining is up to 8 cm too narrow per side, while the room in `space.mjs` has the true sizes. A wide thing may poke through a door in the picture and still fit. It never shows the front seats moved.
+
+### How sure the sizes are
+
+`node fits.mjs --measures` lists them all: `published` by Toyota, `measured` by others, or `estimated` from photos and the source model. Published ones are good to 1 to 3 cm, since nobody says between which points they were taken. Estimated ones to 2 to 8 cm.
+
+**David's tape goes into [`tape.json`](tape.json)**, in centimeters. A number there replaces the one in `measures.mjs`, and counts as good to half a centimeter. `fits.mjs` uses it at once, the drawn car after a rebuild. In order of value, with how to take each in `measures.mjs`:
+
+1. `lengthTwo`: from the boot floor's rear edge to the passenger seat's back, 5 cm above the folded seats, seat where it usually is. Decides most big things.
+2. `tailgateLean`: how far the closed tailgate leans in at the top.
+3. `dashLength`: from the same edge to the dashboard, between the front seats. For planks.
+4. `archHeight`: from the boot floor to the flat top of the wheel arch.
+5. `heightMiddle`: from the folded second row up to the roof.
+6. `openingWidth` and `openingHeight`, between the rubber seals.
+7. `foldedRise`: how much higher the folded second row ends than the boot floor.
+8. `archWidth`, `lengthFive`, `floorHeight`, `seatGap`: published or rarely decisive, so only to check.
+
+He should also look under the boot floor: a deep tray, or a spare wheel?
+
+### How the real seats work
+
+The European and Japanese seven-seater, from the Japanese owner's manual (August 2020), Toyota's UK press kit (March 2020), and the ADAC's test (October 2012). The American car has five seats, another floor, and its battery in the back: its numbers don't apply.
+
+- **Second row**: three seats, each sliding (18 cm outside, 16.5 in the middle), reclining, and folding by itself. A lever tilts the back forward, then a button lets it drop flat. From the side doors only.
+- **Third row**: two halves. Pulling a lever and pushing the back forward sinks the cushion, and the back's carpet becomes the boot floor. A strap pulls it up again from behind.
+- **Before folding**, the headrests go down. They also come off with their release button. The seats themselves are bolted in.
+- **The floor is then nearly flat**, with a gap between the rows: pushed all the way back, the second row can damage the folded third one.
+
+### The volumes
+
+Toyota's 232, 784, and 1,750 liters go **up to the roof** and count the 60 liters under the floor. The Japanese 200, 505, and 1,035 are VDA figures. Up to where, no source says; the ADAC got 130, 320, and 685 by its own method. How Europe's were filled isn't published either, so `volumes()` stacks one-liter bricks of 20 × 10 × 5 cm, as the VDA does: 249, 793, and 1,744.
+
+**That agreement is partly made**: the unpublished shapes (the third row's lean, how the pillars and the pockets close in behind) were chosen within what photos show until the volumes came near. So it shows that the room is right as a whole, never that one spot is.

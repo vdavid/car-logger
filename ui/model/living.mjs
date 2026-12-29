@@ -1,10 +1,9 @@
 /**
- * What moves and shines besides the doors: window panes, wipers, lamps, and the third row of seats, which the source
- * car doesn't have. Works on the placed pieces (`{ label, part, split, mesh }`, meters) before simplifying, and on the
+ * What moves and shines besides the doors and the seats: window panes, wipers, and lamps. Works on the placed pieces (`{ label, part, split, mesh }`, meters) before simplifying, and on the
  * finished panes after it.
  */
 import { bounds, clip, concat, splitByPiece, weld } from './geometry.mjs';
-import { moved, nearestDepth, silhouette, turned, walls } from './solid.mjs';
+import { nearestDepth, silhouette, turned, walls } from './solid.mjs';
 
 const sheetsOf = (mesh) => [...splitByPiece(mesh, (_, id) => id).values()].map(weld);
 const degrees = Math.PI / 180;
@@ -123,20 +122,6 @@ export function shortLamps(pieces) {
 		const lamp = { ...piece, mesh: weld(inside) };
 		return /Refl/.test(piece.label) ? [lamp] : [lamp, { ...piece, part: 'trim', mesh: weld(outside) }];
 	});
-}
-
-/** The third row, made from a front seat: where its middle goes, for each side. */
-export const thirdRow = { at: [0.33, 0.14, -1.79], scale: 0.8 };
-export function thirdRowSeat(pieces) {
-	const salon = pieces.find(({ label }) => /Salon$/.test(label)).mesh;
-	const seat = sheetsOf(salon).filter((sheet) => {
-		const { min, max } = bounds([sheet]);
-		return min[0] > 0.1 && max[0] < 0.65 && min[2] > -0.26 && max[2] < 0.6 && max[1] > 1.05;
-	});
-	if (seat.length < 2) throw new Error('The front seat to copy is missing');
-	const { min, max } = bounds(seat);
-	const middle = (min[0] + max[0]) / 2;
-	return moved(concat(seat), ([x, y, z]) => [(x - middle) * thirdRow.scale, y * thirdRow.scale, z * thirdRow.scale]);
 }
 
 /** The cut edge along a pane's top, a thin bright line that shows how far a clear one is down. */

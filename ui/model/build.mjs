@@ -13,11 +13,12 @@ import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer
 import { bounds, concat, smoothNormals, splitByPiece, transform, weld } from './geometry.mjs';
 import { doors, setLooser } from './doors.mjs';
 import { facelift } from './facelift.mjs';
-import { lampPatches, paneEdge, paneTravel, shortLamps, thirdRow, thirdRowSeat, wipers } from './living.mjs';
+import { lampPatches, paneEdge, paneTravel, shortLamps, wipers } from './living.mjs';
 import { readObj } from './obj.mjs';
 import { belt, person } from './person.mjs';
 import { bPillarZ, budgetBytes, carLengthM, credit, maxErrorMm, ownRimErrorMm, rules } from './parts.mjs';
 import { rims } from './rims.mjs';
+import { bootTrim, seats, withoutBench, withoutTub } from './seats.mjs';
 import { moved } from './solid.mjs';
 
 const { values, positionals } = parseArgs({
@@ -120,7 +121,6 @@ async function build(found) {
 	const { pieces: changed, repeated } = values.original ? { pieces: placed, repeated: [] } : rims(shortLamps(facelift(placed)));
 	const living = !values.closed && !values.original;
 	const lamps = living ? lampPatches(changed) : [];
-	const seat = living ? simplify(weld(thirdRowSeat(changed)), 4) : null;
 	const { rest, found: swinging } = living ? wipers(changed) : { rest: changed, found: [] };
 	for (const { part, split, mesh } of rest) {
 		if (mesh.indices.length === 0) continue;
@@ -146,23 +146,38 @@ async function build(found) {
 	);
 	setLooser((mesh) => simplify(mesh, 3, ['LockBorder']));
 	const { fixed, open } = values.closed ? { fixed: simplified, open: [] } : doors(simplified);
+	if (living) {
+		const { boot, sill } = bootTrim();
+		fixed.set('interior', withoutBench(fixed.get('interior')));
+		fixed.set('lining', weld(concat([withoutTub(fixed.get('lining')), boot])));
+		fixed.set('trim', concat([fixed.get('trim'), sill]));
+	}
 	const byName = ([a], [b]) => a.localeCompare(b);
 	for (const [name, mesh] of [...fixed].sort(byName)) scene.addChild(document.createNode(name).setMesh(write(name, mesh)));
 	const from = (mesh, origin) => moved(mesh, (p) => p.map((value, k) => value - origin[k]));
 	const lampNode = ({ name, shape, mesh }, origin) => document.createNode(name).setExtras({ shape }).setMesh(write(name, from(mesh, origin)));
 	for (const lamp of lamps.filter(({ node }) => !node)) scene.addChild(lampNode(lamp, [0, 0, 0]));
-	for (const { name, origin, hinge, openAngle, mesh } of swinging)
-		scene.addChild(
-			document
-				.createNode(name)
-				.setTranslation(origin)
-				.setExtras({ hinge, openAngle })
-				.addChild(document.createNode(`trim-${name}`).setMesh(write(`trim-${name}`, simplify(weld(from(mesh, origin)), 1))))
-		);
-	if (seat) {
-		const shared = write('interior-row3', seat);
-		for (const [letter, side] of [['l', 1], ['r', -1]])
-			scene.addChild(document.createNode(`interior-row3-${letter}`).setMesh(shared).setTranslation([thirdRow.at[0] * side, ...thirdRow.at.slice(1)]));
+	const swings = ({ name, origin, hinge, openAngle, mesh }, parent) =>
+		document
+			.createNode(name)
+			.setTranslation(origin.map((value, k) => value - parent[k]))
+			.setExtras({ hinge, openAngle })
+			.addChild(document.createNode(`trim-${name}`).setMesh(write(`trim-${name}`, simplify(weld(from(mesh, origin)), 1))));
+	const onGate = ({ name }) => name === 'wiper-rear';
+	for (const wiper of swinging.filter((one) => !onGate(one))) scene.addChild(swings(wiper, [0, 0, 0]));
+	if (living) {
+		const shared = new Map();
+		const once = (name, mesh) => shared.get(mesh) ?? shared.set(mesh, write(name, mesh)).get(mesh);
+		for (const { name, row, origin, extras, base, back, headrest } of seats()) {
+			const part = (one, mesh) => document.createNode(one.name).setExtras(one.extras).setMesh(mesh);
+			const hinged = document
+				.createNode(back.name)
+				.setTranslation(back.origin)
+				.setExtras(back.extras)
+				.addChild(document.createNode(back.child).setMesh(once(`interior-row${row}-back`, back.mesh)))
+				.addChild(part(headrest, once(`interior-row${row}-headrest`, headrest.mesh)));
+			scene.addChild(document.createNode(name).setTranslation(origin).setExtras(extras).addChild(part(base, once(`interior-row${row}-seat`, base.mesh))).addChild(hinged));
+		}
 	}
 	// One person for all seats; the app puts copies where someone sits.
 	if (living) scene.addChild(document.createNode('person').setExtras(belt()).setMesh(write('person', simplify(weld(person()), 1.2))));
@@ -180,6 +195,7 @@ async function build(found) {
 				door.addChild(node);
 			} else door.addChild(document.createNode(child).setMesh(write(child, from(mesh, origin))));
 		}
+		if (name === 'tailgate') for (const wiper of swinging.filter(onGate)) door.addChild(swings(wiper, origin));
 		for (const lamp of lamps.filter(({ node }) => node === name)) door.addChild(lampNode(lamp, origin));
 		scene.addChild(door);
 	}

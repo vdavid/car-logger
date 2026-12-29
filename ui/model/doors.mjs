@@ -209,7 +209,8 @@ function insideTailgate(all, body, windowFrame) {
 	const opening = walls(
 		// Below, it reaches across the gap to the bumper.
 		ring(edge, view, ([x, y]) => [x, y < 0.75 ? y - 0.012 : y, -(nearestDepth(skin, x, y) - 0.014)]),
-		([x, y, z]) => [x * 0.92, y < 0.8 ? 0.76 : y - 0.02, z + 0.2]
+		// The boot's own floor and trim start right behind the sill, so down there it stays short.
+		([x, y, z]) => [x * 0.92, y < 0.8 ? 0.7 : y - 0.02, z + 0.07 + Math.max(0, Math.min(1, (y - 0.85) / 0.15)) * 0.13]
 	);
 	return { inner, opening };
 }
