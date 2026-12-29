@@ -173,8 +173,18 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		owned.push(...Object.values(materials), ...Object.values(glassMaterials));
 		const skins: Skin[] = [];
 		const lampMeshes: Mesh[] = [];
+		// The workshop's parts bring their own colors, and cost nothing until something shows their group.
+		const workshop = new Map<string, Object3D>();
+		const ours = new Set<Object3D>();
+		gltf.scene.traverse((node) => {
+			if (!node.userData.workshop) return;
+			workshop.set(node.name, node);
+			node.visible = false;
+			node.traverse((part) => ours.add(part));
+		});
 		gltf.scene.traverse((node) => {
 			if (!(node instanceof Mesh)) return;
+			if (ours.has(node)) return void owned.push(node.geometry, node.material);
 			owned.push(node.geometry, node.material);
 			if (node.name.startsWith('lamp-')) return void lampMeshes.push(node);
 			if (node.name === 'person') return;
@@ -223,6 +233,8 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			{ end: 'rear', part: turning('wiper-rear') }
 		] as const;
 		const thirdRow = [find('seat-3l'), find('seat-3r')].map((seat) => (seat ? folding(seat) : undefined));
+
+		const bay = ['workshop-bay', 'workshop-cowl'].map((name) => workshop.get(name));
 
 		const ground = createGround();
 		owned.push(...ground.owned);
@@ -290,6 +302,8 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				// With the roof off, they're what's between a door's skin and its lining.
 				for (const inside of part.insides) inside.visible = (part.open > 0 || cut > 0) && painted;
 			}
+			const bayOpen = painted && (hinged.get('hood')?.open ?? 0) > 0;
+			for (const group of bay) if (group) group.visible = bayOpen;
 			for (const { part, edge } of panes) {
 				if (part) turnTo(part, part.open);
 				// Closed, it's in its seal, and right down, in the door.
@@ -541,7 +555,7 @@ function steerable(car: Object3D): Object3D[] {
 	return ['fl', 'fr'].map((corner) => {
 		const parts = car.children.filter(
 			({ name }) =>
-				/^(tire|brake|rim|chrome|trim|bezel|alloy)-/.test(name) && name.endsWith(`-${corner}`)
+				name === `wheel-${corner}` || name === `brake-${corner}`
 		);
 		const wheel = new Group();
 		wheel.position.set(corner === 'fl' ? 0.74 : -0.74, 0.32, 1.416);

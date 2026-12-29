@@ -1,6 +1,6 @@
 # The 3D Prius, with doors that open
 
-Builds `prius-plus.glb` (2 MB, at most 2.6) from ["2012 Toyota Prius V" on Sketchfab](https://sketchfab.com/3d-models/2012-toyota-prius-v-5fe40140c80a44c2a14a2c7d2028cc22), with six nodes that turn: `door-fl`, `door-fr`, `door-rl`, `door-rr`, `tailgate`, `hood`. Meters, wheels on y = 0, front toward `+z`, the car's left `+x`. An own npm package, outside the UI's.
+Builds `prius-plus.glb` (2.2 MB, at most 2.6) from ["2012 Toyota Prius V" on Sketchfab](https://sketchfab.com/3d-models/2012-toyota-prius-v-5fe40140c80a44c2a14a2c7d2028cc22), with six nodes that turn: `door-fl`, `door-fr`, `door-rl`, `door-rr`, `tailgate`, `hood`. Meters, wheels on y = 0, front toward `+z`, the car's left `+x`. An own npm package, outside the UI's.
 
 ```
 pnpm install
@@ -18,9 +18,11 @@ The source stays out of git, and so do photos of the real car (they show the pla
 - **Children** are `<material>-<node>`: `body-door-fl`, `trim-door-fl`, `chrome-tailgate`. Match the longest prefix: `glass-rear-…` is the tinted glass, `glass-…` the clear one. `interior-door-…` is the door's lining.
 - **`window-fl`** … `window-rr` hang in their doors and slide the same way: hinge and angle, around the middle of the pane's own curve, so it stays in its slot. `edge-window-…` in it is the bright cut edge on top; show it only between open and closed. The small panes are fixed.
 - **`wiper-left`, `wiper-right`, `wiper-rear`** turn the same way, from resting to the far end. The rear one hangs on the tailgate.
-- **`lamp-<kind>-l`** and `-r` (`position`, `low`, `high`, `fog-front`, `turn-front`, `turn-mirror`, `turn-rear`, `tail`, `brake`, `reverse`), plus `lamp-stop` and `lamp-fog-rear`: patches that lie on the lamps, with UVs from the bottom outer corner, and `extras.shape` for how to draw them. Hide them while they're off. The mirror's and the stop lamp move with their door.
+- **`lamp-<kind>-l`** and `-r` (`position`, `low`, `high`, `fog-front`, `turn-front`, `turn-mirror`, `turn-rear`, `tail`, `brake`, `reverse`), plus `lamp-stop`. **There's one `lamp-fog-rear-l` and one `lamp-reverse-r`**, as on the real car. They're patches that lie on the lamps, with UVs from the bottom outer corner, and `extras.shape` for how to draw them. Hide them while they're off. The mirror's and the stop lamp move with their door, the rest are in `lamps-front` and `lamps-rear`.
 - **`person`** is one seated figure around the middle of its hips, `extras` `{ worn, loose }` the belt's way as `[x, y, z, nx, ny, nz]` places for someone on the left. It stands at the origin: take it out and copy it.
 - **Seats**: `seat-2l`, `-2c`, `-2r` (second row) and `seat-3l`, `-3r`, each on its own. To fold one by `t` (0 to 1): turn its child `back-…` by `openAngle * t` around `hinge`, and shift every node in it that has `extras.move` by `move * t` (the back sinks, the cushion makes room, the headrest goes down). Slide a second-row seat forward along `z` by up to its `extras.slide`. They stand upright and all the way back in the file. The front seats are part of `interior` and don't move.
+- **`wheel-fl`** … `wheel-rr` hold a wheel's tire, rims, and (front left) `tire-valve`, around the wheel's middle. `dashboard`, `windshield`, `under-cover`, `lamps-front`, `lamps-rear`, and `lamps-plate` are nodes for a whole thing too, with the painted meshes in them.
+- **`workshop-…`** are the maintenance guides' parts: see "The workshop".
 - **`lining`** is the cabin's walls and roof, apart from `interior` so a view from above can cut it. The boot is in it too: its floor, wheel arches, and side trim, from `seats.mjs`.
 - **`inner-<node>`** (a part's dark back and edges) and **`opening-<node>`** (the dark frame that stays on the car, at the root) want a dark, matte material. **Hide both while that part is closed**: they'd show faintly through a translucent body and as a thin dark line inside the windows.
 - Keep materials single-sided. The cabin's lining faces inward only, which is what lets you see in.
@@ -31,13 +33,28 @@ The source stays out of git, and so do photos of the real car (they show the pla
 - `obj.mjs` reads the source, `parts.mjs` names its parts and materials, `facelift.mjs` turns the 2012 car into the 2015 one, `rims.mjs` draws the wheels, and `geometry.mjs` is the math. David's personal CRM (another project) shows the same car without doors: `build.mjs --closed` makes that file.
 - `doors.mjs` sorts parts to doors. The source has a separate sheet for each panel, pane, and handle, so `ownerOf` picks whole sheets by their box. Only three things are cut: the window frames at the B-pillar's groove, the seal under the windows, and the cabin's lining.
 - **Doors come off after simplifying**, so a closed car has the same surfaces and normals as one built without doors.
-- `living.mjs`: panes, wipers, and lamps. Lamps are corners in front or rear view, laid onto the named source piece. Front ones follow David's photos (the upright lamp fills only the lower part of its slot). The rear ones follow pictures of a lit 2015 Prius v lamp: three bars are the tail light, the gaps fill in for braking, and below are the turn signal and the reverse light. **The one rear fog lamp, left in the bumper, is a guess**: no photo shows it lit.
+- `living.mjs`: panes, wipers, and lamps. Lamps are corners in front or rear view, laid onto the named source piece. Front ones follow David's photos (the upright lamp fills only the lower part of its slot). The rear ones follow pictures of a lit 2015 Prius v lamp: three bars are the tail light, the gaps fill in for braking, and below is the turn signal. The lowest field is red on the left (the rear fog lamp) and clear on the right (the reversing light): photos of David's own car show it, and Toyota's European manual says the same. The red strips in the bumper only reflect.
 - The wipers' hinges in `living.mjs` were fitted by trying axes until the blades stayed within 5 mm of the curved glass. Another windscreen needs that again.
 - `person.mjs`: the figure, as a soft surface around simple shapes, and its belt, pulled tight over it.
 - `measures.mjs` (every inside size, its source, and its error), `space.mjs` (the room they make), and `seats.mjs` (what's drawn from it: seats and boot). `packing.mjs` searches, `room-mesh.mjs` reads and writes meshes, `nets.mjs` makes them.
 - `solid.mjs`: the pure geometry: a part's outline from one side, cutting along it, and walls that give sheets a thickness.
 - The rear lamps sit wholly on the body beside the tailgate, as on the real car, so none of them moves with it. The small front panes stay on the car too.
-- The bay under the hood is an empty dark tub: the source has no engine.
+
+## The workshop
+
+`workshop.mjs` has the parts that the maintenance guides point at, made from the plain solids in `shapes.mjs`. An illustration: found at a glance, never measured. Looks and most places follow photos of David's own bay, brakes, and underside. **No photo goes into git.**
+
+- **Six groups, each one node** with `extras.workshop`: `workshop-bay`, `-cowl`, `-wheels`, `-under`, `-tools` (jacks and stands), and `-inside`. The app hides them all while loading, and a hidden group costs no drawing. It shows the bay and the cowl while the hood is open (`scene.ts`).
+- **A group's `extras.replaces`** names what has to go while it shows: the source's rough brakes, and the flat sheet under the car (`trim-floor`).
+- **They bring their own materials**, unlike the rest of the file, whose looks the app decides by name. A part is a node, with its shape in `look-<name>`. Move and turn the part's node.
+- **`extras` of a part**: `out` is the way it comes off, in meters. `hinge` and `openAngle` fold it. `marks` are words that belong on it, `{ text, at }`: LOW and FULL are lines only, so the app writes the words. `raised` is how far up the car has to be for a jack or a stand to reach the floor.
+- **`approximate` says why a part's place isn't sure.** Show it to the user when a step depends on the place.
+- **The left brakes have the plain names**, `brake-disc-rear`. Those on the right are the same shapes mirrored, with `-right`. Nuts and hubs: `wheel-nuts` is the front left, `wheel-nuts-rl` and so on the others. Hide a wheel's nuts with the wheel.
+- **`under-cover-flap` hangs in `under-cover`**, and goes with it. Folded down, it leaves an opening below the drain plug and the filter.
+- **Three look-alike plugs**: the transaxle's fill plug sits right behind the right drive shaft at its height, and its drain plug straight below that shaft. Both face the car's right. That's from Toyota's drawing and photos of the same transaxle. The inverter coolant's is further forward and left, and faces the ground. Each says so in `extras.tells`. Their colored rings (red, red, and pink, like the fluids) are ours: the real ones are all silver. **From below and from the car's right, all three show.**
+- **Jack points are yellow, and nothing else under there is.** `rear-axle-beam` is rust brown and has `extras.notForLifting`.
+- **Places fit this model, whose nose is longer than the real one's**, so they differ by up to 15 cm from a tape measure's.
+- `hybrid.ts` in the app keeps its own engine, motors, and inverter: it shows them opened up, which the covers here would hide.
 
 ## Does it fit?
 

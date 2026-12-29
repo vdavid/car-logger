@@ -1,11 +1,11 @@
 # The hybrid view: energy flowing inside a see-through car
 
-Research from 2026-12-28, from photos of the car and a throwaway prototype. The energy view is in the app since (`ui/src/car/hybrid.ts`); the engine bay isn't.
+Research from 2026-12-28, from photos of the car and a throwaway prototype. The energy view is in the app since (`ui/src/car/hybrid.ts`), and so is the engine bay (`ui/model/workshop.mjs`).
 
 ## Recommendation
 
 1. **Build the energy view.** It works and looks good at phone size. All six states read at a glance, mostly from color and which parts light up.
-2. **Then model the engine bay under the opening hood.** The hood opens onto an empty tub today.
+2. **Then model the engine bay under the opening hood.** Done.
 3. **Skip a detailed underbody.** The camera never goes below the ground, and most of the real one is flat black plastic. A plain floor is enough, if anything.
 
 ## The prototype
@@ -79,7 +79,7 @@ Work is in agent sessions, one being a build plus a few rounds of looking at sti
 
 - **Energy view: two sessions, no file size.** One for the scene and states with tests, one for motion, labels, and the phone. Generate the parts in code, as the prototype does.
 - **Engine bay under the hood: two to three sessions, about 150 to 300 KB.** Worth it: the ribbed silver cover with its lettering, the black air filter box and its bent pipe, the inverter with the three orange plugs, the two coolant tanks with pink liquid, the brake fluid tank, the fuse box, the yellow dipstick ring, the front cover panel, and the vent panel under the windshield. The colors do most of the work.
-- **The same engine and inverter in both views**, so the glass car and the open hood agree. The energy view's shapes are a base, and the bay adds the covers on top.
+- **Each view has shapes of its own.** The energy view takes the machines apart: windings, gears, and pistons' block without covers. Under the hood, only covers and cases show. They agree on what sits where across the car.
 - **Plain floor with an exhaust and rear axle: one session, about 50 KB.** Only if the camera may ever look from below. Then also show it on a service screen (oil filter, drain plug, jacking points), where it would be useful.
 
 Clutter, leave out:

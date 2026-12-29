@@ -211,8 +211,8 @@ export function bootTrim() {
 	parts.push(sheet([across(lid.from, lid.half), across(lid.to, lid.half)], up));
 	for (const s of [1, -1]) parts.push(sheet(zs.filter((z) => z <= rear + 0.01).map((z) => [[(lid.half - 0.004) * s, floor, z], [(foot(z) + 0.004) * s, floor, z]]), up));
 	// Under the seats, where it only shows in the gaps.
-	const step = (points, toward) => sheet(points.map(([z, y]) => [[-half, y, z], [half, y, z]]), toward);
-	parts.push(step([[rear - 0.004, floor], [rear - 0.004, 0.46]], [0, 0.6, 0]), step([[rear - 0.004, 0.46], [front + 0.02, 0.46]], up), step([[front + 0.02, 0.46], [boot.floor, 0.42]], up), step([[boot.floor, 0.42], [boot.floor, 0.3]], [0, 0.4, 0]));
+	const step = (points, toward, wide = arch.half) => sheet(points.map(([z, y]) => [[-wide, y, z], [wide, y, z]]), toward);
+	parts.push(step([[rear - 0.004, floor], [rear - 0.004, 0.46]], [0, 0.6, 0]), step([[rear - 0.004, 0.46], [arch.to, 0.46]], up), step([[arch.to, 0.46], [boot.floor, 0.42]], up, half), step([[boot.floor, 0.42], [boot.floor, 0.3]], [0, 0.4, 0], half));
 	// The sill's plate, a little higher than the floor, down to the seal.
 	const plateHalf = measures.sillWidth.value / 2 + 0.03;
 	const plate = [[sillZ + 0.03, floor], [sillZ + 0.02, floor + 0.01], [sillZ - 0.05, floor + 0.01], [sillZ - 0.075, floor - 0.02]];

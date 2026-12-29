@@ -35,7 +35,6 @@ Not yet:
 
 - **Doors, windows, gear, lights, belts, fuel, tire pressures, speed limit signs, and the car ahead.** The screens are ready for them, and show each one once the app can read it. The app keeps trying what other Priuses answer, and listens to what the car says on its own.
 - **Motor, inverter, and battery temperatures, torque, and climate.** Same: in the catalog, unproven on my car.
-- **The engine bay.** The 3D hood opens onto an empty tub 😅
 
 ## How it's put together
 

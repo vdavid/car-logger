@@ -48,6 +48,12 @@ test('every lamp gets a patch on its surface that shines outward, mirrored for b
 	const pieces = lamps.map(({ on, sign }) => ({ label: on.source.replace(/[$()]/g, '').split('|')[0], mesh: wall(sign * 2) }));
 	const patches = lampPatches(pieces);
 	assert.equal(patches.length, lamps.reduce((sum, { both }) => sum + (both ? 2 : 1), 0));
+	const middle = (wanted) => {
+		const { positions } = patches.find(({ name }) => name === wanted).mesh;
+		return positions.filter((_, k) => k % 3 === 0).reduce((sum, x) => sum + x, 0);
+	};
+	assert.ok(middle('lamp-fog-rear-l') > 0 && middle('lamp-reverse-r') < 0, 'one rear fog lamp on the left, one reversing light on the right');
+	assert.equal(patches.filter(({ name }) => /fog-rear|reverse/.test(name)).length, 2);
 	for (const { name, mesh } of patches) {
 		const sign = mesh.normals[2];
 		assert.ok([...mesh.positions].every(Number.isFinite), name);

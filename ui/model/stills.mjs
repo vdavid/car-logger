@@ -5,7 +5,8 @@
  *
  * `stills(shots, outdir)` takes others: `{ name, file, beside?, from: [x,y,z], at?, fov?, open?: { node: 0..1 }, only?,
  * hide?, paint?: { pattern: color }, seats?: { '2l': { fold: 0..1, slide: meters } }, extra?: <a .glb to put into the car>, cut?: <no
- * walls above this height>, sheet?: [views side by side] }`.
+ * walls above this height>, show?: [workshop groups], off?: [nodes to take off], shift?: { node: 0..1 along its `out` },
+ * names?: { node: words beside it }, sheet?: [views side by side] }`.
  */
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -58,7 +59,8 @@ const pose = (car, seats) => {
 		});
 	}
 };
-const draw = async ({ file, extra, seats, cut, from, at = [0, 0.75, 0], fov = 28, open = {}, only, hide, paint = {}, width = 1100, height = 700 }) => {
+const names = [];
+const draw = async ({ show = [], off = [], names: called = {}, shift = {}, bright = 1, file, extra, seats, cut, from, at = [0, 0.75, 0], fov = 28, open = {}, only, hide, paint = {}, width = 1100, height = 700 }) => {
 	files[file] ??= await loader.loadAsync('/file?' + encodeURIComponent(file));
 	const car = files[file].scene.clone();
 	const scene = new T.Scene();
@@ -66,6 +68,20 @@ const draw = async ({ file, extra, seats, cut, from, at = [0, 0.75, 0], fov = 28
 	scene.environment = environment;
 	scene.add(car);
 	if (seats) pose(car, seats);
+	// The workshop's groups are out until asked for, and then what they stand in for goes.
+	const ours = new Set();
+	car.traverse((node) => {
+		if (!node.userData.workshop) return;
+		node.visible = show.includes(node.name);
+		if (node.visible) for (const name of node.userData.replaces ?? []) off = [...off, name];
+		node.traverse((one) => ours.add(one));
+	});
+	for (const name of off) if (car.getObjectByName(name)) car.getObjectByName(name).visible = false;
+	for (const [name, t] of Object.entries(shift)) {
+		const node = car.getObjectByName(name);
+		if (node.userData.out) node.position.addScaledVector(new T.Vector3(...node.userData.out), t);
+	}
+	const gone = new Set(off);
 	if (extra) {
 		files[extra] ??= await loader.loadAsync('/file?' + encodeURIComponent(extra));
 		car.add(files[extra].scene.clone());
@@ -75,7 +91,8 @@ const draw = async ({ file, extra, seats, cut, from, at = [0, 0.75, 0], fov = 28
 	car.traverse((node) => {
 		const { hinge, openAngle } = node.userData;
 		if (hinge && open[node.name]) node.quaternion.setFromAxisAngle(new T.Vector3(...hinge), openAngle * open[node.name]);
-		if (!node.isMesh) return;
+		if (!node.isMesh || ours.has(node)) return;
+		if (gone.has(node.name)) return;
 		node.material = looks.find(([name]) => name.test(node.name))[1].clone();
 		if (!/^(interior-(row|seat|back|headrest)|cargo)/.test(node.name)) node.material.clippingPlanes = planes;
 		for (const [name, color] of Object.entries(paint)) if (new RegExp(name).test(node.name)) node.material = std(color, 0.6);
@@ -85,7 +102,36 @@ const draw = async ({ file, extra, seats, cut, from, at = [0, 0.75, 0], fov = 28
 	camera.position.set(...from);
 	camera.lookAt(...at);
 	renderer.setSize(width, height);
+	scene.environmentIntensity = bright;
 	renderer.render(scene, camera);
+	names.length = 0;
+	for (const [name, text] of Object.entries(called)) {
+		const spot = car.getObjectByName(name).getWorldPosition(new T.Vector3()).project(camera);
+		names.push([text, ((spot.x + 1) / 2) * width, ((1 - spot.y) / 2) * height]);
+	}
+};
+/** Words beside their places, each in a row of its own, so none lies on another. */
+const write = (pen, x, width) => {
+	pen.font = '600 17px system-ui';
+	const sides = [names.filter(([, at]) => at < width / 2), names.filter(([, at]) => at >= width / 2)];
+	sides.forEach((list, right) => list.sort((a, b) => a[2] - b[2]).reduce((last, [text, at, y]) => {
+		const row = Math.max(y, last + 24);
+		const from = right ? x + width - 12 - pen.measureText(text).width : x + 12;
+		pen.strokeStyle = pen.fillStyle = '#111';
+		pen.beginPath();
+		pen.moveTo(right ? from - 5 : from + pen.measureText(text).width + 5, row - 6);
+		pen.lineTo(x + at, y);
+		pen.stroke();
+		pen.beginPath();
+		pen.arc(x + at, y, 4, 0, 7);
+		pen.fill();
+		pen.lineWidth = 4;
+		pen.strokeStyle = '#fff';
+		pen.strokeText(text, from, row);
+		pen.lineWidth = 1.5;
+		pen.fillText(text, from, row);
+		return row;
+	}, 0));
 };
 window.shoot = async ({ beside, sheet: views, ...shot }) => {
 	// Several views of the same thing, side by side.
@@ -96,6 +142,7 @@ window.shoot = async ({ beside, sheet: views, ...shot }) => {
 		for (const view of views) {
 			await draw({ ...shot, ...view });
 			sheet.getContext('2d').drawImage(renderer.domElement, x, 0);
+			write(sheet.getContext('2d'), x, view.width ?? 1100);
 			x += view.width ?? 1100;
 		}
 		const bytes = new Uint8Array(await (await sheet.convertToBlob({ type: 'image/webp', quality: 0.85 })).arrayBuffer());
@@ -106,6 +153,7 @@ window.shoot = async ({ beside, sheet: views, ...shot }) => {
 	for (const [k, file] of [shot.file, beside].filter(Boolean).entries()) {
 		await draw({ ...shot, file });
 		sheet.getContext('2d').drawImage(renderer.domElement, k * width, 0);
+		write(sheet.getContext('2d'), k * width, width);
 	}
 	const bytes = new Uint8Array(await (await sheet.convertToBlob({ type: 'image/webp', quality: 0.85 })).arrayBuffer());
 	return bytes.toBase64();

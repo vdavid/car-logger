@@ -12,12 +12,14 @@ const degrees = Math.PI / 180;
  * One light per entry, for the car's left; `both` mirrors it. `corners` are `[x, y]` as seen from the front or the rear:
  * bottom outer, bottom inner, top inner, top outer. The patch lies on whatever `on` matches there, `out` meters before
  * it. `shape` picks the drawing in `src/car/lamps.ts`. Places and shapes follow David's photos in front, and pictures
- * of the lit 2015 rear lamp behind: three bars, the gaps between them for braking, the turn signal, and the reverse light.
+ * of the lit 2015 rear lamp behind: three bars, the gaps between them for braking, and the turn signal. Below are the rear fog lamp on the left and the
+ * reversing light on the right, as on David's own car. The red strips in the bumper only reflect.
  */
 const front = { sign: 1, both: true };
 const rear = { sign: -1, both: true };
 const square = (x, y, r) => [[x + r, y - r], [x - r, y - r], [x - r, y + r], [x + r, y + r]];
 const redLens = /RearFaraGlass/;
+const lowest = [[0.735, 0.85], [0.645, 0.85], [0.647, 0.897], [0.741, 0.897]];
 export const lamps = [
 	{ ...front, name: 'position', shape: 'strip', on: /FrontGabaritGlass/, out: 0.002, corners: [[0.782, 0.289], [0.741, 0.289], [0.739, 0.413], [0.786, 0.413]] },
 	{ ...front, name: 'low', shape: 'projector', on: /FrontFaraBody|FrontFaraReflectors/, flat: true, out: 0.004, corners: square(0.65, 0.823, 0.041) },
@@ -32,9 +34,9 @@ export const lamps = [
 		...rear, name: 'brake', id: k, shape: 'ribs', on: redLens, out: 0.002, corners: [[x1, y0], [x0, y0], [x0, y1], [x1 - 0.008, y1]]
 	})),
 	{ ...rear, name: 'turn-rear', shape: 'ribs', on: redLens, out: 0.002, corners: [[0.742, 0.909], [0.648, 0.909], [0.65, 0.966], [0.738, 0.966]] },
-	{ ...rear, name: 'reverse', shape: 'ribs', on: redLens, out: 0.002, corners: [[0.735, 0.85], [0.645, 0.85], [0.647, 0.897], [0.741, 0.897]] },
-	// One rear fog lamp, on the driver's side.
-	{ ...rear, both: false, name: 'fog-rear', shape: 'ribs', on: /RearGabaritGlass/, out: 0.002, corners: [[0.738, 0.436], [0.704, 0.436], [0.704, 0.596], [0.738, 0.596]] },
+	// The lowest field: the car has one reversing light, on its right, and one rear fog lamp, in the red field on its left.
+	{ ...rear, both: false, side: -1, name: 'reverse', shape: 'ribs', on: redLens, out: 0.002, corners: lowest },
+	{ ...rear, both: false, name: 'fog-rear', shape: 'ribs', on: redLens, out: 0.002, corners: lowest },
 	{ ...rear, both: false, name: 'stop', shape: 'bar', on: /RearStopGlass/, node: 'tailgate', out: 0.002, corners: [[0.132, 1.4385], [-0.132, 1.4385], [-0.132, 1.4535], [0.132, 1.4535]] }
 ];
 
@@ -63,9 +65,9 @@ function patch({ corners, sign, flat, out }, skin, side) {
 }
 
 /** `{ name, node, shape, mesh }` per light; `node` is the part it moves with. */
-export function lampPatches(pieces) {
-	return lamps.flatMap((lamp) =>
-		(lamp.both ? [1, -1] : [1]).map((side) => {
+export function lampPatches(pieces, list = lamps) {
+	return list.flatMap((lamp) =>
+		(lamp.both ? [1, -1] : [lamp.side ?? 1]).map((side) => {
 			const xs = lamp.corners.map(([x]) => x * side);
 			const ys = lamp.corners.map(([, y]) => y);
 			const near = 0.03;
@@ -73,8 +75,9 @@ export function lampPatches(pieces) {
 			const under = pieces.filter(({ label }) => lamp.on.test(label)).map(({ mesh }) => weld(clip(mesh, box).inside));
 			const skin = silhouette(under, { u: 0, v: 1, depth: 2, sign: lamp.sign });
 			const letter = side > 0 ? 'l' : 'r';
+			const sided = lamp.both || lamp.name === 'reverse' || lamp.name === 'fog-rear';
 			return {
-				name: ['lamp', lamp.name, lamp.both ? letter : null, lamp.id].filter((word) => word != null).join('-'),
+				name: ['lamp', lamp.name, sided ? letter : null, lamp.id].filter((word) => word != null).join('-'),
 				node: lamp.node?.endsWith('-f') ? lamp.node + letter : lamp.node,
 				shape: lamp.shape,
 				mesh: patch(lamp, skin, side)
@@ -175,3 +178,13 @@ export function paneTravel(mesh, side) {
 	while (!hidden(openAngle)) if ((openAngle += 0.002) > 1) throw new Error('A pane finds no way down');
 	return { origin, hinge, openAngle };
 }
+
+/** The left lamp's lowest field is red also while its fog lamp is off: a red film just under the lamp's own patch. */
+export function fogLens(pieces) {
+	const film = { ...lamps.find(({ name }) => name === 'fog-rear'), out: 0.0008 };
+	const [x0, y0, x1, y1] = [0.638, 0.843, 0.748, 0.904];
+	return lampPatches(pieces, [{ ...film, corners: [[x1 - 0.004, y0], [x0, y0], [x0 + 0.002, y1], [x1, y1]] }])[0].mesh;
+}
+
+/** The two small lamps over the license plate, on the tailgate. */
+export const plateLamps = [0.13, -0.13].map((x) => [x, 0.868, -2.2]);
