@@ -128,7 +128,7 @@ interface CarState {
     at: number
     spot?: { lat: number; lon: number; radiusM: number }  // the car is within radiusM of it; missing without a good location
   }
-  fuel?: {                          // what the engine burned; missing until the phone counts it (docs/specs/fuel-counter.md)
+  fuel?: {                          // what the engine burned; missing until something was counted (docs/specs/fuel-counter.md)
     checked: boolean                // compared with the pump over two full tanks; until then the page says "estimated"
     trip?: { liters: number; km: number; ts: number }  // sums since the trip started; `ts` of the last addition
     tank?: { on: string; km: number; countedKm: number; liters: number }  // since the refuel on that day; the liters are for `countedKm`
@@ -140,6 +140,8 @@ interface CarState {
 `adapter-only` means the adapter answers and the car doesn't (ignition off).
 After an app start, `odometer_km` holds the last accepted reading from earlier runs, with its real `ts`, so it shows as old. So do the charge, the fuel, and what
 Service checks (`LAST_VALUES` in `Store.kt`). No other signal does. Raw signals and `changed` are left out of the state, except while All readings is open.
+
+**`fuel` is in the page's state only**, since the tank's day and km come from the CRM's copy.
 
 **The parking spot never leaves the phone.** It's in the page's state only: the debug server's `STATE` has `parked` without it, and it's never a sample, a log line,
 or a capture. Two things tell others roughly where it is, both because David looks: the map's tiles come from OpenStreetMap, and directions open in a map app.
@@ -194,8 +196,8 @@ interface Crm {
 }
 ```
 
-**It's private**: it's in no other message, not in the debug server's answers, the text log, or an upload. The one exception is the name of an overdue task, in the
-phone's own notification. The app never sends anything back.
+**It's private**: it's not in the debug server's answers, the text log, or an upload. Two things come of it elsewhere: the name of an overdue task, in the
+phone's own notification, and `fuel.tank` and the check against the pump, in the page's state. The app never sends anything back.
 
 ### What's due
 
@@ -264,7 +266,7 @@ interface TripSummary {
   maxKmh?: number
   movingMs: number            // time with speed above zero
   electricMs: number          // of that, with the engine at 0 rpm
-  fuelL?: number              // the counted liters, and the km they're for. The phone sends none of the fuel fields yet
+  fuelL?: number              // the counted liters, and the km they're for
   fuelKm?: number
   marks?: [km: number, liters: number][]  // the counted liters at 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200 km
   outsideC?: number           // at the start, like the coolant

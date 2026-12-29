@@ -36,6 +36,10 @@ class CrmCopy(
     @Volatile var tasks: List<Task>? = null
         private set
 
+    /** For the tank, see [refuelsOf]. The same object until the copy changes. As private as the rest: only the page may get what comes of it. */
+    @Volatile var refuels: List<Refuel> = emptyList()
+        private set
+
     private class Copy(val fetchedAt: Long, val car: String)
 
     /** [plain] is for David, [technical] for the log. */
@@ -87,10 +91,17 @@ class CrmCopy(
     }
 
     private fun show(problem: String?) {
-        tasks = copy?.let { Maintenance.tasks(JSONObject(it.car)) }
+        val car = copy?.let { JSONObject(it.car) }
+        tasks = car?.let(Maintenance::tasks)
+        refuels = car?.let { refuelsOf(fuelings(it)) }.orEmpty()
         val about = listOfNotNull(copy?.let { "fetchedAt" to it.fetchedAt }, problem?.let { "problem" to it })
         val fields = Json.obj(*about.toTypedArray())
         page = copy?.let { "${fields.dropLast(1)},\"car\":${it.car}}" } ?: fields
+    }
+
+    private fun fuelings(car: JSONObject) = car.getJSONArray("fuelings").objects().map {
+        val km = it.optDouble("km").takeIf { km -> km.isFinite() && !it.optBoolean("km_estimated") }
+        Fueling(it.getString("on").take(10), km?.toInt(), it.getDouble("liters"))
     }
 
     private fun fetch(mayBeDriving: () -> Boolean): String {

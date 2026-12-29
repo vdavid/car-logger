@@ -49,7 +49,14 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
 
     @Volatile private var lastAnswer = 0L
 
+    /** The last accepted one, also from earlier runs. */
+    @Volatile private var odometer: Int? = null
+
     private var meter: TripMeter? = null
+    private val book = FuelBook(storedFuel())
+
+    /** The km whose sums aren't in the database yet. */
+    private val unsavedKm = HashMap<Int, Burned>()
     @Volatile private var pastTrips = emptyList<TripSummary>()
     private var tripSavedAt = 0L
 
@@ -69,12 +76,36 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
             lastUpload = if (it.isNull(5)) null else it.getLong(5)
             it.getString(0)
         }
+        odometer = lastOdometer()?.second?.toInt()
         pending = count("SELECT COUNT(*) FROM samples WHERE confirmed_at IS NULL")
         refused = count("SELECT COUNT(*) FROM quarantine")
         val trips = storedTrips()
         pastTrips = trips.filter { it.id != trip?.id }
-        meter = trip?.let { now -> TripMeter(trips.find { it.id == now.id } ?: TripSummary(now.id, now.startedAt, lastAnswer, now.startKm)) }
+        meter = trip?.let { now -> meterFor(trips.find { it.id == now.id } ?: TripSummary(now.id, now.startedAt, lastAnswer, now.startKm)) }
     }
+
+    private fun meterFor(summary: TripSummary) = TripMeter(summary) { km, burned -> unsavedKm[km] = book.add(km, burned) }
+
+    /**
+     * The bridge's `fuel`. [refuels] come from the CRM. The running trip has none while too much of it is unknown, or while the car never
+     * told its air flow.
+     */
+    fun fuel(refuels: List<Refuel>, isLive: Boolean): Map<String, Any>? {
+        if (!book.hasSource) return null
+        val (factor, isChecked) = book.check(refuels)
+        val meter = meter
+        val running = meter?.summary?.takeIf { isLive && meter.isCounted }
+        val at = odometer
+        val tank = if (at == null) null else book.tank(refuels, at)
+        return listOfNotNull(
+            "checked" to isChecked,
+            running?.let { "trip" to mapOf("liters" to it.fuelL!! * factor, "km" to it.fuelKm!!, "ts" to meter.countedAt!!) },
+            tank?.let { "tank" to mapOf("on" to it.on, "km" to it.km, "countedKm" to it.counted.km, "liters" to it.counted.liters * factor) },
+        ).toMap()
+    }
+
+    /** What the pump makes of the counted liters. Null while nothing was ever counted. */
+    fun fuelFactor(refuels: List<Refuel>): Double? = if (book.hasSource) book.check(refuels).factor else null
 
     /** The newest trips, the newest first. */
     fun trips(): List<TripSummary> = (listOfNotNull(meter?.summary) + pastTrips).distinctBy { it.id }.take(MAX_TRIPS)
@@ -91,16 +122,18 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
             val finished = meter?.summary
             transaction {
                 finished?.let { save(db, it) }
+                saveFuel()
                 save(db, TripSummary(fresh.id, ts, ts))
                 write(
                     "UPDATE state SET trip = ?, trip_started_at = ?, trip_start_km = NULL, last_answer = ?",
                     fresh.id, ts, ts,
                 )
             }
+            unsavedKm.clear()
             trip = fresh
             lastStored.clear()
             pastTrips = (listOfNotNull(finished) + pastTrips).take(MAX_TRIPS)
-            meter = TripMeter(TripSummary(fresh.id, ts, ts))
+            meter = meterFor(TripSummary(fresh.id, ts, ts))
             tripSavedAt = ts
         }
         lastAnswer = ts
@@ -127,7 +160,11 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         if (due.isEmpty()) {
             // At a steady speed nothing gets stored for a minute, and a crash would cost the trip that much.
             if (abs(ts - tripSavedAt) >= SAVE_TRIP_MS) {
-                transaction { save(db, meter.summary) }
+                transaction {
+                    save(db, meter.summary)
+                    saveFuel()
+                }
+                unsavedKm.clear()
                 tripSavedAt = ts
             }
             return believed
@@ -146,6 +183,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
             }
             write("UPDATE state SET last_answer = ?", ts)
             save(db, meter.summary)
+            saveFuel()
             if (km != null) {
                 write("UPDATE state SET trip_start_km = ? WHERE trip_start_km IS NULL", km)
                 // Keeps a day of accepted readings, and always the newest one before that.
@@ -157,6 +195,8 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         }
         // Only after the commit, so a failed write gets another try with the next reading.
         tripSavedAt = ts
+        unsavedKm.clear()
+        if (km != null) odometer = km.toInt()
         pending += due.size
         for (reading in due) lastStored[reading.key] = Stored(reading.num, reading.text, ts)
         if (km != null && current.startKm == null) trip = current.copy(startKm = km)
@@ -273,9 +313,18 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         refused = count("SELECT COUNT(*) FROM quarantine")
     }
 
+    private fun storedFuel(): Map<Int, Burned> = db.rawQuery("SELECT km, liters, counted_km FROM fuel_by_km", null).use { row ->
+        buildMap { while (row.moveToNext()) put(row.getInt(0), Burned(row.getDouble(1), row.getDouble(2))) }
+    }
+
+    /** Whole sums, so writing one twice does no harm. Inside a transaction, and only after it may [unsavedKm] be emptied. */
+    private fun saveFuel() {
+        for ((km, sum) in unsavedKm) write("INSERT OR REPLACE INTO fuel_by_km VALUES (?, ?, ?)", km, sum.liters, sum.km)
+    }
+
     private fun storedTrips(): List<TripSummary> = db.rawQuery(
-        """SELECT id, started_at, last_at, start_km, end_km, max_kmh, moving_ms, electric_ms, soc_start, soc_end
-            FROM trips ORDER BY started_at DESC LIMIT $MAX_TRIPS""", null,
+        """SELECT id, started_at, last_at, start_km, end_km, max_kmh, moving_ms, electric_ms, soc_start, soc_end,
+            fuel_l, fuel_km, marks, outside_c, coolant_start_c, warm_km, regen_kwh FROM trips ORDER BY started_at DESC LIMIT $MAX_TRIPS""", null,
     ).use { row ->
         buildList {
             while (row.moveToNext()) {
@@ -283,6 +332,8 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
                     TripSummary(
                         row.getString(0), row.getLong(1), row.getLong(2), row.doubleOrNull(3), row.doubleOrNull(4),
                         row.doubleOrNull(5), row.getLong(6), row.getLong(7), row.doubleOrNull(8), row.doubleOrNull(9),
+                        row.doubleOrNull(10), row.doubleOrNull(11), marks(row.getString(12)), row.doubleOrNull(13), row.doubleOrNull(14),
+                        row.doubleOrNull(15), row.doubleOrNull(16),
                     ),
                 )
             }
@@ -339,7 +390,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
     companion object {
         private fun Cursor.doubleOrNull(column: Int) = if (isNull(column)) null else getDouble(column)
 
-        private const val VERSION = 3
+        private const val VERSION = 4
 
         /** What the screens show without the car, with its age. The odometer has a table of its own. */
         val LAST_VALUES = setOf(
@@ -360,10 +411,25 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
 
         private fun save(db: SQLiteDatabase, trip: TripSummary) = with(trip) {
             db.execSQL(
-                "INSERT OR REPLACE INTO trips VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                arrayOf<Any?>(id, startedAt, lastAt, startKm, endKm, maxKmh, movingMs, electricMs, socStart, socEnd),
+                "INSERT OR REPLACE INTO trips VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                arrayOf<Any?>(
+                    id, startedAt, lastAt, startKm, endKm, maxKmh, movingMs, electricMs, socStart, socEnd,
+                    fuelL, fuelKm, marks.joinToString(" ") { (km, liters) -> "$km:$liters" }.ifEmpty { null },
+                    outsideC, coolantStartC, warmKm, regenKwh,
+                ),
             )
         }
+
+        /** `1:0.09 2:0.16` */
+        private fun marks(text: String?): List<Pair<Int, Double>> = text?.split(' ').orEmpty().mapNotNull {
+            val (km, liters) = it.split(':').takeIf { parts -> parts.size == 2 } ?: return@mapNotNull null
+            (km.toIntOrNull() ?: return@mapNotNull null) to (liters.toDoubleOrNull() ?: return@mapNotNull null)
+        }
+
+        /** Version 4: the fuel. Older trips never have any. */
+        private val fourth = listOf("fuel_l", "fuel_km", "marks", "outside_c", "coolant_start_c", "warm_km", "regen_kwh")
+            .map { "ALTER TABLE trips ADD COLUMN $it ${if (it == "marks") "TEXT" else "REAL"}" } +
+            "CREATE TABLE fuel_by_km (km INTEGER PRIMARY KEY, liters REAL NOT NULL, counted_km REAL NOT NULL)"
 
         /** Version 2: trips and candidates. */
         private val second = listOf(
@@ -500,12 +566,13 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
                             schema.forEach(db::execSQL)
                             baseline?.let { db.execSQL("INSERT INTO odometer (ts, km) VALUES (${it.ts}, ${it.km})") }
                         }
-                        if (db.version < 2) {
-                            second.forEach(db::execSQL)
-                            tripsFromSamples(db)
+                        if (db.version < 2) second.forEach(db::execSQL)
+                        fourth.forEach(db::execSQL) // Ahead of the next step, which saves trips the way they are now.
+                        if (db.version < 2) tripsFromSamples(db)
+                        if (db.version < 3) {
+                            third.forEach(db::execSQL)
+                            lastFromSamples(db)
                         }
-                        third.forEach(db::execSQL)
-                        lastFromSamples(db)
                         db.version = VERSION
                         db.setTransactionSuccessful()
                     } finally {

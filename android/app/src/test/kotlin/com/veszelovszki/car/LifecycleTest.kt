@@ -214,6 +214,27 @@ class LifecycleTest {
         assertEquals(1_798_473_700_000, JSONArray(AppState.tripsJson(1_798_474_701_000)!!).getJSONObject(0).getLong("endedAt"))
     }
 
+    @Test fun `only the page gets the fuel, since the tank comes from the CRM`() {
+        val store = Store.open(File.createTempFile("fuel", ".db").also { it.delete(); it.deleteOnExit() }) {}
+        val before = AppState.store
+        AppState.store = store
+        try {
+            store.record(1_000, listOf(Reading("odometer_km", num = 52_000.0)))
+            repeat(20) {
+                store.record(1_000L * it + 1_000, listOf(Reading("rpm", num = 1_700.0), Reading("maf_g_s", num = 9.0), Reading("speed_kmh", num = 60.0)))
+            }
+            AppState.setLink(Phase.LIVE)
+            val fuel = JSONObject(AppState.toJson(21_000, withSpot = true)).getJSONObject("fuel")
+            assertFalse(fuel.getBoolean("checked"))
+            assertEquals(setOf("liters", "km", "ts"), fuel.getJSONObject("trip").keys().asSequence().toSet())
+            assertFalse(JSONObject(AppState.toJson(21_000)).has("fuel"))
+            assertTrue(JSONArray(AppState.tripsJson(21_000)!!).getJSONObject(0).has("fuelL"))
+        } finally {
+            AppState.store = before
+            store.close()
+        }
+    }
+
     @Test fun `the switches survive a restart, and the page can't invent one`() {
         Settings.save(app, "learnDoors", false)
         Settings.save(app, "clearFaultCodes", true)

@@ -228,6 +228,7 @@ class StoreTest {
             it.execSQL("DROP TABLE candidates")
             it.execSQL("DROP TABLE last_values")
             it.execSQL("DROP TABLE parking")
+            it.execSQL("DROP TABLE fuel_by_km")
             it.version = 1
         }
 
@@ -238,7 +239,8 @@ class StoreTest {
         assertEquals(live.map { it.id }, built.map { it.id })
         assertEquals(live[0], built[0])
         assertTrue("${built[1]}", built[1].movingMs in 115_000..121_000 && built[1].electricMs in 55_000..61_000)
-        assertEquals(live[1].copy(movingMs = 0, electricMs = 0, lastAt = 0), built[1].copy(movingMs = 0, electricMs = 0, lastAt = 0))
+        // Stored samples have too many holes to count fuel.
+        assertEquals(live[1].copy(movingMs = 0, electricMs = 0, lastAt = 0, fuelL = null, fuelKm = null), built[1].copy(movingMs = 0, electricMs = 0, lastAt = 0))
         assertEquals(live[0].id, store.trip!!.id)
     }
 
@@ -294,6 +296,60 @@ class StoreTest {
         val store = open()
         store.record(start + 2 * hour, rpm(1))
         assertEquals(11L, store.unconfirmed(10).last().seq)
+    }
+
+    /** Version 3 as it shipped in 0.9.0. */
+    @Test fun `version 3 keeps its trips, its last values, and its parking, and none of them gets fuel`() {
+        versionTwo()
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("CREATE TABLE last_values (key TEXT PRIMARY KEY, ts INTEGER NOT NULL, num REAL, text TEXT)")
+            db.execSQL("CREATE TABLE parking (id INTEGER PRIMARY KEY CHECK (id = 1), parked_at INTEGER, still INTEGER NOT NULL, lat REAL, lon REAL, radius_m REAL)")
+            db.execSQL("INSERT INTO last_values VALUES ('hv_soc_pct', 5, 44, NULL)")
+            db.execSQL("INSERT INTO parking VALUES (1, 7, 1, 51.5, -0.1, 12)")
+            db.version = 3
+        }
+        repeat(2) {
+            val store = open()
+            assertEquals(listOf("b", "a"), store.trips().map { it.id })
+            assertTrue(store.trips().all { it.fuelL == null && it.marks.isEmpty() })
+            assertEquals(listOf(5L to Reading("hv_soc_pct", num = 44.0)), store.lastValues())
+            assertEquals(7L, store.parking().parkedAt)
+            assertEquals(listOf(7L, 9L, 10L), store.unconfirmed(10).map { it.seq })
+            assertNull(store.fuel(emptyList(), isLive = true))
+            store.close()
+        }
+    }
+
+    /** At 60 km/h with the engine, from [from] for so many seconds. The air flow comes every ten. */
+    private fun burn(store: Store, from: Long, seconds: Int) = repeat(seconds) {
+        val ts = from + it * 1_000
+        store.record(ts, rpm(1_700) + if (it % 10 == 0) listOf(Reading("maf_g_s", num = 9.0)) else emptyList())
+        store.record(ts + 400, listOf(Reading("speed_kmh", num = 60.0)))
+    }
+
+    @Test fun `the fuel survives a crash, once, for the trip and for the tank`() {
+        val refuels = listOf(Refuel("2026-12-20", 380_390, 30.0))
+        var store = open()
+        store.record(start, km(380_400) + listOf(Reading("coolant_c", num = 8.0)))
+        burn(store, start + 1_000, 300)
+        store = open(crashCopy(file, File(folder.root, "crash")))
+        val afterCrash = store.trips().single()
+        assertEquals("ten seconds at most are gone", 5.0, afterCrash.fuelKm!!, 0.2)
+        assertEquals(listOf(1, 2, 3), afterCrash.marks.map { it.first }.take(3))
+        assertEquals(8.0, afterCrash.coolantStartC!!, 0.0)
+        val fuel = store.fuel(refuels, isLive = false)!!
+        assertEquals(setOf("checked", "tank"), fuel.keys)
+
+        burn(store, start + 301_000, 300)
+        store.record(start + 602_000, km(380_410))
+        val trip = store.fuel(refuels, isLive = true)!!.getValue("trip") as Map<*, *>
+        val tank = store.fuel(refuels, isLive = true)!!.getValue("tank") as Map<*, *>
+        assertEquals(10.0, trip["km"] as Double, 0.3)
+        assertEquals(listOf("2026-12-20", 20), listOf(tank["on"], tank["km"]))
+        assertEquals("the trip is all that was counted", trip["liters"] as Double, tank["liters"] as Double, 1e-6)
+        assertEquals(trip["km"] as Double, tank["countedKm"] as Double, 1e-6)
+        store.close()
+        assertEquals("nothing twice", tank["liters"] as Double, (open(File(File(folder.root, "crash"), file.name)).fuel(refuels, false)!!["tank"] as Map<*, *>)["liters"] as Double, 1e-6)
     }
 
     @Test fun `the last values outlive their samples and a crash`() {

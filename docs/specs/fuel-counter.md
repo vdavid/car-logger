@@ -1,8 +1,10 @@
-# The fuel counter: what the phone has to do
+# The fuel counter
 
-The page is ready ([living-car.md](living-car.md), "Drive modes and consumption"). It shows nothing until the phone sends `fuel` and the new fields of a trip. This is the native half, not built yet. The page's side of the contract is `FuelCount` and `TripSummary` in `ui/src/bridge.ts`.
+How the phone counts what the engine burns (`android/…/core/Fuel.kt`, `Trips.kt`, `Store.kt`). What the page makes of it is in [living-car.md](living-car.md), "Drive modes and consumption".
 
 **The phone only sums. The page divides, compares, and picks the words.** So the phone never sends a consumption.
+
+**Nothing of this was compared with this car yet.** Whether it tells its air flow (`7E0 0110`) shows on the first drives. If it doesn't, the page shows nothing about consumption.
 
 ## From air to liters
 
@@ -10,72 +12,57 @@ A petrol engine burns fuel in a fixed proportion to the air it takes in:
 
     liters per hour = maf_g_s × 3600 / (14.1 × 748 × λ) = maf_g_s × 0.341 / λ
 
-- 14.1 grams of air per gram of fuel, and 748 g per liter, are for E10, the usual 95 in Sweden. For petrol without ethanol it's 14.7 and 745, so 0.329, 4% less.
-- λ is `lambda_commanded`. While it's unknown or over 30 s old, take 1. It only leaves 1 when the engine is cold or works very hard.
-- **Don't apply the fuel trims.** They fix an error of the air meter or one of the injectors, and nobody can tell which. In the first case they belong into the formula, in the second they'd add an error. The pump settles it (below).
+- 14.1 grams of air per gram of fuel, and 748 g per liter, are for E10, the usual 95 in Sweden. For petrol without ethanol it's 14.7 and 745, so 4% less.
+- λ is `lambda_commanded`, or 1 while it's unknown or over 30 s old. It's asked rarely, so in practice it's 1. The engine burns richer for the first minutes when cold, and at full power, so those come out a bit low.
+- **The fuel trims aren't applied.** They fix an error of the air meter or one of the injectors, and nobody can tell which. In the first case they belong into the formula, in the second they'd add an error. The pump settles it (below).
 
-Which source wins:
+**How it gets by with one air flow in eleven seconds**: rpm comes every second, and the air for one turn changes much less than the flow. So the meter keeps `maf_g_s / rpm`, for up to 25 s, and multiplies it by each new rpm.
 
-1. `rpm` at 0: no fuel, whatever the others say. This is the common case here, and it's exact.
-2. `fuel_rate_l_h`, if this car answers `015E` with something that moves with the engine. It's the ECU's own number, so it needs no formula. Its steps are 0.05 l/h.
-3. `maf_g_s` with the formula.
-4. Neither within 5 s while the engine runs: the stretch isn't counted, neither its liters nor its km. Never fill it with a guess.
+- `rpm` at 0 is no fuel. That's exact, and the common case here.
+- After a start, a stretch waits up to 25 s for its first air flow. A run too short to get one takes the last one known.
+- An air flow that doesn't fit its rpm (from before a start) is ignored: 1.8 liters can only take in so much.
+- Without rpm, speed, or air flow, a stretch isn't counted: neither its liters nor its km. Never a guess.
+- Between two speeds more than 5 s apart, nothing is counted.
 
-- One trip, one tank, one source: a tank that began with one goes on with it. Log both as samples, so they can be compared.
-- **The engine can turn without fuel**, on a long descent. The air still flows then. If `o2_b1s1_pump_lambda` reads 1.5 or more while `rpm` is above 1000, it burned nothing. If the car doesn't answer it, that's an error of a few percent on hilly trips.
-- Multiply each rate by the time to the next one, at most 5 s.
+What it can't see: the engine turning without fuel on a long descent. The air still flows then, so it counts a bit too much on hilly trips.
 
-## Asking often enough
+## Asking for it
 
-`maf_g_s` is a `candidate` in the tier `slow` now. Counting needs it every second or two, and the adapter's four questions a second are taken.
+- The air flow takes its turns with the everyday medium requests while the engine runs, and `engine_load_pct`, which says nearly the same, is asked a quarter as often then. So speed, rpm, and current stay as they were: `PaceTest` measures it, on a car that answers everything with the engine always on.
+- Until the car answered it once, it's a candidate like the others, only the first of them.
+- **Asking for several numbers in one request (`010C10`) would be better, and isn't possible as things are.** `CommandGate` takes at most three bytes. `ElmSession` would take the answer for a foreign one, since the first number stands between the two names, and make sure of the adapter after each. Both are safety code, so changing them is the owner's decision.
+- `fuel_rate_l_h` (`015E`) would be the ECU's own number. If the first drives show that this car has it, it's worth comparing. Only one source may count within a tank.
 
-- **Ask for several at once.** Service 01 takes up to six numbers in one request, and one answer has them all: `010D0C1044` is speed, rpm, air flow, and commanded λ. That would replace two of the three fast requests and add two values for free. It stays service 01 and within `CommandGate`'s seven bytes. The answer has several frames, and the decoder has to split it: each number is followed by its own data, and the lengths are in `standardLengths`.
-- Try it by hand on the parked car first, engine on: `scripts/car.sh`. If the car or the adapter refuses, make `maf_g_s` `fast` while `rpm` isn't 0, and leave it out while it is.
-- `fuel_rate_l_h` too, if it answers.
+## What's kept
 
-## What to keep
-
-**Per trip**, new columns in `trips`, all nullable, in `TripMeter`:
-
-- `fuel_l`, `fuel_km`: the counted liters, and the km they're for. These km come from the speed over time, since the odometer only counts whole ones.
-- `marks`: JSON, `[[1, 0.09], [2, 0.16], …]`: the counted liters when `fuel_km` passes 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, and 200.
-- `outside_c`, `coolant_start_c`: the first good reading within two minutes of the start.
-- `warm_km`: `fuel_km` when `coolant_c` first reaches 60. Not set if the trip started above that.
-- `regen_kwh`: current × pack voltage over time, while the current goes in, `rpm` is 0, and the speed is above 0. With 201.6 V until the blocks' voltage arrives.
-
-**Per odometer km**, a new table `fuel_by_km (km INTEGER PRIMARY KEY, liters REAL, counted_km REAL)`, added to with each step. It's what makes "since the refuel" right even when a refuel takes three minutes and the trip goes on, or gets into the CRM days later. About 10,000 small rows a year, and nothing older than three years is needed.
-
-**`checked` and its factor**, in `state`.
-
-All of it in `Store`'s transaction for the trip, every 10 s as now, so a crash costs that much. It runs in the service, so it doesn't matter whether the page is open.
+- **Per trip**, in `trips`: the counted liters and their km (`fuel_l`, `fuel_km`, by the speed over time, since the odometer only counts whole ones), the liters after 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, and 200 km (`marks`), the outside and coolant temperature of the first three minutes, the km until 60 °C, and what went into the battery with the engine off and the car moving.
+- **Per km of the odometer**, in `fuel_by_km`: about 10,000 small rows a year. It makes "since the refuel" right even when a refuel takes three minutes and the trip goes on, or gets into the CRM days later. The km between two odometer readings come from the speed.
+- Both go into the same transaction as the trip, every ten seconds at least, so a crash costs that much. It runs in the service, so it doesn't matter whether the page is open.
+- **The database has what was counted, as it is.** The pump's factor comes on top when it's sent, so a better one also corrects old trips, and they stay comparable.
+- Trips from before 0.10.0 have none of it.
 
 ## Since the refuel
 
-- **From the CRM's copy**: the newest fueling with a `km` that isn't `km_estimated`. `tank.on` is its day, `tank.km` the odometer now minus its km, and `liters` and `countedKm` the sums of `fuel_by_km` from there on.
-- **From the tank level**, when it's newer than the CRM's: `fuel_pct` is at least 15 points higher than before a stop, in two readings a minute apart. Then the odometer and the day of that moment. The CRM's entry replaces it once it's there, if they're within 5 km. If the car never tells the level, there's only the CRM.
-- Days without the phone, or without the adapter, leave a hole: `countedKm` stays behind `km`. The page says so, and shows nothing below half.
+- From the CRM's copy: the newest fueling, if its km is real. If it has none or a guessed one, there's no tank: an older fueling would pass for the last one.
+- `km` is the whole way since, and `countedKm` what the liters are for. Days without the phone or the adapter leave a hole. The page says how much was counted, and shows nothing below half.
+- A refuel that isn't in the CRM yet leaves the old tank going on, with its date next to it.
 
 ## Against the pump
 
-What went into the tank is the best number there is. For each pair of full fuelings with at least 90% of the km between them counted:
+What went into the tank is the best number there is. For two fuelings in a row, at least 150 km apart and with 90% of the way counted:
 
     factor = the liters filled / (counted liters × km / counted km)
 
-- Use the median of the last five, once there are two. Outside 0.8 to 1.25 something else is wrong: don't use it, and log it.
-- The CRM doesn't say whether a tank was filled up. A half one makes a factor far from 1, and the median ignores it.
-- `checked` is true from two pairs on. Keep the raw sums in the database, and multiply when sending. So a better factor also corrects old trips, and they stay comparable.
-- A new source starts over with a factor of 1 and `checked` false.
+- It takes two of them. Then it's the middle of the last five, and `checked` is true.
+- The CRM doesn't say whether a tank was filled up. Outside 0.8 to 1.25 a factor is ignored. One half tank also spoils the next one, the other way around.
 
-## What to send
+## What's sent
 
-- In the state, `fuel`: missing until there's a source. `trip` with full precision, since the page subtracts one from the next, and `ts` of the last addition. It grows about once a second. While the engine is off, it keeps going: the km and `ts` rise and the liters don't. `tank` also without the car, for the Fuel page.
-- In `receiveTrips`: the new fields. Also send it when the car comes to a stand, at most every 10 s, so the red light shows this trip's numbers. The running trip needs `outsideC` and `coolantStartC` as soon as they're known: they pick what it's compared with.
-- `drive_mode` (`eco`, `normal`, `power`) and `ev_mode` (`on`, `off`, or 1 and 0) as signals, from wherever they turn out to be. Medium tier: they go from the screen after 30 s without news.
+- In the state, `fuel`: missing until the engine burned something that was counted. `trip` only while the car is live, and only while at least 90% of the way is known. Otherwise the km on the battery would count without those on the engine. `tank` also without the car.
+- **`fuel` goes to the page only**, like the parking spot: the tank's day and km come from the CRM. The debug server's `STATE` doesn't have it.
+- In `receiveTrips`, every five seconds at most: the trip's new fields.
 
-## Order
+## Later
 
-1. The combined request, on the parked car.
-2. `maf_g_s`, `lambda_commanded`, and `fuel_rate_l_h` logged for a few drives. Compare them by hand with one tank.
-3. `TripMeter`, `fuel_by_km`, the migration, and a test that replays a logged drive.
-4. `fuel` in the state, and the trips' new fields. From here on, the screens show it as estimated.
-5. The tank and the pump's factor.
+- The tank level, if the car ever tells it: a jump would show a refuel before the CRM has it.
+- `drive_mode` and `ev_mode`, once somebody saw the buttons change something in what the car broadcasts ([living-car.md](living-car.md), "Where the modes may come from").

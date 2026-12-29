@@ -88,6 +88,22 @@ class CrmCopyTest {
         assertEquals("one", crm.comment())
     }
 
+    @Test fun `the refuels come from the copy, and a guessed km is none`() {
+        fun fueling(on: String, km: String) = """{"on":"$on","liters":35,"currency":"SEK"$km}"""
+        fun with(vararg fuelings: String) {
+            answer = answer("one").replace(Regex(""""fuelings":\[[^]]*]"""), """"fuelings":[${fuelings.joinToString()}]""")
+        }
+        val crm = crm()
+        assertEquals(emptyList<Refuel>(), crm.refuels)
+        with(fueling("2026-03-01", ""","km":2000"""), fueling("2026-02-01", ""","km":1500,"km_estimated":false"""))
+        crm.opened()
+        assertEquals(listOf(Refuel("2026-02-01", 1_500, 35.0), Refuel("2026-03-01", 2_000, 35.0)), crm.refuels)
+        assertEquals("after a restart too", crm.refuels, crm().refuels)
+        with(fueling("2026-03-01", ""","km":2000,"km_estimated":true"""), fueling("2026-02-01", ""","km":1500"""))
+        crm.refresh(0) { false }
+        assertEquals("the last one's km is a guess", emptyList<Refuel>(), crm.refuels)
+    }
+
     @Test fun `a young copy is good enough when the app opens, and not after a trip`() {
         val crm = crm()
         crm.opened()

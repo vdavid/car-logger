@@ -37,6 +37,9 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - `ElmSession.request` skips `ATSH` when the last answer proved that the header is still set. That's what makes room for the gaps. Any doubt sends it again.
 - `FaultCodes`: services 03 and 07 aren't in the catalog, since its signals can't express a list. Empty text only when the ECUs said "none". Silence gives no text, and a line in the log.
 - `TripMeter` works on every reading, before the store skips unchanged ones. The row is saved with each sample, and every 10 s without one, so a crash costs that much. Trips never get deleted.
+- **Fuel** (`Fuel.kt`, [docs/specs/fuel-counter.md](../docs/specs/fuel-counter.md)): `FuelMeter` turns the air flow into liters, and `FuelBook` has them per km of the odometer, for the tank and the check against the pump. What isn't known isn't counted, and the database never holds the pump's factor. Only live readings count: stored samples have too many holes.
+- While the engine runs, `Poller` asks for the air flow like an everyday medium request, and for the engine load a quarter as often to make room.
+- Version 4 of the database added the trips' fuel and `fuel_by_km`. Its step runs ahead of `tripsFromSamples`, which saves trips the way they are now.
 - Version 3 of the database added `last_values` and `parking`, filled from the samples and trips that were there. `StoreTest` has version 2 as it shipped.
 - Version 2 built its first trips from the samples that hadn't been uploaded yet. The oldest of those may miss its beginning.
 
@@ -56,7 +59,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 ## The CRM's copy
 
 - `CrmCopy` fetches and keeps it. `MainActivity` asks for it when the app opens, `CrmJob` after a trip. Both use threads of their own, so the adapter and the uploads never wait.
-- **Its content is private**: it goes to the page through `CrmCopy.page` and `receiveCrm`, and never into `AppState.toJson`, a log line, or an exception's text (JSON errors quote what they read).
+- **Its content is private**: it goes to the page through `CrmCopy.page` and `receiveCrm`, and never into a log line. `CrmCopy.refuels` is the one part with another use: `AppState.toJson` has `fuel` made from it, only with `withSpot`, so never for the debug server. Nothing else goes into `AppState.toJson`, a log line, or an exception's text (JSON errors quote what they read).
 - `Car.refreshCrm` fetches and then updates the dot. Calling `crm.refresh` alone would leave an old dot on the icon.
 - `Maintenance` decides what's due and snoozed, without a clock or storage. `MaintenanceWatch` keeps the snoozes, the notification, and the alarm for the next snooze that ends.
 - **A task's name goes into the notification, and into no log.**

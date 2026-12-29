@@ -104,7 +104,7 @@ class PaceTest {
 
     /** The usual time between two turns of these, in seconds. */
     private fun usualWait(tier: Tier, isLong: Boolean): Long {
-        val waits = untried.filter { it.tier == tier && it.isLong == isLong && it.name() !in silent }.map { gaps(it.name()) }
+        val waits = untried.filter { it.tier == tier && it.isLong == isLong && it.name() !in silent && it.name() != AIR_FLOW }.map { gaps(it.name()) }
         val median = waits.flatten().sorted().median() / 1_000
         println("$tier${if (isLong) " behind 750" else ""}: ${waits.size} requests, a turn every $median s, longest ${waits.maxOf { it.lastOrNull() ?: 0 } / 1_000} s")
         return median
@@ -155,6 +155,10 @@ class PaceTest {
         val rows = drive(3_600).let { store.unconfirmed(1_000_000) }
         assertEquals("$log", listOf(false, true), live)
         val late = mutableListOf<String>()
+        // The engine runs nearly all the time here. The fuel needs this one every ten seconds or so, and the engine load makes room for it.
+        val air = gaps(AIR_FLOW)
+        println("Air flow: every ${air.average().toInt()} ms, median ${air.median()}, ${air.last()} at worst, ${air.count { it > 25_000 }} of ${air.size} too late")
+        if (air.average() > 15_000 || air.count { it > 25_000 } > air.size / 20) late += "air flow every ${air.average()} ms"
         for ((request, atMost) in mapOf("7E0 010D" to 1_095, "7E0 010C" to 1_300, "7E2 218A" to 1_300, "7E0 0105" to 11_500, "7E0 0142" to 62_500)) {
             val average = gaps(request).average()
             println("$request: every ${average.toInt()} ms")
@@ -295,6 +299,9 @@ class PaceTest {
     }
 
     private companion object {
+        /** It has a pace of its own while the engine runs. */
+        const val AIR_FLOW = "7E0 0110"
+
         /** About 750, some of each kind: behind 750 (twelve commands), with a filter (four), and without. */
         fun madeUp(): String {
             fun one(header: String, command: String, tier: Tier) = """{"header": $header, "command": "$command", "tier": "$tier", "status": "candidate",

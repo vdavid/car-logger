@@ -9,7 +9,7 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
 - `scripts/car.sh`: asks the running app things, for trying requests on the real car.
 - `catalog/signals.json`: every signal: how to ask for it, how to decode it, and whether it's verified on this car.
 - [docs/specs/living-car.md](docs/specs/living-car.md): the design for showing every sensor on the 3D model, and the screens around it.
-- [docs/specs/fuel-counter.md](docs/specs/fuel-counter.md): how the phone should count the fuel. Not built yet, and the UI is ready for it.
+- [docs/specs/fuel-counter.md](docs/specs/fuel-counter.md): how the phone counts what the engine burns, and how good that is.
 - [docs/architecture.md](docs/architecture.md): the contracts between the pieces. **Read it before changing any of them.**
 
 ## Rules

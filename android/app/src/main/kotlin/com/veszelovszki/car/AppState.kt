@@ -119,7 +119,7 @@ object AppState {
     }
 
     /**
-     * The bridge's `CarState`. The parking spot is for the page only, so it takes asking for: nothing else may leave with it.
+     * The bridge's `CarState`. The parking spot is for the page only, so it takes asking for: nothing else may leave with it. The same goes for the fuel, which holds something of the CRM's.
      * [withRaw] is for All readings: a hundred undecoded answers, and when each value last changed.
      */
     @Synchronized
@@ -129,6 +129,8 @@ object AppState {
         val refused = store?.refused ?: 0
         val error = uploader?.error ?: if (refused > 0) "The NAS refused $refused readings. They're kept on the phone." else null
         val trip = store?.trip?.takeIf { link.phase == Phase.LIVE }
+        // The tank and the check come from the CRM's fuelings, so they go where the spot goes.
+        val fuel = store?.takeIf { withSpot }?.fuel(refuels(), isLive = link.phase == Phase.LIVE)
         return Json.obj(
             "now" to now,
             "link" to present("phase" to link.phase.word, "detail" to link.detail, "since" to link.since),
@@ -156,13 +158,17 @@ object AppState {
             ).toTypedArray(),
             *listOfNotNull(trip?.let {
                 "trip" to present("id" to it.id, "startedAt" to it.startedAt, "startKm" to it.startKm)
-            }).toTypedArray(),
+            }, fuel?.let { "fuel" to it }).toTypedArray(),
         )
     }
 
     /** The bridge's trips. Null until the store is open. */
-    fun tripsJson(now: Long): String? =
-        store?.let { store -> Json.array(store.trips().map { it.fields(isRunning = store.isRunning(it, now)) }) }
+    fun tripsJson(now: Long): String? = store?.let { store ->
+        val factor = store.fuelFactor(refuels())
+        Json.array(store.trips().map { it.fields(isRunning = store.isRunning(it, now), factor) })
+    }
+
+    private fun refuels() = crm?.refuels.orEmpty()
 
     /** The contract's optional fields are missing, never null. */
     private fun present(vararg fields: Pair<String, Any?>) = fields.filter { it.second != null }.toMap()

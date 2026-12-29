@@ -125,8 +125,8 @@ Only what the data shows, and an effect only where it's certain:
 
 Expected, not measured. The formula, the sources, and the pump's correction are in [fuel-counter.md](fuel-counter.md).
 
-- Now: within 10 to 15%. The air flow comes once a second at best, and the engine changes faster.
-- The trip, before the pump has checked it: 5 to 10%. After: 3 to 5% from 5 km on, and more on shorter ones. Mostly the same error for all trips, so comparing them is better than each number.
+- Now: within about a fifth. The air flow comes every eleven seconds, and rpm fills in between.
+- The trip, before the pump has checked it: 5 to 10%. After: 4 to 6% from 5 km on, and more on shorter ones. Mostly the same error for all trips, so comparing them is better than each number.
 - Since the refuel: 2 to 4% once checked. A hole in it adds to that, and it says how much of the way was counted.
 - The liters next to braking and the battery: about a fifth. Hence "about".
 - "Estimated" stands next to the numbers until two full tanks were compared with the pump.
@@ -143,4 +143,4 @@ A turn signal lasts a few seconds and a belt should show within two. The poller'
 
 1. **Scene**: the model, `logic/living.ts`, `CarView`, scenes in the simulator.
 2. **Screens**: Drive's telltales, Car's labels and switch, All readings, the bridge's new call on both sides.
-3. **The fuel counter** on the phone: [fuel-counter.md](fuel-counter.md).
+3. **The fuel counter** on the phone: [fuel-counter.md](fuel-counter.md). The drive modes still need a source.

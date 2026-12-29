@@ -59,6 +59,14 @@ class Poller(
     private val untried = askable.filter { it.isCandidate }
     private val fast = everyday.filter { it.tier == Tier.fast } + catalog.speed
 
+    /**
+     * What [FuelMeter] counts with. While the engine runs, it takes its turns with the everyday medium ones. The engine load, which says nearly
+     * the same, makes room for it: it's asked a quarter as often then.
+     */
+    private val airFlow = untried.find { request -> request.signals.any { it.key == "maf_g_s" } }
+    private val engineLoad = everyday.find { request -> request.signals.any { it.key == "engine_load_pct" } }
+    private var rpm = 0.0
+
     /** Worth another look when the car stops, since it may be off soon. Candidates are too many for that. */
     private val lastLook = everyday.filter { it.tier == Tier.once && it !in FaultCodes.requests && !it.onlyStandingStill }
     private val schedules = (catalog.requests + FaultCodes.requests)
@@ -191,6 +199,11 @@ class Poller(
         for (request in lastLook) if (!schedules.getValue(request).seemsUnsupported) ask(request)
     }
 
+    /** Without the engine there's no fuel to count, and until the car answered it once, it's a candidate like the others. */
+    private fun countsAir() = airFlow != null && rpm > 0 && isProven(airFlow) && mayAsk(airFlow)
+
+    private fun everyday() = if (countsAir()) everyday + airFlow!! else everyday
+
     private fun next(): Request? {
         val now = clock.mono()
         val byHand = handsOn(now)
@@ -208,7 +221,7 @@ class Poller(
             for (request in lastLook) schedules.getValue(request).let { if (!it.seemsUnsupported) it.lastRun = null }
         }
         if (standsFirst(now)) return whileStanding(now)
-        return carefully(now) ?: longestWaiting(fast, now) ?: longestWaiting(everyday, now) ?: filler(now)
+        return carefully(now) ?: longestWaiting(fast, now) ?: longestWaiting(everyday(), now) ?: filler(now)
     }
 
     /** Every fifth round keeps the usual order, so nothing dries up at a long stop. */
@@ -222,7 +235,7 @@ class Poller(
     private fun whileStanding(now: Long): Request? {
         fun next(requests: List<Request>) = longestWaiting(requests.filter { fits(it, now) }, now)
         val due = untried.filter { it.tier == Tier.medium && isProven(it) && mayAsk(it) && waited(it, now) >= 1 }
-        return next(due) ?: (if (due.isEmpty()) carefully(now) else null) ?: next(fast) ?: next(everyday) ?: filler(now)
+        return next(due) ?: (if (due.isEmpty()) carefully(now) else null) ?: next(fast) ?: next(everyday()) ?: filler(now)
     }
 
     /** Whether it'll be done before the speed is due. */
@@ -281,7 +294,7 @@ class Poller(
     }
 
     private fun leastTried(requests: List<Request>) =
-        requests.filterNot(::isProven).minWithOrNull(compareBy({ candidates.of(it).tries }, { it.tier }))
+        requests.filterNot(::isProven).minWithOrNull(compareBy({ candidates.of(it).tries }, { it != airFlow }, { it.tier }))
 
     /** A proven candidate that fits in before the next fast request. The medium ones first: those are on the screens. */
     private fun filler(now: Long): Request? {
@@ -309,6 +322,8 @@ class Poller(
         val schedule = schedules.getValue(request)
         val base = when {
             request in FaultCodes.requests -> if (schedule.failures > 0) FAULT_CODES_RETRY_MS else FAULT_CODES_EVERY_MS
+            request == airFlow && countsAir() -> Tier.medium.intervalMs
+            request == engineLoad && countsAir() -> 4 * Tier.medium.intervalMs
             // Those that wait for the car to stand have too few chances for that.
             request.isCandidate && !isProven(request) && !request.onlyStandingStill -> CANDIDATE_RETRY_MS
             else -> request.tier.intervalMs
@@ -431,6 +446,7 @@ class Poller(
                 if (request in FaultCodes.requests) return
                 val readings = decode(request, answer.bytes)
                 if (request.isSpeed) speed(readings.singleOrNull()?.num)
+                readings.find { it.key == "rpm" }?.num?.let { rpm = it }
                 events.readings(ts, request.tier, readings)
             }
             is Answer.Broken -> {
