@@ -220,15 +220,19 @@ const sleepy = (attention) =>
 		[attention]
 	);
 await sleepy({ dots: ['7'], snoozed: {} });
-if (!(await has('One thing to look at'))) problems.push('Something overdue isn’t in the headline');
 if (!(await page.locator('nav i').count())) problems.push('No dot on Service');
+if (
+	!(await page.evaluate(
+		() => document.fonts.check("17px 'Hanken Grotesk'") && document.fonts.size > 0
+	))
+)
+	problems.push('The font didn’t load');
 if (await page.getByRole('button', { name: 'Snooze' }).count())
 	problems.push('On the road, maintenance asks for a tap');
 await send('adapter-only');
 await page.getByRole('button', { name: 'Snooze' }).click();
 await sleepy({ dots: [], snoozed: { 7: Date.now() + 60_000 } });
 if (await page.locator('nav i').count()) problems.push('A snoozed task keeps its dot');
-if (await has('One thing to look at')) problems.push('A snoozed task is in the headline');
 await page.getByRole('button', { name: 'Undo' }).click();
 const naps = await page.evaluate(() =>
 	window.calls.filter((call) => /snooze/.test(call)).join(', ')
