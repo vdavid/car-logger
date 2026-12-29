@@ -1,5 +1,16 @@
 [
 	{
+		"version": "0.10.0",
+		"notes": [
+			"Drive shows what this trip burns, next to what similar trips of yours had burned after the same distance. A cold start compares only with cold starts.",
+			"The arrow says where the last half minute takes the average, so you see right away if what your foot does helps.",
+			"At a red light, you also see the average since the last refuel, how much was electric, and what braking won back.",
+			"After the drive, Car has the result. Tap it to see what was behind it.",
+			"All of this needs your car to tell its air flow, which the first drives will show. The usual takes five similar trips, and the numbers are estimates until two full tanks were compared with the pump.",
+			"ECO, PWR, and EV can show at the top, once the app has learned to read them."
+		]
+	},
+	{
 		"version": "0.9.0",
 		"notes": [
 			"The 3D car is alive: it can show windows, doors, lamps, turn signals, belts, people, and wipers. Your car doesn’t tell most of that yet, so each one shows up once the app has learned to read it.",
