@@ -101,10 +101,10 @@
 					onchange={(on) => native?.saveSetting('keepScreenOn', on)}
 				/>
 				<Switch
-					label="Learning the door signals"
+					label="Listen to the car"
 					note={car.settings.learnDoors && car.learningPaused
 						? 'Something went wrong. The next try is on your next drive.'
-						: 'Listens for a moment now and then while the car is on'}
+						: 'For road signs, doors, and gears. It sends nothing.'}
 					on={car.settings.learnDoors}
 					onchange={(on) => native?.saveSetting('learnDoors', on)}
 				/>

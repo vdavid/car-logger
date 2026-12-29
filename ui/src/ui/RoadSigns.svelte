@@ -5,12 +5,12 @@
 </script>
 
 {#snippet limit(kmh: number)}
-	<circle cx="50" cy="50" r="50" fill="#f4f5f5" />
+	<circle cx="50" cy="50" r="50" fill="#ffcb1f" />
 	<circle class="ring" cx="50" cy="50" r="43" />
 	<text x="50" y="52" class={{ long: kmh >= 100 }}>{kmh}</text>
 {/snippet}
 
-<!-- As they stand by the road, so their colors have nothing to do with the app's. -->
+<!-- As they stand by the road in Sweden, yellow with a red ring, so their colors have nothing to do with the app's. -->
 <div class="signs">
 	{#if signs.limit !== undefined}
 		<svg
@@ -28,13 +28,13 @@
 				{const words = $derived(signs.extra.when === 'rain' ? 'Rain' : 'Wet')}
 				<svg class="extra" viewBox="0 0 100 146" role="img" aria-label="{words}: {signs.extra.kmh}">
 					{@render limit(signs.extra.kmh)}
-					<rect x="6" y="105" width="88" height="40" rx="6" fill="#f4f5f5" />
+					<rect x="6" y="105" width="88" height="40" rx="6" fill="#ffcb1f" />
 					<text class="when" x="50" y="126">{words}</text>
 				</svg>
 			{/if}
 			{#if signs.noOvertaking}
 				<svg viewBox="0 0 100 100" role="img" aria-label="No overtaking">
-					<circle cx="50" cy="50" r="50" fill="#f4f5f5" />
+					<circle cx="50" cy="50" r="50" fill="#ffcb1f" />
 					<circle class="ring" cx="50" cy="50" r="43" />
 					<path fill="#c8202c" d="M22 60v-9l5-2 4-9h13l4 9 3 2v9h-4v4h-6v-4h-9v4h-6v-4z" />
 					<path fill="#16181a" d="M50 60v-9l5-2 4-9h13l4 9 3 2v9h-4v4h-6v-4h-9v4h-6v-4z" />
