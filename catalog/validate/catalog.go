@@ -51,6 +51,9 @@ type Signal struct {
 }
 
 const (
+	// David allowed this one read of the belt buckles. The app asks for it only while the car stands.
+	airbagHeader, airbagCommand = "780", "2104"
+
 	maxFastRequests = 3
 	// The server takes keys up to 64 characters, and texts up to 1,000.
 	maxKeyLength = 64
@@ -132,6 +135,9 @@ func Validate(c *Catalog) []string {
 		}
 		if !headerPattern.MatchString(r.Header) {
 			report(where, "header isn't an 11-bit 7xx address in uppercase hex")
+		}
+		if r.Header == airbagHeader && r.Command != airbagCommand {
+			report(where, "the airbag computer gets asked for %s and nothing else", airbagCommand)
 		}
 		if !commandPattern.MatchString(r.Command) {
 			report(where, "command isn't an allowed read-only request")

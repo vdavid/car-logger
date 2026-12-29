@@ -20,7 +20,7 @@ class PaceTest {
     private val log = mutableListOf<String>()
     private val live = mutableListOf<Boolean>()
     private val candidates = Candidates(log = { log += it })
-    private val untried = realCatalog.requests.filter { it.isCandidate }
+    private val untried = realCatalog.requests.filter { it.isCandidate && !it.onlyStandingStill }
     private val answers = realCatalog.requests.associateBy({ it.name() }, { it })
     private lateinit var elm: FakeElm
     private lateinit var store: Store
@@ -28,6 +28,7 @@ class PaceTest {
     /** The car keeps quiet about these. */
     private var silent = emptySet<String>()
     private var trouble: (String) -> Trouble? = { null }
+    private var stands: () -> Boolean = { false }
 
     private fun Request.name() = "$this"
 
@@ -39,7 +40,7 @@ class PaceTest {
         val moves = request.tier != Tier.once
         val tick = clock.wall() / 100
         return echo + when {
-            command == "010D" -> "%02X".format(tick / 10 % 100)
+            command == "010D" -> if (stands()) "00" else "%02X".format(tick / 10 % 99 + 1)
             command == "2128" -> "05CCDB"
             command.startsWith("01") -> "%08X".format(if (moves) (tick * 0x01010101) and 0x3FFFFFFF else 0x10101010).take(2 * STANDARD_LENGTH.getOrDefault(command, 4))
             command.startsWith("06") -> "0B2400000000FFFF" + command.drop(2) + "0C2400010000FFFF"
@@ -159,6 +160,21 @@ class PaceTest {
         assertEquals("$log", listOf(false, true), live)
         assertTrue("${gaps("010D").average()}", gaps("010D").average() <= 1_100)
         assertTrue(times("06A2").isNotEmpty())
+        store.close()
+    }
+
+    @Test fun `the airbag computer is asked only after a minute of standing still`() {
+        open("airbags.db")
+        val start = clock.mono()
+        fun second() = (clock.mono() - start) / 1_000
+        // A long red light, then a stop.
+        stands = { second() in 60 until 110 || second() in 200 until 400 }
+        drive(600)
+        val asked = times("2104", "780").map { (it - start) / 1_000 }
+        println("780 2104 after $asked s")
+        assertTrue("$asked", asked.all { it in 260..401 })
+        assertTrue("soon, though nearly everything else is still untried: $asked", asked.first() <= 270)
+        assertTrue("often enough to try the belts: $asked", asked.size >= 8)
         store.close()
     }
 

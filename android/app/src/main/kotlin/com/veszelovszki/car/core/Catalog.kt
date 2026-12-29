@@ -45,6 +45,9 @@ data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals
     /** Not known to work on this car, so [Candidates] keeps the books on it. */
     val isCandidate = status == Status.candidate && ask is Ask.Query
 
+    /** The airbag computer is left alone on the road, however harmless the question. [Poller] waits until the car stands. */
+    val onlyStandingStill = ask is Ask.Query && ask.header == AIRBAGS
+
     /** Also its name in the database, so it has to stay the same. */
     override fun toString() = when (ask) {
         is Ask.Query -> ask.header + (ask.subAddress?.let { "/$it" } ?: "") + " " + ask.command
@@ -54,6 +57,7 @@ data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals
     companion object {
         /** The one request everything else waits for: it says that the adapter and the car are fine. */
         val SPEED = Ask.Query("7E0", "010D")
+        private const val AIRBAGS = "780"
     }
 }
 

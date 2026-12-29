@@ -1,5 +1,12 @@
 [
 	{
+		"version": "0.8.1",
+		"notes": [
+			"The app also asks for the seat belt buckles. They come from the airbag computer, so it asks only when the car has stood still for a minute.",
+			"The answer is stored but isn’t on any screen yet. First we need to see which part of it belongs to which belt."
+		]
+	},
+	{
 		"version": "0.8.0",
 		"notes": [
 			"The app collects everything it knows how to ask your car, more than 170 new requests: misfires per cylinder, air flow, ignition, EGR, and what the hybrid, brake, and climate computers say.",

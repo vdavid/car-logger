@@ -1337,6 +1337,13 @@
       ]
     },
     {
+      "header": "780", "command": "2104", "tier": "medium", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v. Others refused it. In it: Buckle switch, right side, Buckle switch, left side.",
+      "signals": [
+        { "key": "raw_780_2104", "name": "Seat belt buckles, undecoded", "raw": true }
+      ]
+    },
+    {
       "header": "750", "sub_address": "2A", "command": "222021", "tier": "once", "status": "candidate",
       "source": "OBDb, for the 2010-2015 Prius. All Prius v and Aurises refused it. In it: which wheel each tire sensor is on.",
       "signals": [

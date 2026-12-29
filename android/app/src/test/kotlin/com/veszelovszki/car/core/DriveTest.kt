@@ -354,7 +354,8 @@ class DriveTest {
             assertTrue("rpm ${asked("010C")}", asked("010C") > 550)
             assertTrue("coolant ${asked("0105")}", asked("0105") > 100)
             for (request in realCatalog.requests.filter { it.isCandidate }) {
-                assertTrue("$request", candidates.of(request).tries >= 1)
+                // It never stands still for a minute here.
+                assertEquals("$request", !request.onlyStandingStill, candidates.of(request).tries >= 1)
             }
             assertTrue(stored.any { it.second == "tire_pressures_raw" })
             val fuel = candidates.of(realCatalog.requests.first { "$it" == "7C0 2129" })

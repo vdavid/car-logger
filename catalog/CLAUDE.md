@@ -13,7 +13,7 @@
 - The odometer stays the last request: a Go test counts on it.
 - An answer with an unsure layout is a `raw` signal, under a key the UI doesn't know: `raw_<ecu>_<command>`. Those need no golden decode, one test covers them all.
 - Never add services beyond 01, 03, 06, 07, 09, 21, and 22, and never 0604 or 0608 (`CommandGate` says why). The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
-- ❌ **Nothing for 780, the airbag computer.** OBDb has a harmless read of the belt buckles there, but no value is worth touching it.
+- ❌ **From 780, the airbag computer, only `2104`**, the belt buckles, and only while the car stands. David decided that. The validator refuses anything else there, and `Request.onlyStandingStill` makes the poller wait for a minute at speed 0 (the app doesn't know the gear, so a very long red light counts too). Its tier is medium, so a belt can be tried out in seconds.
 
 ## What this car answered (2026-12-28, parked, READY, engine off)
 

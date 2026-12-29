@@ -20,7 +20,8 @@ interface PollerEvents {
  *
  * Candidates stay out of that, so however many there are, they can't crowd out what works. Those that never answered get a
  * careful slot about every two seconds, right after a good speed answer. Those that did share it, and also fill the time in
- * which nothing else is due, as long as they'll be done before the next fast request. Parked or driving makes no difference.
+ * which nothing else is due, as long as they'll be done before the next fast request. Parked or driving makes no difference,
+ * except for [Request.onlyStandingStill].
  */
 class Poller(
     private val session: ElmSession,
@@ -55,7 +56,7 @@ class Poller(
     private val fast = everyday.filter { it.tier == Tier.fast } + catalog.speed
 
     /** Worth another look when the car stops, since it may be off soon. Candidates are too many for that. */
-    private val lastLook = everyday.filter { it.tier == Tier.once && it !in FaultCodes.requests }
+    private val lastLook = everyday.filter { it.tier == Tier.once && it !in FaultCodes.requests && !it.onlyStandingStill }
     private val schedules = (catalog.requests + FaultCodes.requests).associateWith { Schedule() }
 
     /** Whether the car answers. Until it does, only the speed gets asked, and rarely: the adapter outlives the ignition. */
@@ -196,8 +197,10 @@ class Poller(
     private fun carefully(now: Long): Request? {
         val lastSpeed = schedules.getValue(catalog.speed).lastRun ?: return null
         if (now - lastCandidate < CANDIDATE_EVERY_MS || speedMisses > 0 || now - lastSpeed > FRESH_SPEED_MS) return null
-        val (proven, open) = untried.filter { mayAsk(it) && waited(it, now) >= 1 }.partition { isProven(it) }
-        val next = proven.filter { schedules.getValue(it).costMs > LONG_MS && waited(it, now) >= OVERDUE }.maxByOrNull { waited(it, now) }
+        val due = untried.filter { mayAsk(it) && waited(it, now) >= 1 }
+        val (proven, open) = due.partition { isProven(it) }
+        val next = due.firstOrNull { it.onlyStandingStill } // Its chances are rare.
+            ?: proven.filter { schedules.getValue(it).costMs > LONG_MS && waited(it, now) >= OVERDUE }.maxByOrNull { waited(it, now) }
             ?: open.minByOrNull { candidates.of(it).tries }
             ?: proven.firstOrNull { schedules.getValue(it).lastRun == null }
             ?: proven.maxByOrNull { waited(it, now) }
@@ -221,8 +224,12 @@ class Poller(
         if (request.isCandidate) candidates.record(request, outcome, moving = stillSince == null, raw, clock.wall())
     }
 
+    /** Nobody tells the app the gear, so parked means that every speed was 0 for longer than most red lights. */
+    private fun isParked(now: Long) = stillSince.let { it != null && now - it >= PARKED_AFTER_MS }
+
     /** In intervals. */
     private fun waited(request: Request, now: Long): Double {
+        if (request.onlyStandingStill && !isParked(now)) return 0.0
         val schedule = schedules.getValue(request)
         val base = when {
             request in FaultCodes.requests -> if (schedule.failures > 0) FAULT_CODES_RETRY_MS else FAULT_CODES_EVERY_MS
@@ -426,6 +433,7 @@ class Poller(
         /** In intervals. */
         const val OVERDUE = 1.5
         const val STOPPED_AFTER_MS = 10_000L
+        const val PARKED_AFTER_MS = 60_000L
         const val IDLE_MS = 50L
         const val SILENT_IDLE_MS = 500L
 
