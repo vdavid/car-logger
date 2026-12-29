@@ -417,6 +417,54 @@ class ElmSessionTest {
         assertFalse(session.isClosed)
     }
 
+    private fun batch(session: ElmSession, vararg hexes: String) =
+        mutableListOf<ElmReply>().also { replies -> session.requestBehind750("2A", hexes.toList()) { replies += it } }
+
+    private fun around(vararg hexes: String) = behind750.takeWhile { it != "2101" } + hexes + behind750.dropWhile { it != "2101" }.drop(1)
+
+    @Test fun `several questions behind 750 share one setup`() {
+        val adapter = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "21F1" to "7582A037F2112\r\r>", "21F2" to "7582A0361F202\r\r>"))
+        val session = ready(adapter)
+        assertEquals(listOf("21F0", "21F1", "21F2"), batch(session, "21F0", "21F1", "21F2").map { it.command })
+        assertEquals(around("21F0", "21F1", "21F2"), adapter.sent.drop(1))
+        assertFalse(session.isClosed)
+    }
+
+    @Test fun `only an answer from the right ECU lets the next question of a batch out`() {
+        for (answer in listOf("NO DATA\r\r>", "?\r\r>", "758400361F001\r\r>", "7E80361F001\r\r>", "ELM327 v2.1\r\r>", null)) {
+            val adapter = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "21F1" to answer), onSpace = "STOPPED\r\r>")
+            val session = ready(adapter)
+            assertEquals("$answer", listOf("21F0", "21F1"), batch(session, "21F0", "21F1", "21F2").map { it.command })
+            assertEquals("$answer", around("21F0", "21F1"), adapter.sent.drop(1) - " ")
+            assertFalse(session.isClosed)
+        }
+    }
+
+    @Test fun `a batch that ends badly ends the session, and keeps the answers so far`() {
+        val stuck = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "ATCEA" to "?\r\r>"))
+        val session = ready(stuck)
+        assertEquals(1, batch(session, "21F0").size)
+        assertTrue(session.isClosed)
+
+        val leaving = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "21F1" to null))
+        leaving.onCommand = { if (it == "21F1") leaving.disconnect() }
+        val left = ready(leaving)
+        val replies = mutableListOf<ElmReply>()
+        assertThrows(IOException::class.java) { left.requestBehind750("2A", listOf("21F0", "21F1", "21F2")) { replies += it } }
+        assertEquals(listOf("21F0"), replies.map { it.command })
+        assertFalse("21F2" in leaving.sent)
+    }
+
+    @Test fun `one bad question keeps the whole batch in`() {
+        val adapter = FakeAdapter()
+        val session = ready(adapter)
+        for (hexes in listOf(listOf("21F0", "04"), listOf("21F0", "ATZ"), listOf("21F0", "22010203040506"), emptyList(), List(5) { "21F$it" })) {
+            assertThrows("$hexes", CommandRefused::class.java) { session.requestBehind750("2A", hexes) {} }
+        }
+        assertThrows(CommandRefused::class.java) { session.requestBehind750("C3", listOf("21F0", "22F190")) {} }
+        assertEquals(listOf("ATCAF1"), adapter.sent)
+    }
+
     @Test fun `behind 750, everything else is refused before a byte goes out`() {
         val adapter = FakeAdapter()
         val session = ready(adapter)

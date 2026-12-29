@@ -22,6 +22,9 @@ interface PollerEvents {
  * careful slot about every two seconds, right after a good speed answer. Those that did share it, and also fill the time in
  * which nothing else is due, as long as they'll be done before the next fast request. Parked or driving makes no difference,
  * except for [Request.onlyStandingStill].
+ *
+ * While the car stands, what's on the screens matters more than rpm: [whileStanding]. Questions to one ECU behind 750 share a setup
+ * then: [batch].
  */
 class Poller(
     private val session: ElmSession,
@@ -92,13 +95,22 @@ class Poller(
     /** The speed hasn't answered since the last listen, so the adapter may still be filtering. */
     private var listenUnproven = false
 
-    /** The same for a candidate. */
-    private var unproven: Request? = null
+    /** The candidates asked since then. */
+    private var unproven = emptyList<Request>()
     private var resetDue = false
 
     /** Reset because of a listen or a candidate. If the speed is back now, that was the reason. */
     private var blamesListen = false
-    private var blamed: Request? = null
+    private var blamed = emptyList<Request>()
+
+    /** On once the speed went missing after several candidates: with one between two speeds, it'll show which did it. */
+    private var oneByOne = false
+
+    /** What one more question in a batch usually takes. */
+    private var followUpMs = FIRST_FOLLOW_UP_MS
+
+    /** Counts the speeds asked while standing, to give every fifth round to the usual order. */
+    private var standingRounds = 0
 
     /** Returns once the adapter is gone, [stop] says so, or the car was silent for long and nobody's [watching]. */
     fun run(stop: () -> Boolean, watching: () -> Boolean): End {
@@ -122,7 +134,7 @@ class Poller(
                     continue
                 }
                 val next = next()
-                if (next == null) idle() else ask(next)
+                if (next == null) idle() else ask(batch(next))
             }
         } catch (e: IOException) {
             events.log("Lost the adapter: ${e.message}")
@@ -148,16 +160,19 @@ class Poller(
         if (isData) {
             speedMisses = 0
             listenUnproven = false
-            unproven = null
+            unproven = emptyList()
             if (blamesListen) capture?.giveUp("the car went silent until the adapter was reset")
             blamesListen = false
-            blamed?.let { record(it, Outcome.DISTURBED, "no speed until the adapter was reset") }
-            blamed = null
-        } else if (++speedMisses >= MISSES_UNTIL_RESET && (listenUnproven || unproven != null)) {
+            if (blamed.size > 1) {
+                oneByOne = true
+                events.log("No speed after one of these, so from here on one at a time: ${blamed.joinToString()}")
+            } else blamed.forEach { record(it, Outcome.DISTURBED, "no speed until the adapter was reset") }
+            blamed = emptyList()
+        } else if (++speedMisses >= MISSES_UNTIL_RESET && (listenUnproven || unproven.isNotEmpty())) {
             blamesListen = listenUnproven
             blamed = unproven
             listenUnproven = false
-            unproven = null
+            unproven = emptyList()
             resetDue = true
         }
     }
@@ -185,7 +200,42 @@ class Poller(
             moved = false
             for (request in lastLook) schedules.getValue(request).let { if (!it.seemsUnsupported) it.lastRun = null }
         }
+        if (standsFirst(now)) return whileStanding(now)
         return carefully(now) ?: longestWaiting(fast, now) ?: longestWaiting(everyday, now) ?: filler(now)
+    }
+
+    /** Every fifth round keeps the usual order, so nothing dries up at a long stop. */
+    private fun standsFirst(now: Long) =
+        speedMisses == 0 && stillSince.let { it != null && now - it >= STANDING_AFTER_MS } && standingRounds % 5 != 0
+
+    /**
+     * The proven medium ones go ahead of everything but the speed: someone getting in looks at doors and belts. When none is due, the
+     * careful slot comes next, or a parked car would never get asked anything new. The rest goes only as far as it's done before the speed is due.
+     */
+    private fun whileStanding(now: Long): Request? {
+        fun next(requests: List<Request>) = longestWaiting(requests.filter { fits(it, now) }, now)
+        return next(untried.filter { it.tier == Tier.medium && isProven(it) && mayAsk(it) })
+            ?: carefully(now) ?: next(fast) ?: next(everyday) ?: filler(now)
+    }
+
+    /** Whether it'll be done before the speed is due. */
+    private fun fits(request: Request, now: Long, more: Int = 0): Boolean {
+        val lastSpeed = schedules.getValue(catalog.speed).lastRun ?: return false
+        return schedules.getValue(request).costMs + more * followUpMs + SPARE_MS <= lastSpeed + catalog.speed.tier.intervalMs - now
+    }
+
+    /**
+     * With [first], what else is due behind the same sub-address and fits. Only proven ones: an untried one goes alone. And only while
+     * the car stands: on the road it would make rpm and current later than `PaceTest` allows.
+     */
+    private fun batch(first: Request): List<Request> {
+        val subAddress = (first.ask as? Ask.Query)?.subAddress
+        if (subAddress == null || oneByOne || !standsFirst(clock.mono()) || !first.isCandidate || !isProven(first)) return listOf(first)
+        val now = clock.mono()
+        val more = untried.filter { it != first && (it.ask as Ask.Query).subAddress == subAddress && isProven(it) && mayAsk(it) && waited(it, now) >= 1 }
+            .sortedByDescending { waited(it, now) }
+        val room = (ElmSession.MAX_BATCH - 1 downTo 0).firstOrNull { fits(first, now, more = it) } ?: 0
+        return listOf(first) + more.take(room)
     }
 
     private fun longestWaiting(requests: List<Request>, now: Long): Request? = requests
@@ -236,7 +286,8 @@ class Poller(
 
     private fun isProven(request: Request) = candidates.of(request).verdict == Verdict.answers
 
-    private fun mayAsk(request: Request) = !request.isCandidate || candidates.of(request).mayAsk(clock.wall())
+    private fun mayAsk(request: Request) =
+        !request.isCandidate || !(oneByOne && unproven.isNotEmpty()) && candidates.of(request).mayAsk(clock.wall())
 
     private fun record(request: Request, outcome: Outcome, raw: String) {
         if (request.isCandidate) candidates.record(request, outcome, moving = stillSince == null, raw, clock.wall())
@@ -251,10 +302,13 @@ class Poller(
         val schedule = schedules.getValue(request)
         val base = when {
             request in FaultCodes.requests -> if (schedule.failures > 0) FAULT_CODES_RETRY_MS else FAULT_CODES_EVERY_MS
-            request.isCandidate && !isProven(request) -> CANDIDATE_RETRY_MS
+            // Those that wait for the car to stand have too few chances for that.
+            request.isCandidate && !isProven(request) && !request.onlyStandingStill -> CANDIDATE_RETRY_MS
             else -> request.tier.intervalMs
         }
-        val interval = (base shl (schedule.failures - 1).coerceIn(0, 20)).coerceAtMost(MAX_BACKOFF_MS)
+        // Misses of a proven one are mostly the adapter's.
+        val maxDoublings = if (request.isCandidate && isProven(request)) 1 else 20
+        val interval = (base shl (schedule.failures - 1).coerceIn(0, maxDoublings)).coerceAtMost(MAX_BACKOFF_MS)
         // A candidate nobody asked yet is due, but it doesn't push the frequent ones aside: there may be a hundred of them.
         val lastRun = schedule.lastRun ?: return if (request.isCandidate) 1 + (now - liveSince).toDouble() / interval else Double.MAX_VALUE
         return (now - lastRun).toDouble() / interval
@@ -277,31 +331,57 @@ class Poller(
         return false
     }
 
-    private fun ask(request: Request) {
-        val schedule = schedules.getValue(request)
+    private fun ask(request: Request) = ask(listOf(request))
+
+    /** More than one only behind 750, from [batch]. */
+    private fun ask(requests: List<Request>) {
         val start = clock.mono()
-        schedule.lastRun = start
+        val before = requests.map { schedules.getValue(it).lastRun }
+        for (request in requests) schedules.getValue(request).lastRun = start
+        if (requests.first().isSpeed && stillSince != null) standingRounds++
+        var asked = 0
         try {
-            when (val ask = request.ask) {
-                is Ask.Query -> query(request, ask, schedule)
-                is Ask.Listen -> listen(request, ask, schedule)
+            when (val ask = requests.first().ask) {
+                is Ask.Query -> if (requests.size == 1) query(requests.first(), ask) else {
+                    unproven += requests
+                    val replies = mutableListOf<ElmReply>()
+                    try {
+                        session.requestBehind750(ask.subAddress!!, requests.map { (it.ask as Ask.Query).command }) { replies += it }
+                    } finally {
+                        asked = replies.size
+                        val ts = clock.wall()
+                        requests.zip(replies) { request, reply -> answered(request, request.ask as Ask.Query, reply, ts) }
+                    }
+                }
+                is Ask.Listen -> listen(requests.first(), ask, schedules.getValue(requests.first()))
             }
             refusedSetups = 0
         } catch (_: CommandRefused) {
             // The adapter was reset by hand. The next round sorts it out.
-            if (request.isSpeed) missed(request)
+            if (requests.first().isSpeed) missed(requests.first())
         } catch (e: IOException) {
-            // Not a word about the request yet, but on its account the adapter is in trouble.
-            record(request, Outcome.DISTURBED, e.message ?: "$e")
+            // Not a word about the request yet, but on its account the adapter is in trouble. In a batch, that's the one without an answer.
+            val culprit = requests[asked.coerceAtMost(requests.lastIndex)]
+            asked++
+            record(culprit, Outcome.DISTURBED, e.message ?: "$e")
             // The adapter answered a setup command with nonsense. A few in a row call for a fresh connection.
             if (session.isClosed || ++refusedSetups >= MAX_REFUSED_SETUPS) throw e
-            events.log("$request: ${e.message}")
-            if (request.isSpeed) missed(request)
+            events.log("$culprit: ${e.message}")
+            if (culprit.isSpeed) missed(culprit)
         } finally {
             val took = clock.mono() - start
-            schedule.costMs = maxOf(took, schedule.costMs - (schedule.costMs - took) / 4)
+            val first = schedules.getValue(requests.first())
+            if (requests.size == 1) first.costMs = learned(first.costMs, took)
+            else {
+                if (asked > 1) followUpMs += ((took - first.costMs) / (asked - 1) - followUpMs) / 4
+                // The batch ended early, so the rest is still due.
+                for (i in asked.coerceAtLeast(1)..requests.lastIndex) schedules.getValue(requests[i]).lastRun = before[i]
+            }
         }
     }
+
+    /** Rises at once and falls slowly. */
+    private fun learned(known: Long, took: Long) = maxOf(took, known - (known - took) / 4)
 
     private fun send(ask: Ask.Query): ElmReply = when {
         ask.subAddress != null -> session.requestBehind750(ask.subAddress, ask.command)
@@ -310,15 +390,19 @@ class Poller(
         else -> session.requestFiltered(ask.header, ask.command)
     }
 
-    private fun query(request: Request, ask: Ask.Query, schedule: Schedule) {
-        if (request.isCandidate) unproven = request
+    private fun query(request: Request, ask: Ask.Query) {
+        if (request.isCandidate) unproven += request
         var reply = send(ask)
         // David's adapter gives up on about 6% of the answers, too early. Asking again nearly always gets it. A candidate
         // waits for its next turn, since two in a row could make the speed late.
-        val again = !request.isCandidate && (schedule.hasAnswered || request in FaultCodes.requests)
+        val again = !request.isCandidate && (schedules.getValue(request).hasAnswered || request in FaultCodes.requests)
         if (live && again && Decoder.answer(ask, reply.lines) == Answer.Silence && !reply.timedOut) reply = send(ask)
+        answered(request, ask, reply, clock.wall())
+    }
+
+    private fun answered(request: Request, ask: Ask.Query, reply: ElmReply, ts: Long) {
+        val schedule = schedules.getValue(request)
         val raw = reply.lines.joinToString(" ")
-        val ts = clock.wall()
         if (reply.timedOut) {
             events.log("$request timed out")
             if (request.isSpeed) speedAnswered(false)
@@ -424,7 +508,7 @@ class Poller(
         if (misses < MISSES_UNTIL_SILENT || clock.mono() - lastHeard < SILENT_AFTER_MS) return
         live = false
         blamesListen = false // The car is off.
-        blamed = null
+        blamed = emptyList()
         stillSince = null
         suspects.clear()
         silentSince = clock.mono()
@@ -451,6 +535,11 @@ class Poller(
 
         /** Keeps rpm and current fresh: `PaceTest`. */
         const val LONG_EVERY_MS = 5_000L
+
+        const val FIRST_FOLLOW_UP_MS = 170L
+
+        /** Short enough for a stop at the curb, too long for a crawl in a queue. */
+        const val STANDING_AFTER_MS = 5_000L
 
         /** In intervals. */
         const val OVERDUE = 1.5

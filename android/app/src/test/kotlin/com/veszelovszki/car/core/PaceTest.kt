@@ -32,6 +32,10 @@ class PaceTest {
     /** When each request went out in the last drive. */
     private var asked = emptyMap<String, List<Long>>()
 
+    /** When each value arrived in the last drive, by key. */
+    private val arrived = mutableMapOf<String, MutableList<Long>>()
+    private var setups: (String) -> String? = { null }
+
     /** The car keeps quiet about these. */
     private var silent = emptySet<String>()
     private var trouble: (String) -> Trouble? = { null }
@@ -59,12 +63,16 @@ class PaceTest {
         val end = clock.mono() + seconds * 1_000
         val captures = CaptureLog(File(folder.root, "captures.jsonl")) { log += it }
         val capture = Capture(captures, clock, { true }, { log += it }, listenMs = 5)
-        elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, trouble = { trouble(it) }, davids = DavidsAdapter(Random(1)))
+        arrived.clear()
+        elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, trouble = { trouble(it) }, setups = { setups(it) }, davids = DavidsAdapter(Random(1)))
         val session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), catalog.subAddresses)
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) { live += isLive }
             override fun answered(ts: Long) = store.answered(ts)
-            override fun readings(ts: Long, tier: Tier, readings: List<Reading>) { store.record(ts, readings) }
+            override fun readings(ts: Long, tier: Tier, readings: List<Reading>) {
+                store.record(ts, readings)
+                for (reading in readings) arrived.getOrPut(reading.key) { mutableListOf() } += clock.mono()
+            }
             override fun log(line: String) { log += line }
         }
         try {
@@ -100,6 +108,20 @@ class PaceTest {
         println("$tier${if (isLong) " behind 750" else ""}: ${waits.size} requests, a turn every $median s, longest ${waits.maxOf { it.lastOrNull() ?: 0 } / 1_000} s")
         return median
     }
+
+    /** How old the values of these are at any moment between two times: the median and the worst, in ms. */
+    private fun ages(name: String, requests: List<Request>, from: Long, to: Long): Pair<Long, Long> {
+        val ages = requests.flatMap { request ->
+            val times = arrived[request.signals.first().key].orEmpty()
+            (from..to step 250).map { now -> now - (times.lastOrNull { it <= now } ?: (from - 1_000_000)) }
+        }.sorted()
+        println("$name: ${ages.median()} ms old, ${ages.last()} ms at worst")
+        return ages.median() to ages.last()
+    }
+
+    private fun request(name: String) = catalog.requests.first { it.name() == name }
+    private val mediumBehind750 get() = untried.filter { it.tier == Tier.medium && it.isLong }
+    private val otherMedium get() = untried.filter { it.tier == Tier.medium && !it.isLong && it.signals.all { signal -> signal.raw } }
 
     private fun List<Long>.median() = getOrElse(size / 2) { Long.MAX_VALUE }
 
@@ -164,6 +186,66 @@ class PaceTest {
         store.close()
     }
 
+    @Test fun `while the car stands, the medium ones are fresh, and the speed is as fast as on the road`() {
+        proveAll()
+        open("standing.db")
+        val start = clock.mono()
+        stands = { clock.mono() - start in 600_000 until 1_200_000 }
+        drive(1_800)
+        for ((state, from) in listOf("Moving" to 200_000L, "Standing" to 630_000L)) {
+            val to = start + from + 390_000
+            val behind = ages("$state, medium behind 750", mediumBehind750, start + from, to)
+            val other = ages("$state, other medium", otherMedium, start + from, to)
+            val rpm = ages("$state, rpm", listOf(request("7E0 010C")), start + from, to)
+            val current = ages("$state, current", listOf(request("7E2 218A")), start + from, to)
+            val coolant = ages("$state, coolant", listOf(request("7E0 0105")), start + from, to)
+            val speeds = times("7E0 010D").filter { it in start + from..to }.zipWithNext { a, b -> b - a }
+            println("$state, speed every ${speeds.average().toInt()} ms, ${speeds.max()} ms at worst")
+            assertTrue("$state", speeds.average() <= 1_095 && speeds.max() < 1_800)
+            if (state == "Standing") {
+                assertTrue("$behind $other", maxOf(behind.first, other.first) < 10_000 && maxOf(behind.second, other.second) < 60_000)
+                assertTrue("$rpm $current $coolant", maxOf(rpm.first, current.first) < 5_000 && coolant.second < 120_000)
+            }
+        }
+        for (request in mediumBehind750) if (privateCatalog != null) ages("Standing, $request", listOf(request), start + 630_000, start + 1_020_000)
+        // It notices with the next speed, and rpm is back in the round after that.
+        val drivesOff = arrived.getValue("rpm").filter { it >= start + 1_200_000 }.take(20)
+        assertTrue("$drivesOff", drivesOff.first() - start - 1_200_000 <= 2_500 && drivesOff.zipWithNext { a, b -> b - a }.average() <= 1_700)
+        store.close()
+    }
+
+    @Test fun `one that hangs in the middle of a batch is the only one to blame`() {
+        proveAll()
+        open("batch.db")
+        stands = { true }
+        val culprit = mediumBehind750[1]
+        trouble = { if (it == (culprit.ask as Ask.Query).command && elm.asked.last() == culprit.name()) Trouble.SILENT else null }
+        repeat(2) { drive(200) }
+        assertEquals(listOf(culprit), untried.filter { candidates.of(it).disturbed > 0 })
+        assertTrue(mediumBehind750.all { it == culprit || times(it.name()).isNotEmpty() })
+        store.close()
+    }
+
+    @Test fun `when one of several costs the speed, they're asked one by one until it shows which did it`() {
+        proveAll()
+        open("jam.db")
+        stands = { true }
+        val culprit = mediumBehind750[1]
+        var jammed = false
+        trouble = {
+            if (elm.asked.last() == culprit.name()) jammed = true
+            null
+        }
+        setups = {
+            if (it == "ATZ") jammed = false
+            if (it == "010D" && jammed) "NO DATA" else null
+        }
+        drive(400)
+        assertEquals("$log", listOf(culprit), untried.filter { candidates.of(it).disturbed > 0 })
+        assertTrue("$log", log.any { "one at a time" in it })
+        store.close()
+    }
+
     @Test fun `silent candidates don't slow down the proven ones or the everyday ones`() {
         silent = untried.filterIndexed { i, _ -> i % 2 == 0 }.map { it.name() }.toSet()
         proveAll(except = silent)
@@ -211,13 +293,13 @@ class PaceTest {
     private companion object {
         /** About 400, some of each kind: behind 750 (twelve commands), with a filter (four), and without. */
         fun madeUp(): String {
-            fun some(count: Int, header: String, tier: Tier, from: Int) = List(count) {
-                val command = "22F%03X".format(from + it)
-                """{"header": $header, "command": "$command", "tier": "$tier", "status": "candidate", "source": "made up",
-                    "signals": [{"key": "raw_made_up_${command.lowercase()}", "name": "Made up", "raw": true}]}"""
-            }
-            val behind750 = """"750", "sub_address": "2A""""
-            val requests = some(12, behind750, Tier.medium, 0) + some(80, behind750, Tier.once, 0x100) +
+            fun one(header: String, command: String, tier: Tier) = """{"header": $header, "command": "$command", "tier": "$tier", "status": "candidate",
+                "source": "made up", "signals": [{"key": "raw_made_up_${(header.filter(Char::isLetterOrDigit) + command).lowercase()}", "name": "Made up", "raw": true}]}"""
+            fun some(count: Int, header: String, tier: Tier, from: Int) = List(count) { one(header, "22F%03X".format(from + it), tier) }
+            fun behind(subAddress: String) = """"750", "sub_address": "$subAddress""""
+            // A few behind one sub-address share a setup, and a single one doesn't.
+            val requests = some(8, behind("40"), Tier.medium, 0) + listOf("C3", "C4", "DE", "F7").map { one(behind(it), "21FF", Tier.medium) } +
+                some(80, behind("2A"), Tier.once, 0x100) +
                 some(10, """"7E3"""", Tier.slow, 0x200) + some(60, """"7E3"""", Tier.once, 0x300) + some(240, """"7D5"""", Tier.once, 0x400)
             return """{"version": 1, "requests": [${requests.joinToString()}]}"""
         }

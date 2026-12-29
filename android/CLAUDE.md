@@ -25,6 +25,8 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is twelve commands.
 - Proven candidates also fill the gaps between the fast requests. `Schedule.costMs` learns how long each takes, and one that wouldn't be done in time isn't asked. One too long for any
   gap (behind 750) shares the careful slot, every five seconds at most. Order and measured pace: docs/architecture.md, "Pace". `PaceTest` guards both.
+- `ElmSession.requestBehind750` takes up to four questions for one setup. The next one goes out only after an answer from that very ECU, and the teardown always follows. The poller uses it only while the car stands.
+- When the speed goes missing, everything asked since the last good one is a suspect. If that's several, the connection goes on one by one until it shows which did it, so nobody gets blamed for another.
 - Only non-candidates get a last look when the car stops. There are hundreds of `once` candidates, and the car may be off soon.
 - `ElmSession.request` skips `ATSH` when the last answer proved that the header is still set. That's what makes room for the gaps. Any doubt sends it again.
 - `FaultCodes`: services 03 and 07 aren't in the catalog, since its signals can't express a list. Empty text only when the ECUs said "none". Silence gives no text, and a line in the log.

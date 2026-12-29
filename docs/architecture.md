@@ -47,6 +47,10 @@ The adapter answers about four questions a second, and speed, rpm, and battery c
 (80 s behind 750), `slow` ones every 9 minutes, and `once` ones every 45 minutes or, behind 750, every hour. The fewer it answers, the faster the rest. Speed goes out every 1.1 s,
 rpm and current every 1.25 s. A candidate that proves useful becomes `tried` or `standard`, which gives it its full pace, and takes that from the others.
 
+**While the car stands**, doors and belts matter more than rpm. Once every speed was 0 for five seconds, proven `medium` candidates go right behind the speed, then the careful slot, rpm and current, and the rest. Apart from
+the careful slot, only what's done before the speed is due goes out, and questions to one ECU behind 750 share a setup. Every fifth round keeps the usual order. In the simulation that makes a `medium` value 9 s old at any moment (median, 46 s at worst),
+in place of 40 s while driving. Rpm and current are then 3 to 4 s old (25 s at worst), coolant 25 s, and speed goes out every 1.02 s. With the first speed above 0, the usual order is back.
+
 `odometer_km` is the one signal that must never be wrong: it can't go down, and it can't jump by more than 700 km in a day.
 A reading that breaks either is kept as `odometer_km_rejected`.
 

@@ -137,7 +137,7 @@ class ElmSession(
     }
 
     /** Runs [restores] whatever happened in [block]. If one can't be confirmed, the session ends. */
-    private fun undoing(restores: List<String>, block: () -> ElmReply): ElmReply = try {
+    private fun <T> undoing(restores: List<String>, block: () -> T): T = try {
         block()
     } finally {
         if (!isClosed) {
@@ -151,15 +151,42 @@ class ElmSession(
      * adapter never keeps the sub-address: if that can't be confirmed, the session ends.
      */
     fun requestBehind750(subAddress: String, hex: String): ElmReply {
-        val label = "REQX $subAddress $hex"
+        var reply: ElmReply? = null
+        requestBehind750(subAddress, listOf(hex)) { reply = it }
+        return reply!!
+    }
+
+    /**
+     * The same for up to [MAX_BATCH] questions to one ECU, which pay for the setup once. [onReply] gets each answer as it comes, so the
+     * caller knows how far it got if this throws. It runs under the lock, so it should only take notes.
+     *
+     * The next question goes out only after an answer from this very ECU. Anything else, even `NO DATA`, leaves open whether the adapter
+     * still has its setup, so the batch ends there, and everything is taken back as always.
+     */
+    fun requestBehind750(subAddress: String, hexes: List<String>, onReply: (ElmReply) -> Unit) {
+        val label = "REQX $subAddress ${hexes.joinToString(" ")}"
         if (subAddress !in subAddresses) refuse(label, "the sub-address must be one that the catalog has")
-        val command = gate(hex)
-        if (command.startsWith("AT")) refuse(label, "only hex can go to an ECU")
-        if (!fitsBehind750(subAddress, command)) refuse(label, "behind 750 it's 21xx, or to 2A and 40 also 22xxxx")
+        if (hexes.size !in 1..MAX_BATCH) refuse(label, "a batch takes 1 to $MAX_BATCH requests")
+        val commands = hexes.map { hex ->
+            val command = gate(hex)
+            if (command.startsWith("AT")) refuse(label, "only hex can go to an ECU")
+            if (!fitsBehind750(subAddress, command)) refuse(label, "behind 750 it's 21xx, or to 2A and 40 also 22xxxx")
+            command
+        }
         val setups = listOf("ATSH750", receiveFilter("750"), "ATFCSH750", "ATFCSD${subAddress}300000", "ATFCSM1").map(::allowed)
         val address = allowed("ATCEA$subAddress")
         val restores = listOf(allowed("ATCEA"), gate("ATFCSM0"), gate("ATAR"), gate("ATSH7DF"))
-        return lock.withLock { undoing(restores) { (setups + address).forEach(::setUp); exchange(command) } }
+        val ownAnswer = answerId("750") + subAddress
+        lock.withLock {
+            undoing(restores) {
+                (setups + address).forEach(::setUp)
+                for (command in commands) {
+                    val reply = exchange(command)
+                    onReply(reply)
+                    if (reply.timedOut || isClosed || reply.lines.none { it.startsWith(ownAnswer) }) break
+                }
+            }
+        }
     }
 
     /**
@@ -405,6 +432,7 @@ class ElmSession(
 
         private const val END = -1
         private const val MONITOR = "ATMA"
+        const val MAX_BATCH = 4
         private const val MAX_LISTEN_MS = 30_000L
         private const val MAX_STRAY_PROMPTS = 3
         private const val MAX_STOP_TRIES = 3
