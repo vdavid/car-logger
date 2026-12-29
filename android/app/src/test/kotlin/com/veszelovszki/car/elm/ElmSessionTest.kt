@@ -315,6 +315,74 @@ class ElmSessionTest {
         assertFalse("listed", session.request("7e2", "21F0").isPersonal)
     }
 
+    /** Holds the lock until [ask] has passed its first checks and waits for its turn, then lets [meanwhile] happen. */
+    private fun waiting(session: ElmSession, ask: () -> Any, meanwhile: () -> Unit): Throwable? {
+        var thrown: Throwable? = null
+        val asking = session.exclusively {
+            thread { thrown = runCatching { ask() }.exceptionOrNull() }.also {
+                while (it.state != Thread.State.WAITING) Thread.sleep(1)
+                meanwhile()
+            }
+        }
+        asking.join()
+        return thrown
+    }
+
+    @Test fun `what was fine with spaces doesn't go out without them after waiting for its turn`() {
+        val bare = Talk("bare", spaces = false, isBare = true)
+        val none = Talk("no spaces", spaces = false)
+        for (talk in listOf(none, bare)) for ((name, ask) in listOf<Pair<String, (ElmSession) -> Any>>(
+            "2141" to { it.request("7E2", "2141") }, "2141" to { it.requestFiltered("7E2", "2141") }, "2141" to { it.requestBehind750("40", "2141") },
+            "2141" to { it.requestBehind750("40", listOf("2101", "2141")) {} },
+        )) {
+            val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>", "2101" to "7584036101AA\r\r>"))
+            val session = ready(adapter)
+            var before = 0
+            val thrown = waiting(session, { ask(session) }) {
+                session.use(talk)
+                before = adapter.sent.size
+            }
+            assertTrue("${talk.name}: $thrown", thrown is CommandRefused)
+            assertFalse("${talk.name}: ${adapter.sent}", name in adapter.sent)
+            assertEquals("not even the setup", before, adapter.sent.size)
+        }
+        // These two are harmless without spaces, but version 0.2 set no filters.
+        for (ask in listOf<(ElmSession) -> Any>({ it.requestFiltered("7C0", "2101") }, { it.requestBehind750("40", "2101") })) {
+            val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>"))
+            val session = ready(adapter)
+            assertTrue(waiting(session, { ask(session) }) { session.use(bare) } is CommandRefused)
+            assertFalse("2101" in adapter.sent)
+        }
+    }
+
+    @Test fun `only a command's own answer gets into the journal`() {
+        val adapter = FakeAdapter(mapOf("010D" to "7E803410D32\r\r>", "0101" to "7E8064101AA07E1AA\r\r>"))
+        val events = mutableListOf<ElmEvent>()
+        val session = ElmSession(adapter.input, adapter.output, quick, plain = setOf("7E0 21F1", "7E0 21F3")) { synchronized(events) { events += it } }
+        session.send("ATCAF1")
+        session.request("7E0", "21F0")
+        session.request("7E0", "010D") // From here on, all looks well.
+        for (late in listOf(
+            "7E80661F0CCDDEE00", "7E80661F0CCDDEE00\r7E8036101AA", "7E8036101AA\r7E821CCDDEEFF001122", "7E8 CCDD", "CCDDEE", "7E8036101AA\r7E80661F0CCDDEE00", "7EA036101CC",
+        )) {
+            events.clear()
+            adapter.answers["21F1"] = late.replace("6101AA", "61F1AA") + "\r\r>"
+            val reply = session.request("7E0", "21F1")
+            assertFalse("$late: $events", "CC" in events.joinToString())
+            assertFalse("$late: ${reply.shownLines}", reply.shownLines.any { "CC" in it })
+        }
+        // A setting's reply too.
+        events.clear()
+        adapter.answers["ATSH7E2"] = "7E80661F0CCDDEE00\rOK\r\r>"
+        runCatching { session.request("7E2", "0100") }
+        assertFalse("$events", "CC" in events.joinToString())
+        // A whole long answer is all its own.
+        events.clear()
+        adapter.answers["21F3"] = "7E81009 61F3AABBCCDD\r7E821EEFF1100000000\r\r>".replace(" ", "")
+        session.request("7E0", "21F3")
+        assertTrue("$events", "7E8100961F3AABBCCDD, 7E821EEFF1100000000" in events.joinToString())
+    }
+
     @Test fun `a personal answer reaches the caller, and never an event`() {
         val adapter = FakeAdapter(
             mapOf(

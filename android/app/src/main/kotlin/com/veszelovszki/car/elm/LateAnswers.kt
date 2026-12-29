@@ -17,6 +17,8 @@ internal class LateAnswers private constructor(
     /** What belongs to the last question, or `NO DATA`. */
     val own: List<String>,
     val hasOwn: Boolean,
+    /** An earlier question that [own] could be the answer to just as well: the oldest one that's still waiting. */
+    val maybeOf: Long?,
     val late: List<LateAnswer>,
     /** Those that may still get an answer. */
     val waiting: List<Question>,
@@ -46,8 +48,12 @@ internal class LateAnswers private constructor(
                 !hasOwn || older.isNotEmpty() && !messages.last().isWhole -> NOTHING
                 else -> messages.last().lines
             }
-            val left = if (hasOwn) emptyList() else waiting.drop((firsts.lastOrNull() ?: -1) + 1)
-            return LateAnswers(own, hasOwn, late, left)
+            val left = waiting.drop((firsts.lastOrNull() ?: -1) + 1)
+            if (!hasOwn) return LateAnswers(own, hasOwn = false, maybeOf = null, late, left)
+            // Answers keep their order, so after a sure one, nobody before it waits any more. After an unsure one, the last question still does.
+            val twin = left.indexOfFirst { fits(it, messages.last()) }
+            val still = if (twin < 0) emptyList() else left.drop(twin + 1) + asked!!
+            return LateAnswers(own, hasOwn = true, left.getOrNull(twin)?.id, late, still)
         }
 
         /** The first question in line for each message, without changing the order. Null if there's none for one of them. */

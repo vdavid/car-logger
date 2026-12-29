@@ -23,21 +23,22 @@ data class ElmReply(
     val isPersonal: Boolean = false,
     /** Of a hex request, so a [LateAnswer] can say that it belongs to this one. */
     val question: Long = 0,
+    /** An earlier question that this could be the answer to just as well, by its [question]. */
+    val maybeOf: Long? = null,
+    /**
+     * What may be shown and logged: the adapter's own words and the command's own answer. Of a personal answer only what surely says nothing: that
+     * there was none, or a refusal. Right after a personal one, anything that could be its late rest counts as personal too.
+     */
+    val shownLines: List<String> = lines,
 ) {
     val isOk get() = !timedOut && lines.lastOrNull() == "OK"
 
-    /**
-     * What may be shown and logged. Of a personal answer only what surely says nothing: that there was none, or a refusal. Right after a
-     * personal one, anything that could be its late rest counts as personal too.
-     */
-    val shownLines get() = if (!isPersonal) lines else lines.map { if (it in harmless || refusal.matches(it)) it else HIDDEN }
-
     companion object {
-        const val HIDDEN = "(personal, so it's only in the readings)"
+        const val HIDDEN = "(personal, or someone else's, so it's only in the readings)"
         internal val harmless = setOf("NO DATA", "?", "OK", "STOPPED", "BUFFER FULL", "CAN ERROR", "UNABLE TO CONNECT")
 
         /** With or without a sub-address, and the padding that Toyota uses. */
-        private val refusal = Regex("7[0-9A-F]{2}([0-9A-F]{2})?037F2[12][0-9A-F]{2}(00)*")
+        internal val refusal = Regex("7[0-9A-F]{2}([0-9A-F]{2})?037F2[12][0-9A-F]{2}(00)*")
     }
 }
 
@@ -146,6 +147,14 @@ class ElmSession(
     /** Those that got a `NO DATA`, since the last one that got an answer. */
     private var waiting = emptyList<Question>()
     private val late = ConcurrentLinkedQueue<LateAnswer>()
+
+    /** Whether any speed came through on this connection, whoever asked, and however late. */
+    @Volatile var hasHeardSpeed = false
+        private set
+
+    /** How many replies had a speed above 0 in them. */
+    @Volatile var movingReplies = 0
+        private set
 
     /** Whether the car surely stands. The airbag computer gets asked only then, whoever asks. The poller knows. */
     @Volatile var isParked: () -> Boolean = { false }
@@ -286,6 +295,7 @@ class ElmSession(
         val command = gate(hex)
         checkQuestion("$header $hex", to, command)
         return lock.withLock {
+            checkQuestion("$header $hex", to, command)
             if (talk.setsHeader || to != this.header) setUp(setHeader)
             checkParked("$header $hex", to, command)
             // Only an answer from the right ECU proves that the header is still there: the adapter may have restarted by itself.
@@ -300,17 +310,28 @@ class ElmSession(
     fun requestFiltered(header: String, hex: String): ElmReply {
         val setHeader = gate("ATSH$header")
         val to = setHeader.drop(4)
-        if (talk.isBare) refuse("$header $hex", NOT_BARE)
         val setups = listOf(setHeader, gate(receiveFilter(to)))
         val command = gate(hex)
-        checkQuestion("$header $hex", to, command)
         val restore = gate("ATAR")
-        return lock.withLock { undoing(listOf(restore)) { setups.forEach(::setUp); checkParked("$header $hex", to, command); exchange(command, to) } }
+        checkQuestion("$header $hex", to, command, needsMore = true)
+        return lock.withLock {
+            checkQuestion("$header $hex", to, command, needsMore = true)
+            undoing(listOf(restore)) {
+                setups.forEach(::setUp)
+                checkParked("$header $hex", to, command)
+                exchange(command, to)
+            }
+        }
     }
 
-    /** Beyond the gate, which doesn't know who gets asked. Without [to], or with 7DF, it's everyone, the airbag computer included. */
-    private fun checkQuestion(label: String, to: String?, command: String) {
+    /**
+     * Beyond the gate, which doesn't know who gets asked. Without [to], or with 7DF, it's everyone, the airbag computer included. With [needsMore], the
+     * request takes more setup than a header. Checked before the lock, so nothing hopeless waits for it, and again inside: meanwhile
+     * someone may have changed how the app talks.
+     */
+    private fun checkQuestion(label: String, to: String?, command: String, needsMore: Boolean = false) {
         if (command.startsWith("AT")) refuse(label, "only hex can go to an ECU")
+        if (needsMore && talk.isBare) refuse(label, NOT_BARE)
         if (!mayAsk(command)) refuse(label, "the adapter can't take spaces, and without its first characters this could do harm")
         checkParked(label, to, command)
     }
@@ -375,11 +396,10 @@ class ElmSession(
     fun requestBehind750(subAddress: String, hexes: List<String>, onReply: (ElmReply) -> Unit) {
         val label = "REQX $subAddress ${hexes.joinToString(" ")}"
         if (subAddress !in subAddresses) refuse(label, "the sub-address must be one that the catalog has")
-        if (talk.isBare) refuse(label, NOT_BARE)
         if (hexes.size !in 1..MAX_BATCH) refuse(label, "a batch takes 1 to $MAX_BATCH requests")
         val commands = hexes.map { hex ->
             val command = gate(hex)
-            checkQuestion(label, "750/$subAddress", command)
+            checkQuestion(label, "750/$subAddress", command, needsMore = true)
             if (!fitsBehind750(subAddress, command)) refuse(label, "behind 750 it's 21xx, or to 2A and 40 also 22xxxx")
             command
         }
@@ -388,6 +408,7 @@ class ElmSession(
         val restores = listOf(allowed("ATCEA"), gate("ATFCSM0"), gate("ATAR"), gate("ATSH7DF"))
         val ownAnswer = answerId("750") + subAddress
         lock.withLock {
+            for (command in commands) checkQuestion(label, "750/$subAddress", command, needsMore = true)
             undoing(restores) {
                 (setups + address).forEach(::setUp)
                 for (command in commands) {
@@ -495,7 +516,7 @@ class ElmSession(
             throw e
         }
         val took = (System.nanoTime() - start) / 1_000_000
-        onEvent(ElmEvent.Response(ElmReply(MONITOR, lines.map { it.text }, timedOut = false, took)))
+        onEvent(ElmEvent.Response(ElmReply(MONITOR, lines.map { if (it.text.startsWith("7") && it.text.length > 3) ElmReply.HIDDEN else it.text }, timedOut = false, took)))
         return ListenReply(lines, lines.any { "BUFFER FULL" in it.text }, took)
     }
 
@@ -550,11 +571,16 @@ class ElmSession(
         val isCarsAnswer = !isAt && isClean && said.single() !in ElmReply.harmless
         tainted = asksPersonal || tainted && !isCarsAnswer
         val question = if (isAt) null else Question(++questionCount, to, command)
-        val all = ElmReply(command, said, !complete, (System.nanoTime() - start) / 1_000_000, isPersonal, question?.id ?: 0)
-        onEvent(ElmEvent.Response(all.copy(lines = all.shownLines)))
+        val shown = shown(command, to, said, isPersonal)
+        val all = ElmReply(command, shown, !complete, (System.nanoTime() - start) / 1_000_000, isPersonal, question?.id ?: 0)
+        onEvent(ElmEvent.Response(all))
+        said.mapNotNull { SPEED_ANSWER.find(it)?.groupValues?.get(1) }.takeIf { it.isNotEmpty() }?.let { speeds ->
+            hasHeardSpeed = true
+            if (speeds.any { it != "00" }) movingReplies++
+        }
         val sorted = if (complete) LateAnswers.sort(waiting, question, said) else null
         val lines = sorted?.own ?: said
-        val reply = all.copy(lines = lines)
+        val reply = all.copy(lines = lines, maybeOf = sorted?.maybeOf, shownLines = shown(command, to, lines, isPersonal))
         sorted?.late?.let(late::addAll)
         waiting = when {
             command in resets || !complete -> emptyList()
@@ -572,6 +598,41 @@ class ElmSession(
         if (!complete) resync()
         else if (!isLoose && command !in resets && if (isAt) hasStrays(reply) else sorted == null && isForeign(command, to, lines)) settle()
         return reply
+    }
+
+    /** [ElmReply.shownLines] says what that is. */
+    private fun shown(command: String, to: String?, lines: List<String>, isPersonal: Boolean): List<String> {
+        if (isPersonal) return lines.map { if (it in ElmReply.harmless || ElmReply.refusal.matches(it)) it else ElmReply.HIDDEN }
+        if (command.startsWith("AT")) return lines.map {
+            val isOwn = it in ElmReply.harmless || it.startsWith("ELM") || command in questions && !LONG_HEX.matches(it)
+            if (isOwn) it else ElmReply.HIDDEN
+        }
+        val whose = if (to == null || to == EVERYONE) "7[0-9A-F]{2}" else prefix(to)
+        val whole = Regex("($whose)(0[1-7]${echo(command)}|037F${command.take(2)})[0-9A-F]*")
+        val first = Regex("($whose)1([0-9A-F]{3})${echo(command)}[0-9A-F]*")
+        /** What the next frame of a long answer has to start with, and how many bytes are missing. */
+        var next: String? = null
+        var missing = 0
+        return lines.map { line ->
+            val start = first.matchEntire(line)
+            val isNext = next != null && missing > 0 && line.startsWith(next!!)
+            when {
+                line in ElmReply.harmless -> line
+                line.length > MAX_FRAME -> ElmReply.HIDDEN
+                start != null -> line.also {
+                    val who = start.groupValues[1]
+                    missing = start.groupValues[2].toInt(16) - (line.length - who.length - 4) / 2
+                    next = who + "21"
+                }
+                isNext -> line.also {
+                    val who = next!!.dropLast(2)
+                    missing -= (line.length - who.length - 2) / 2
+                    next = who + "2%X".format((next!!.takeLast(1).toInt(16) + 1) % 16)
+                }
+                whole.matches(line) -> line
+                else -> ElmReply.HIDDEN
+            }
+        }
     }
 
     private fun isPersonal(command: String, to: String?) = when (command.take(2)) {
@@ -773,6 +834,7 @@ class ElmSession(
         /** The ID and eight bytes. */
         private const val MAX_FRAME = 19
         private val PENDING = Regex("037F[0-9A-F]{2}78.*")
+        private val SPEED_ANSWER = Regex("^7E803410D([0-9A-F]{2})")
         private val LONG_HEX = Regex("[0-9A-F ]{4,}")
         private val IDENTITY = Regex("ELM327 v[0-9.a-z]{1,6}")
         private val VOLTAGE = Regex("[0-9]{1,2}\\.[0-9]V")

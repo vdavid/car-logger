@@ -113,6 +113,10 @@ class Poller(
 
     /** Since when every speed was 0. Null while driving, and while nobody knows. */
     @Volatile private var stillSince: Long? = null
+
+    /** The last speed, if it was a 0 that came in time and can't be the answer to an earlier question. [askedAt] is when it was asked for. */
+    private class Zero(val askedAt: Long, val movingReplies: Int)
+    @Volatile private var zero: Zero? = null
     private var faultCodes = FaultCodes()
 
     private var lastCandidate = Long.MIN_VALUE / 2
@@ -176,7 +180,7 @@ class Poller(
 
     init {
         // The debug server asks from its own thread, and by the same rule.
-        session.isParked = { speedMisses == 0 && isParked(clock.mono()) }
+        session.isParked = { isParked(clock.mono()) }
     }
 
     /** Returns once the adapter is gone, [stop] says so, or the car was silent for long and nobody's [watching]. A car that's on gets longer. */
@@ -434,8 +438,12 @@ class Poller(
         if (request.isCandidate) candidates.record(request, outcome, moving = stillSince == null, raw, clock.wall())
     }
 
-    /** Nobody tells the app the gear, so parked means that every speed was 0 for longer than most red lights. */
-    private fun isParked(now: Long) = stillSince.let { it != null && now - it >= PARKED_AFTER_MS }
+    /**
+     * Nobody tells the app the gear, so parked means that every speed was 0 for longer than most red lights. And that it's 0 now: while someone else
+     * has the adapter, or while it's deaf, the car may set off.
+     */
+    private fun isParked(now: Long) = speedMisses == 0 && stillSince.let { it != null && now - it >= PARKED_AFTER_MS } &&
+        zero.let { it != null && now - it.askedAt <= SURE_FOR_MS && it.movingReplies == session.movingReplies }
 
     /** In intervals. */
     private fun waited(request: Request, now: Long): Double {
@@ -566,7 +574,12 @@ class Poller(
     private fun send(request: Request, ask: Ask.Query, isKnown: Boolean): ElmReply {
         val ts = clock.wall()
         val start = clock.mono()
+        if (request.isSpeed) zero = null
         val reply = send(ask)
+        if (request.isSpeed && reply.maybeOf == null) {
+            val isZero = (Decoder.answer(ask, reply.lines) as? Answer.Data)?.bytes?.all { it.toInt() == 0 } == true
+            if (isZero) zero = Zero(start, session.movingReplies)
+        }
         remember(request, ask, reply, ts)
         takeLate()
         if (isKnown) {
@@ -586,7 +599,7 @@ class Poller(
     }
 
     private fun remember(request: Request, ask: Ask.Query, reply: ElmReply, ts: Long) {
-        if (isMissed(ask, reply)) waiting[reply.question] = Waiting(request, ask, ts)
+        if (isMissed(ask, reply) || reply.maybeOf != null) waiting[reply.question] = Waiting(request, ask, ts)
     }
 
     /** Answers to earlier questions, which the adapter kept to itself until now. */
@@ -642,13 +655,15 @@ class Poller(
                 schedule.hasAnswered = true
                 record(request, Outcome.ANSWERED, raw)
                 if (request in FaultCodes.requests) return
-                took(request, answer, ts)
+                // It may be the answer to an earlier try. With that one's time it's right enough, unless that's long ago.
+                val askedAt = if (reply.maybeOf == null) ts else waiting.remove(reply.maybeOf)?.ts?.takeIf { ts - it <= TWIN_MS && it > schedule.readAt }
+                if (askedAt != null) took(request, answer, askedAt)
             }
             is Answer.Broken -> {
                 record(request, Outcome.ODD, raw)
-                events.log("$request: ${if (reply.isPersonal) "an answer that makes no sense" else answer.why}")
+                events.log("$request: ${if (reply.isPersonal || reply.shownLines != reply.lines) "an answer that makes no sense" else answer.why}")
             }
-            is Answer.Refused -> {
+            is Answer.Refused -> if (reply.maybeOf == null) { // Otherwise nobody knows what was refused.
                 record(request, if (answer.isFinal) Outcome.REFUSED else Outcome.ODD, raw)
                 schedule.failures++
                 if (schedule.failures == 2) events.log("$request is refused ($answer), asking less often")
@@ -768,6 +783,8 @@ class Poller(
         const val OVERDUE = 1.5
         const val STOPPED_AFTER_MS = 10_000L
         const val PARKED_AFTER_MS = 60_000L
+        const val SURE_FOR_MS = 3_000L
+        const val TWIN_MS = 1_000L
         const val IDLE_MS = 50L
         const val SILENT_IDLE_MS = 500L
 
