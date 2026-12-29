@@ -2,20 +2,22 @@
 
 An Android app that shows what my 2019 Prius Plus (Prius v in the US) is up to, live and in 3D, and keeps a history of it. It reads the car through a cheap Bluetooth OBD-II adapter.
 
-<img src="docs/images/screens.webp" alt="Four phone screens side by side. Drive: 50 km/h, driving on battery at 5.8 kW. Car: the parked black Prius in 3D with the total km. Energy: a see-through Prius with the engine driving the wheels and charging the battery. Trips: a list of drives, each with its km and how much of it was electric.">
+<img src="docs/images/screens.webp" alt="Four phone screens side by side. Drive: 70 km/h next to a 70 sign, the Prius from behind with a car ahead, and a glowing bar for the 5.6 kW going into the battery. Car: the parked black Prius in 3D with a rear door open and its tire pressures. Energy: a see-through Prius with the engine and the battery both driving the wheels. Trips: a chart of the fuel consumption, higher each winter.">
 
-_Drive, Car, Energy, and Trips. The numbers in all the pictures are simulated, and the license plate is blank on purpose._
+_Drive, Car, Energy, and Trips. All the pictures come from the simulator: the numbers are made up, and the license plate is blank on purpose. My real car doesn't tell all of this yet, see below._
 
 I built this for one car, one adapter, and one phone: mine. It's not in any app store. You're welcome to read the source and learn from it. All rights are reserved, though: if you'd like to make your own version, or work on it together, please [write to me](https://veszelovszki.com/contact) first. I'd love to hear from fellow Prius folks. :)
 
 <p align="center">
-<img width="300" src="docs/images/hybrid-close-up.webp" alt="Close-up of the see-through car's front half: engine, generator, motor, inverter, and battery, with orange lines for the engine's power and green ones for power going into the battery.">
-<img width="300" src="docs/images/service.webp" alt="The Service screen says All good: no fault codes, eight battery blocks 0.20 V apart, 12 V battery at 14.7 V, connected, and all readings sent.">
+<img width="24%" src="docs/images/inside.webp" alt="The Car screen's Inside view: the Prius from above without its roof, with four people in it, all with their belts on, and the seat and cabin temperatures.">
+<img width="24%" src="docs/images/hybrid-close-up.webp" alt="Close-up of the see-through car's front half: engine, generator, motor, inverter, and battery, with orange lines for the engine's power and green ones for power going into the battery.">
+<img width="24%" src="docs/images/costs.webp" alt="Cost per km: 2.14 kr, split into fuel, tires, service and repairs, insurance, parking, cleaning, vehicle tax, tolls, and inspection, each with an icon and its share.">
+<img width="24%" src="docs/images/service.webp" alt="The Service screen: an overdue inspection, an oil change and a filter check coming up, no fault codes, eight battery blocks 0.20 V apart, and the 12 V battery at 14.7 V.">
 </p>
 
-_Tap the see-through car for a close-up of the hybrid system. Service has the fault codes and the battery's health._
+_The car's inside, a close-up of the hybrid system, what a km costs, and Service. The fuel chart, the costs, and the maintenance need [a server of your own](#build-it)._
 
-<img src="docs/images/landscape.webp" alt="The Drive screen in landscape: big speed on the left, the Prius from behind on the right with a blue glow under it, and the total km below.">
+<img src="docs/images/landscape.webp" alt="The Drive screen in landscape, slowing down: 43 km/h and a 70 sign on the left, with a green bar for the 23 kW that braking puts into the battery. On the right, the Prius from behind with its brake lights on and a green glow under it, and a car ahead.">
 
 _It works sideways too._
 
@@ -31,7 +33,7 @@ Works on my car:
 
 Not yet:
 
-- **Doors, gear, lights, belts, fuel, and tire pressures.** The screens are ready for them. The app keeps trying what other Priuses answer, and listens to what the car says on its own.
+- **Doors, windows, gear, lights, belts, fuel, tire pressures, speed limit signs, and the car ahead.** The screens are ready for them, and show each one once the app can read it. The app keeps trying what other Priuses answer, and listens to what the car says on its own.
 - **Motor, inverter, and battery temperatures, torque, and climate.** Same: in the catalog, unproven on my car.
 - **The engine bay.** The 3D hood opens onto an empty tub 😅
 

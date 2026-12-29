@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 shots=$(mktemp -d)
 out=../docs/images
 mkdir -p "$out"
-SCALE=2 node scripts/shots.mjs "$shots" real-driving real-parked energy-engine-charging@energy energy-engine-charging@energy+tap \
-	real-driving@trips real-parked@service
+SCALE=2 node scripts/shots.mjs "$shots" drive:80 drive:108 living-open energy-both@energy energy-engine-charging@energy+tap \
+	live-family+inside crm-due@trips+fuel crm-due@trips+costs crm-due@service
 
 # Round corners and a thin edge: the app is nearly black, and GitHub's page is white or nearly black.
 frame() {
@@ -20,12 +20,18 @@ frame() {
 for shot in "$shots"/*.png; do frame "$shot" "${shot%.png}-framed.png"; done
 
 four=()
-for name in real-driving real-parked energy-engine-charging-energy real-driving-trips; do
+for name in drive-80 living-open energy-both-energy crm-due-trips-fuel; do
 	four+=("$shots/$name-portrait-framed.png")
 done
 magick montage "${four[@]}" -background none -tile 4x1 -geometry 560x+16+0 "$shots/screens.png"
 cwebp -quiet -q 86 -alpha_q 100 "$shots/screens.png" -o "$out/screens.webp"
-cwebp -quiet -q 86 "$shots/energy-engine-charging-energy-tap-portrait-framed.png" -o "$out/hybrid-close-up.webp"
-cwebp -quiet -q 86 "$shots/real-parked-service-portrait-framed.png" -o "$out/service.webp"
-cwebp -quiet -q 86 "$shots/real-driving-landscape-framed.png" -o "$out/landscape.webp"
+while read -r shot name; do
+	cwebp -quiet -q 86 "$shots/$shot-framed.png" -o "$out/$name.webp"
+done <<-'END'
+	live-family-inside-portrait inside
+	energy-engine-charging-energy-tap-portrait hybrid-close-up
+	crm-due-trips-costs-portrait costs
+	crm-due-service-portrait service
+	drive-108-landscape landscape
+END
 rm -r "$shots"

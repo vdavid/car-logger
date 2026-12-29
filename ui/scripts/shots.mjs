@@ -1,5 +1,5 @@
 // Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [shot ...]`.
-// A shot is `scene@screen+action`: without `@screen` the app picks it. Actions: `settings` opens them, `software` opens their Software page, `thanks` their Acknowledgements (`license`: with one license's text), `tap` taps the car
+// A shot is `scene:seconds@screen+action`: without `@screen` the app picks it, and `:seconds` holds the scene there. Actions: `settings` opens them, `software` opens their Software page, `thanks` their Acknowledgements (`license`: with one license's text), `tap` taps the car
 // (Energy's close-up), `first` opens the newest trip that ended, `fuel` switches Trips to Fuel, `costs` opens its cost per km (`costtires`, `costparking`: with that part unfolded, `costyears`: at the end), `rest` unfolds Service's other maintenance, `log` shows the
 // whole service log, `inside` switches Car to its inside, and `readings` opens All readings, `row` with one row and one group's raw answers unfolded, `find` with a search.
 import { mkdirSync } from 'node:fs';
@@ -61,9 +61,11 @@ for (const [shape, width, height] of [
 	page.on('pageerror', (error) => console.error(error));
 	page.on('console', (message) => message.type() === 'error' && console.error(message.text()));
 	for (const shot of only.length ? only : all) {
-		const [, scene, screen, action] = shot.match(/^([^@+]+)(?:@(\w+))?(?:\+(\w+))?$/);
+		const [, scene, seconds, screen, action] = shot.match(
+			/^([^:@+]+)(?::([\d.]+))?(?:@(\w+))?(?:\+(\w+))?$/
+		);
 		await page.goto(
-			`http://127.0.0.1:${port}/?scene=${scene}&t=${at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}`
+			`http://127.0.0.1:${port}/?scene=${scene}&t=${seconds ?? at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}`
 		);
 		if (screen !== 'trips' && screen !== 'service') {
 			await page.waitForSelector('[data-ready=true]', { state: 'attached', timeout: 20_000 });
@@ -123,7 +125,7 @@ for (const [shape, width, height] of [
 		}));
 		if (scrollHeight > clientHeight)
 			console.log(`${shot} ${shape} overflows: ${scrollHeight} of ${clientHeight}`);
-		await page.screenshot({ path: `${out}/${shot.replace(/[@+]/g, '-')}-${shape}.png` });
+		await page.screenshot({ path: `${out}/${shot.replace(/[:@+]/g, '-')}-${shape}.png` });
 	}
 	await context.close();
 }
