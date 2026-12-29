@@ -16,13 +16,21 @@ import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
 import com.veszelovszki.car.core.Uploader
 import java.io.File
+import java.io.FileNotFoundException
 
 /** What lives as long as the process. Opening it touches the disk, so never call [get] on the main thread. */
 class Car private constructor(context: Context) {
     val store = Store.open(File(context.filesDir, "samples.db"), baseline, AppState::log)
     val uploader = Uploader(store, BuildConfig.SERVER_URL, BuildConfig.UPLOAD_TOKEN, PhoneClock, AppState::log)
     val captures = CaptureLog(File(context.filesDir, "captures.jsonl"), AppState::log)
-    val catalog = Catalog.parse(context.assets.open("signals.json").use { it.readBytes().decodeToString() })
+    val catalog = Catalog.parse(
+        context.assets.open("signals.json").use { it.readBytes().decodeToString() },
+        private = try {
+            context.assets.open("private-signals.json").use { it.readBytes().decodeToString() }
+        } catch (_: FileNotFoundException) { // Most builds don't have it.
+            null
+        },
+    )
     val candidates = Candidates(store.trials(), AppState::log, store::save)
 
     val tiles = MapTiles(File(context.cacheDir, "tiles"), BuildConfig.VERSION_NAME, PhoneClock, AppState::log)

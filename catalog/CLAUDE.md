@@ -15,6 +15,18 @@
 - Never add services beyond 01, 03, 06, 07, 09, 21, and 22, and never 0604 or 0608 (`CommandGate` says why). The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
 - ❌ **From 780, the airbag computer, only `2104`**, the belt buckles, and only while the car stands. David decided that. The validator refuses anything else there, and `Request.onlyStandingStill` makes the poller wait for a minute at speed 0 (the app doesn't know the gear, so a very long red light counts too). Its tier is medium, so a belt can be tried out in seconds.
 
+## The private catalog
+
+`private/signals.json` holds more candidates, made from Techstream's lists for this car. Those are Toyota's data, so the whole folder is gitignored. ❌ Nothing from it goes into a tracked file, test, or commit message, not
+even after the car answered it. The app takes it along when it's there (docs/architecture.md, "Catalog"), and everything works without it.
+
+- Make the lists from your own copy of Techstream with [ddb2cat](https://github.com/brlumen/ddb2cat), one per variant of the car, and keep them outside the repo.
+- Then, from `catalog/`: `go run ./techstream -picks <picks file> <list>...`, and `go run ./validate private/signals.json`. Run both again after a change to `signals.json`, since whatever is public is skipped.
+- The optional picks file, private too, says what to try first and how often: lines of address, request, and tier (`750/2A 2130 slow`), `#` for comments. The rest is `once`, in the order of the lists.
+- The tool leaves out the airbag computer, what the gate doesn't allow behind 750, and any name that sounds like a VIN, a serial number, calibration, or key codes. It prints what it left out and why.
+- Each request's `source` says how to decode the answer, and the app stores the answer raw under `raw_<ecu>_<command>`. An answer shorter than the source says has bytes left out, so its bit positions shift.
+- A new worktree lacks the folder. Copy it over before a build for the phone.
+
 ## What this car answered (2026-12-28, parked, READY, engine off)
 
 The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 by itself (`A6`). Its `ATRV` read 16.1 V while the car said 14.65 V: don't trust `ATRV`.

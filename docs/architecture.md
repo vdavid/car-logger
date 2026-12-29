@@ -26,6 +26,8 @@ The Android foreground service is the core. It works with the screen off, with n
 - A `Signal` with `"raw": true` has only `key` and `name` besides: the whole answer as hex text (`A5A3A6A700`), for one we can't surely read yet.
   At most 500 bytes, and longer ones are dropped. They're stored and uploaded, and never reach the page.
 - `record` (`"0B24"`) is for service 06, and required there: which of the answer's records to read, by test and unit ID. Bit offsets then count from the record's value.
+- **The private catalog**: `catalog/private/signals.json`, gitignored and optional, has the same format and holds only raw candidates. The build puts it into the APK, and the app
+  adds its requests after the public ones. A request in both is taken from the public one. How to make it: catalog/CLAUDE.md.
 - Bit offsets count from the first data byte after the service and PID echo. Big-endian. Value = raw * mul / div + add.
 
 ### Pace
@@ -33,13 +35,17 @@ The Android foreground service is the core. It works with the screen off, with n
 The adapter answers about four questions a second, and speed, rpm, and battery current take most of that. So the tiers are wishes, and the order decides:
 
 1. Speed, whenever it's due.
-2. A careful slot, about every two seconds, right after a good speed answer. Candidates that never answered go first, then the proven ones this drive didn't ask yet.
-3. Everything that isn't a candidate, the longest waiting first.
-4. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
+2. A careful slot, about every two seconds, right after a good speed answer. Candidates that never answered go first, the least tried and then the `medium`
+   ones ahead. After them the proven ones this drive didn't ask yet, then the longest waiting. Anything behind 750 takes twelve commands and makes rpm and current late, so it gets the slot
+   only every five seconds, by turns: a proven one, then one that never answered.
+3. Rpm and current, when they're due.
+4. Everything else that isn't a candidate, the longest waiting first.
+5. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
 
-On a simulated copy of David's adapter (`PaceTest`), with all 176 candidates answering: the first try of all takes 8 minutes of driving. After that `medium` ones get a turn every
-26 s, `slow` ones every 3 minutes, and `once` ones every 15. Speed goes out every 1.1 s, rpm and current every 1.25 s. A candidate that proves useful becomes `tried` or
-`standard`, which gives it its full pace, and takes that from the others.
+`PaceTest` measures it on a simulated copy of David's adapter, with the private catalog or as many made-up requests, close to 600 candidates in all. The first try of all takes about
+40 minutes of driving, spread over as many drives as it takes, and the `medium` ones come in the first three. If the car then answered every single one, which it won't, `medium` ones would get a turn every 55 s
+(80 s behind 750), `slow` ones every 9 minutes, and `once` ones every 45 minutes or, behind 750, every hour. The fewer it answers, the faster the rest. Speed goes out every 1.1 s,
+rpm and current every 1.25 s. A candidate that proves useful becomes `tried` or `standard`, which gives it its full pace, and takes that from the others.
 
 `odometer_km` is the one signal that must never be wrong: it can't go down, and it can't jump by more than 700 km in a day.
 A reading that breaks either is kept as `odometer_km_rejected`.

@@ -12,6 +12,9 @@ import java.io.File
 
 val realCatalog: Catalog by lazy { Catalog.parse(File("../../catalog/signals.json").readText()) }
 
+/** Only on the owner's machine. */
+val privateCatalog: String? by lazy { File("../../catalog/private/signals.json").takeIf { it.exists() }?.readText() }
+
 @RunWith(RobolectricTestRunner::class) // For org.json
 class DecoderTest {
     private val odometer = Ask.Query("7E0", "2128")
@@ -158,6 +161,30 @@ class DecoderTest {
             assertThrows("$subAddress $command", IllegalArgumentException::class.java) { parse(subAddress, command) }
         }
         parse("40", "22F0AA")
+    }
+
+    private fun extra(header: String = "\"7D5\"", command: String = "22F0AA", tier: String = "once", status: String = "candidate", signal: String = """"raw": true""") =
+        """{"version": 1, "requests": [{"header": $header, "command": "$command", "tier": "$tier", "status": "$status", "source": "made up",
+            "signals": [{"key": "raw_made_up_$command", "name": "Made up", $signal}]}]}""".replace("raw_made_up_$command", "raw_made_up_${command.lowercase()}")
+
+    @Test fun `a private catalog adds its candidates, and the public one wins`() {
+        val public = File("../../catalog/signals.json").readText()
+        val both = Catalog.parse(public, extra()).requests
+        assertEquals(realCatalog.requests, both.dropLast(1))
+        assertEquals("7D5 22F0AA", both.last().toString())
+        assertEquals(realCatalog.requests, Catalog.parse(public, extra(header = "\"7E0\"", command = "2128")).requests)
+        for (behind in listOf("2A", "C3")) Catalog.parse(public, extra("\"750\", \"sub_address\": \"$behind\"", "21F0"))
+        val numbers = """"bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0"""
+        for (bad in listOf(
+            extra(tier = "fast"), extra(status = "tried"), extra(command = "04"), extra(command = "3BA700"), extra(signal = numbers),
+            extra("\"750\", \"sub_address\": \"C3\""), extra("\"750\", \"sub_address\": \"3C\"", "21F0"),
+        )) assertThrows(bad, IllegalArgumentException::class.java) { Catalog.parse(public, bad) }
+    }
+
+    /** Passes without the file, as in any clone but the owner's. */
+    @Test fun `the owner's private catalog fits the public one`() {
+        val private = privateCatalog ?: return
+        assertTrue(Catalog.parse(File("../../catalog/signals.json").readText(), private).requests.size > realCatalog.requests.size)
     }
 
     @Test fun `the catalog refuses what the app may never send`() {

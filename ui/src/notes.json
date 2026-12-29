@@ -1,5 +1,13 @@
 [
 	{
+		"version": "0.9.0",
+		"notes": [
+			"The app tries many more requests, to find out what else your car can tell. They come from a private list, so only a build that has the list asks them.",
+			"Trying them all takes about 40 minutes of driving in all. The answers are stored, and aren’t on any screen yet.",
+			"Speed, engine speed, and battery current stay fresh meanwhile."
+		]
+	},
+	{
 		"version": "0.8.1",
 		"notes": [
 			"The app also asks for the seat belt buckles. They come from the airbag computer, so it asks only when the car has stood still for a minute.",

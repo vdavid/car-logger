@@ -3,7 +3,7 @@
 The core: reads the car, stores every sample, uploads, and hosts the UI. Contracts are in [docs/architecture.md](../docs/architecture.md).
 
 - Build and test from `android/`: `./gradlew testDebugUnitTest assembleDebug lintDebug` (Java 21).
-- Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains every line), `upload-token.txt` (without it or the address, uploads are off and the state says so), `crmUrl` in `local.settings` with `crm-car-token.txt` (without both, nothing mentions the CRM), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
+- Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains every line), `upload-token.txt` (without it or the address, uploads are off and the state says so), `crmUrl` in `local.settings` with `crm-car-token.txt` (without both, nothing mentions the CRM), `../catalog/private/signals.json` (missing: the app asks only what the public catalog has), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
 - A new `versionName` needs notes at the top of `../ui/src/notes.json`, for the Software page. `pnpm test` in `ui/` fails without them.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
@@ -24,8 +24,8 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - `Candidates` remembers every `candidate` across restarts. Two refusals end it. Silence takes six tries over three days, and then it's asked once a week. One that hangs the adapter, drops the connection, or costs the speed rests for the day, and for good after three such days. It keys by the request's name, so a changed request starts over.
 - `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is twelve commands.
 - Proven candidates also fill the gaps between the fast requests. `Schedule.costMs` learns how long each takes, and one that wouldn't be done in time isn't asked. One too long for any
-  gap (behind 750) gets the careful slot once it's overdue. Order and measured pace: docs/architecture.md, "Pace". `PaceTest` guards both.
-- Only non-candidates get a last look when the car stops. There are over a hundred `once` candidates, and the car may be off soon.
+  gap (behind 750) shares the careful slot, every five seconds at most. Order and measured pace: docs/architecture.md, "Pace". `PaceTest` guards both.
+- Only non-candidates get a last look when the car stops. There are hundreds of `once` candidates, and the car may be off soon.
 - `ElmSession.request` skips `ATSH` when the last answer proved that the header is still set. That's what makes room for the gaps. Any doubt sends it again.
 - `FaultCodes`: services 03 and 07 aren't in the catalog, since its signals can't express a list. Empty text only when the ECUs said "none". Silence gives no text, and a line in the log.
 - `TripMeter` works on every reading, before the store skips unchanged ones. The row is saved with each sample, and every 10 s without one, so a crash costs that much. Trips never get deleted.

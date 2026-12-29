@@ -77,8 +77,8 @@ android {
         applicationId = "com.veszelovszki.car"
         minSdk = 36
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.8.1"
+        versionCode = 17
+        versionName = "0.9.0"
         buildConfigField("String", "DEBUG_TOKEN", "\"$debugToken\"")
         buildConfigField("String", "BUILT", "\"${LocalDate.now()}\"")
         buildConfigField("String", "UPLOAD_TOKEN", "\"$uploadToken\"")
@@ -99,9 +99,10 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
-/** Puts the catalog at `signals.json` and the built UI, when there is one, under `ui/`. */
+/** Puts the catalog at `signals.json`, the private one, when there is one, at `private-signals.json`, and the built UI, the same, under `ui/`. */
 abstract class BundleSharedAssets : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val catalog: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val privateCatalog: ConfigurableFileCollection
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val ui: ConfigurableFileCollection
     @get:OutputDirectory abstract val output: DirectoryProperty
     @get:Inject abstract val files: FileSystemOperations
@@ -110,6 +111,7 @@ abstract class BundleSharedAssets : DefaultTask() {
         files.sync {
             into(output)
             from(catalog)
+            from(privateCatalog) { rename { "private-signals.json" } }
             from(ui) { into("ui") }
         }
         if (ui.none { it.name == "index.html" }) logger.warn("No ui/dist: the app shows its plain page")
@@ -118,6 +120,7 @@ abstract class BundleSharedAssets : DefaultTask() {
 
 val bundleSharedAssets = tasks.register<BundleSharedAssets>("bundleSharedAssets") {
     catalog.from(rootProject.file("../catalog/signals.json"))
+    privateCatalog.from(rootProject.file("../catalog/private/signals.json"))
     ui.from(rootProject.fileTree("../ui/dist"))
 }
 

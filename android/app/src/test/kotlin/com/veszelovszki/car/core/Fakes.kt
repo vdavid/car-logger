@@ -77,6 +77,9 @@ class FakeElm(
 ) {
     val sent = CopyOnWriteArrayList<Pair<String, String>>()
 
+    /** The same with the sub-address, `750/2A 2130`. */
+    val asked = CopyOnWriteArrayList<String>()
+
     /** When each of [sent] went out. */
     val sentAt = CopyOnWriteArrayList<Long>()
 
@@ -136,6 +139,7 @@ class FakeElm(
         clock.pass(if (command.startsWith("AT")) 30 else davids?.answerMs() ?: 70)
         sentAt += clock.mono()
         sent += header to command
+        asked += (if (subAddress.isEmpty()) header else "$header/$subAddress") + " $command"
         val answer = setups(command)
         if (answer != null) return say("$answer\r\r>")
         when {

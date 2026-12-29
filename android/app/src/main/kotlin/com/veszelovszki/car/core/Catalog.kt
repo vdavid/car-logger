@@ -73,18 +73,31 @@ data class Catalog(val requests: List<Request>) {
         private val key = Regex("[a-z0-9_]{1,64}")
         private val record = Regex("[0-9A-F]{4}")
 
-        /** Throws on anything it doesn't understand: a catalog problem should fail a test, never a reading. */
-        fun parse(json: String): Catalog {
-            val root = JSONObject(json)
-            require(root.getInt("version") == 1) { "unknown catalog version" }
-            val requests = root.getJSONArray("requests")
-            val catalog = Catalog(List(requests.length()) { request(requests.getJSONObject(it)) })
+        /**
+         * Throws on anything it doesn't understand: a catalog problem should fail a test, never a reading. [private] is the
+         * optional second catalog, of raw candidates only (catalog/CLAUDE.md). A request that both have is taken from [json].
+         */
+        fun parse(json: String, private: String? = null): Catalog {
+            val public = requests(json)
+            val more = private?.let(::requests).orEmpty()
+            for (request in more) require(request.isCandidate && request.tier != Tier.fast && request.signals.all { it.raw }) {
+                "$request: the private catalog holds only raw candidates, and none of them fast"
+            }
+            val known = public.mapTo(HashSet()) { it.ask }
+            val catalog = Catalog(public + more.filter { known.add(it.ask) })
             val keys = catalog.requests.flatMap { it.signals }.map { it.key }
             require(keys.size == keys.toSet().size) { "a signal key appears twice" }
             require(catalog.speed.status == Status.standard && catalog.speed.signals.single().key == "speed_kmh") {
                 "the speed request must hold speed_kmh and nothing else"
             }
             return catalog
+        }
+
+        private fun requests(json: String): List<Request> {
+            val root = JSONObject(json)
+            require(root.getInt("version") == 1) { "unknown catalog version" }
+            val requests = root.getJSONArray("requests")
+            return List(requests.length()) { request(requests.getJSONObject(it)) }
         }
 
         private fun request(json: JSONObject): Request {

@@ -15,8 +15,8 @@ interface PollerEvents {
 
 /**
  * Asks the car for everything in the catalog over one adapter session. Speed goes first whenever it's due: its answers
- * say that the adapter is fine. The rest go by how many of their intervals they've waited, so a slow adapter slows every tier
- * alike and starves none.
+ * say that the adapter is fine. The other fast ones come next, and the rest go by how many of their intervals they've waited, so a
+ * slow adapter slows them alike and starves none.
  *
  * Candidates stay out of that, so however many there are, they can't crowd out what works. Those that never answered get a
  * careful slot about every two seconds, right after a good speed answer. Those that did share it, and also fill the time in
@@ -34,12 +34,11 @@ class Poller(
 ) {
     enum class End { ADAPTER_GONE, CAR_ASLEEP, STOPPED }
 
-    private class Schedule {
+    /** [costMs] is what asking takes, setup included. It rises at once and falls slowly, so one quick answer doesn't make it look short. */
+    private class Schedule(var costMs: Long) {
         var lastRun: Long? = null
         var failures = 0
-
-        /** What asking takes, setup included. Rises at once and falls slowly, so one quick answer doesn't make it look short. */
-        var costMs = FIRST_COST_MS
+        val isLong get() = costMs > LONG_MS
 
         /** The car knows this request, so a `NO DATA` is the adapter's fault. */
         var hasAnswered = false
@@ -57,7 +56,8 @@ class Poller(
 
     /** Worth another look when the car stops, since it may be off soon. Candidates are too many for that. */
     private val lastLook = everyday.filter { it.tier == Tier.once && it !in FaultCodes.requests && !it.onlyStandingStill }
-    private val schedules = (catalog.requests + FaultCodes.requests).associateWith { Schedule() }
+    private val schedules = (catalog.requests + FaultCodes.requests)
+        .associateWith { Schedule(if ((it.ask as? Ask.Query)?.subAddress != null) FIRST_COST_BEHIND_750_MS else FIRST_COST_MS) }
 
     /** Whether the car answers. Until it does, only the speed gets asked, and rarely: the adapter outlives the ignition. */
     private var live = false
@@ -76,6 +76,10 @@ class Poller(
     private var faultCodes = FaultCodes()
 
     private var lastCandidate = Long.MIN_VALUE / 2
+
+    /** The same for one that takes long. They take turns, or the proven ones would keep the others from ever being tried. */
+    private var lastLong = Long.MIN_VALUE / 2
+    private var longTurnIsProven = false
 
     /** By key, so a signal that never makes sense doesn't flood the log. */
     private val lastDrops = mutableMapOf<String, String>()
@@ -181,7 +185,7 @@ class Poller(
             moved = false
             for (request in lastLook) schedules.getValue(request).let { if (!it.seemsUnsupported) it.lastRun = null }
         }
-        return carefully(now) ?: longestWaiting(everyday, now) ?: filler(now)
+        return carefully(now) ?: longestWaiting(fast, now) ?: longestWaiting(everyday, now) ?: filler(now)
     }
 
     private fun longestWaiting(requests: List<Request>, now: Long): Request? = requests
@@ -190,23 +194,37 @@ class Poller(
         .maxByOrNull { (_, waited) -> waited }?.first
 
     /**
-     * For those that never answered, the least tried ahead. When there's none, for the proven ones that this drive didn't ask
-     * yet, so a short one gets everything once. A proven one that takes too long to fit between the fast requests goes first
-     * once it's well overdue. Otherwise it would never get a turn.
+     * For those that never answered: the least tried ahead, and among those the medium ones, then the catalog's order. When there's
+     * none, for the proven ones that this drive didn't ask yet, the frequent ones first, and then for the longest waiting.
+     *
+     * One that takes too long to fit between the fast requests can only go here, and makes rpm and current late. So they get
+     * the slot only every [LONG_EVERY_MS], by turns: a proven one that's well overdue, then one that never answered.
      */
     private fun carefully(now: Long): Request? {
         val lastSpeed = schedules.getValue(catalog.speed).lastRun ?: return null
         if (now - lastCandidate < CANDIDATE_EVERY_MS || speedMisses > 0 || now - lastSpeed > FRESH_SPEED_MS) return null
         val due = untried.filter { mayAsk(it) && waited(it, now) >= 1 }
-        val (proven, open) = due.partition { isProven(it) }
+        val (long, short) = due.partition { schedules.getValue(it).isLong }
         val next = due.firstOrNull { it.onlyStandingStill } // Its chances are rare.
-            ?: proven.filter { schedules.getValue(it).costMs > LONG_MS && waited(it, now) >= OVERDUE }.maxByOrNull { waited(it, now) }
-            ?: open.minByOrNull { candidates.of(it).tries }
-            ?: proven.firstOrNull { schedules.getValue(it).lastRun == null }
-            ?: proven.maxByOrNull { waited(it, now) }
+            ?: (if (now - lastLong >= LONG_EVERY_MS) nextLong(long, now) else null)
+            ?: leastTried(short)
+            ?: short.filter { schedules.getValue(it).lastRun == null }.minByOrNull { it.tier }
+            ?: short.maxByOrNull { waited(it, now) }
         if (next != null) lastCandidate = now
         return next
     }
+
+    private fun nextLong(due: List<Request>, now: Long): Request? {
+        val proven = due.filter { isProven(it) && waited(it, now) >= OVERDUE }.maxByOrNull { waited(it, now) }
+        val open = leastTried(due)
+        val next = (if (longTurnIsProven) proven ?: open else open ?: proven) ?: return null
+        longTurnIsProven = next == open
+        lastLong = now
+        return next
+    }
+
+    private fun leastTried(requests: List<Request>) =
+        requests.filterNot(::isProven).minWithOrNull(compareBy({ candidates.of(it).tries }, { it.tier }))
 
     /** A proven candidate that fits in before the next fast request. The medium ones first: those are on the screens. */
     private fun filler(now: Long): Request? {
@@ -423,12 +441,16 @@ class Poller(
 
         /** A guess for a request that wasn't asked in this session yet. */
         const val FIRST_COST_MS = 250L
+        const val FIRST_COST_BEHIND_750_MS = 550L
 
         /** Room for an answer that takes longer than the last ones. */
         const val SPARE_MS = 40L
 
         /** The fast requests leave a gap of about this much in every second. */
         const val LONG_MS = 350L
+
+        /** Keeps rpm and current fresh: `PaceTest`. */
+        const val LONG_EVERY_MS = 5_000L
 
         /** In intervals. */
         const val OVERDUE = 1.5
