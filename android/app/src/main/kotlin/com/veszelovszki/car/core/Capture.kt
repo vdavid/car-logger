@@ -28,8 +28,8 @@ class Capture(
     private val body = Round(Group(0x600, 0x40))
     private val gear = Round(Group(0x127, 1))
 
-    /** All the rest, for surprises. */
-    private val sweep = Round(*(0 until ALL_IDS step SWEEP_SIZE).filter { it !in 0x600..0x63F }.map { Group(it, SWEEP_SIZE) }.toTypedArray())
+    /** All the rest, for surprises. From 700 on it's the answers to our own questions, and a late one may be personal. */
+    private val sweep = Round(*(0 until DIAGNOSTICS step SWEEP_SIZE).filter { it !in 0x600..0x63F }.map { Group(it, SWEEP_SIZE) }.toTypedArray())
         .apply { next = groups.indexOfFirst { it.base == captures.position }.coerceAtLeast(0) }
     private val turns = listOf(body, gear, body, sweep)
     private var turn = 0
@@ -86,6 +86,7 @@ class Capture(
     private companion object {
         const val EVERY_MS = 3_000L
         const val ALL_IDS = 0x800
+        const val DIAGNOSTICS = 0x700
         const val SWEEP_SIZE = 16
         const val MAX_STRANGERS = 2
     }
