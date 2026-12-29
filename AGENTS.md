@@ -55,5 +55,5 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
 - **The APK holds private values**, so never attach one to a GitHub release. A build from a fresh worktree lacks them, and would switch his uploads off: copy the gitignored files over first, or build in the main clone.
 - **Commit messages** say what got better and why. No AI attribution.
 - **Texts that people read** (README, UI, notes) are drafts until David has seen them.
-- **After a drive**, look at `scripts/car.sh "JOURNAL 2000"`, `CANDIDATES`, and `CAPTURE SUMMARY`, and write what the car answered into `catalog/CLAUDE.md`.
+- **After a drive**, look at `scripts/car.sh "JOURNAL 2000"`, `CANDIDATES`, and `CAPTURE SUMMARY`, and `LOG` for what the adapter works best with, and write what the car answered into `catalog/CLAUDE.md`.
 - **Before pushing, remember that everyone can read it.** No real places, plates, addresses, or recorded data, not even in tests and screenshots.

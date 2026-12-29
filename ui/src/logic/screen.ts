@@ -59,7 +59,7 @@ const screens: Record<Phase, Screen> = {
 		status: 'Car is on, no data',
 		message: {
 			title: 'The car is on, but its data doesn’t come through',
-			body: 'Unplug the adapter, wait ten seconds, and plug it in again, firmly. Then switch the car off and on. The app keeps trying meanwhile.',
+			body: 'Switch the car off and on again. If that doesn’t help, unplug the adapter, wait ten seconds, and plug it in firmly. The app keeps trying meanwhile.',
 			action: { label: 'Reconnect', call: 'reconnect' }
 		}
 	},

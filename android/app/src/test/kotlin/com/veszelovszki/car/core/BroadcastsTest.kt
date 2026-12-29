@@ -88,7 +88,7 @@ class BroadcastsTest {
             clock, { _, command -> if (command.startsWith("01")) "%02X".format(0x41) + command.drop(2) + "32323232".take(if (command == "010C") 4 else 2) else null },
             ::broadcasts, davids = DavidsAdapter(Random(1)),
         )
-        val session = ElmSession(elm.input, elm.output, timeouts = ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100))
+        val session = ElmSession(elm.input, elm.output, timeouts = ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), sleep = clock::sleep)
         val capture = Capture(
             CaptureLog(File(folder.root, "$isMoving.jsonl")) {}, clock, { true }, {}, listenMs = 5, isMoving = { isMoving },
             onReadings = { _, readings -> if (readings.any { it.key == "speed_limit_kmh" }) signsAt += clock.mono() },

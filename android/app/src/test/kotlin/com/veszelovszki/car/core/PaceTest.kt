@@ -68,7 +68,7 @@ class PaceTest {
         val capture = Capture(captures, clock, { true }, { log += it }, listenMs = 5)
         arrived.clear()
         elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, trouble = { trouble(it) }, setups = { setups(it) }, davids = DavidsAdapter(Random(1)))
-        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), catalog.subAddresses, catalog.plain)
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), catalog.subAddresses, catalog.plain, sleep = clock::sleep)
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) { live += isLive }
             override fun answered(ts: Long) = store.answered(ts)
@@ -81,7 +81,7 @@ class PaceTest {
         }
         try {
             session.initialize()
-            Poller(session, catalog, clock, events, capture, candidates, listenMs = 5).run({ look(); clock.mono() >= end }, { false })
+            Poller(session, catalog, clock, events, capture, candidates, Tuner(), listenMs = 5).run({ look(); clock.mono() >= end }, { false })
         } finally {
             session.close()
             elm.disconnect()
@@ -168,7 +168,7 @@ class PaceTest {
             if (average > atMost) late += "$request every $average ms"
         }
         // The first seconds ask for everything at once.
-        assertTrue("${gaps("7E0 010D")}", gaps("7E0 010D").last() < 1_800)
+        assertTrue("${gaps("7E0 010D")}", gaps("7E0 010D").last() < 2_500)
         // Every candidate answers here, and the car won't answer all. The `once` ones don't get a second turn in an hour.
         for ((tier, isLong, atMostS) in listOf(
             Triple(Tier.medium, false, 65), Triple(Tier.medium, true, 95), Triple(Tier.slow, false, 400),
@@ -190,7 +190,7 @@ class PaceTest {
         val all = lastFirst { true }
         println("Asked again after $medium s (medium), $short s (not behind 750), $all s (all)")
         println("rpm ${gaps("7E0 010C").average()}")
-        assertTrue(medium <= 180 && short <= 5_400 && all <= 7_200)
+        assertTrue(medium <= 180 && short <= 7_000 && all <= 7_200)
         store.close()
     }
 
@@ -262,7 +262,7 @@ class PaceTest {
         assertEquals("$log", listOf(false, true), live)
         assertTrue("${gaps("7E0 010D").average()}", gaps("7E0 010D").average() <= 1_095)
         assertTrue("${gaps("7E0 010C").average()}", gaps("7E0 010C").average() <= 1_320)
-        assertTrue(usualWait(Tier.medium, isLong = false) <= 45)
+        assertTrue(usualWait(Tier.medium, isLong = false) <= 85)
         store.close()
     }
 

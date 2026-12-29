@@ -14,9 +14,11 @@ import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
+import com.veszelovszki.car.core.Tuner
 import com.veszelovszki.car.core.Uploader
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 
 /** What lives as long as the process. Opening it touches the disk, so never call [get] on the main thread. */
 class Car private constructor(context: Context) {
@@ -32,6 +34,13 @@ class Car private constructor(context: Context) {
         },
     )
     val candidates = Candidates(store.trials(), AppState::log, store::save)
+    val tuner = File(context.filesDir, "adapter.json").let { file ->
+        Tuner(
+            try { file.readText() } catch (_: IOException) { null },
+            AppState::log,
+            save = { try { file.writeText(it) } catch (e: IOException) { AppState.log("Couldn't keep what works with the adapter: ${e.message}") } },
+        )
+    }
 
     val tiles = MapTiles(File(context.cacheDir, "tiles"), BuildConfig.VERSION_NAME, PhoneClock, AppState::log)
     val crm = CrmCopy(File(context.filesDir, "crm.json"), BuildConfig.CRM_URL, BuildConfig.CRM_CAR_TOKEN, PhoneClock, AppState::log)
@@ -74,6 +83,7 @@ class Car private constructor(context: Context) {
             AppState.captures = it.captures
             AppState.catalog = it.catalog
             AppState.candidates = it.candidates
+            AppState.tuner = it.tuner
             AppState.tiles = it.tiles
             AppState.parking = it.parking
             AppState.crm = it.crm

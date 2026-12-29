@@ -1,6 +1,8 @@
 package com.veszelovszki.car
 
 import com.veszelovszki.car.core.CaptureLog
+import com.veszelovszki.car.core.Lab
+import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.elm.CommandGate
 import com.veszelovszki.car.elm.CommandRefused
 import com.veszelovszki.car.elm.ElmReply
@@ -23,6 +25,7 @@ import kotlin.concurrent.thread
  * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
  * `CANDIDATES` says how every untried request did so far. `REQX <sub-address> <hex>` asks an ECU behind 750 that the catalog has.
  * `RECONNECT` does what the app's button does: a new Bluetooth connection, a reset adapter, and a question to the car. `STATUS` says how it goes.
+ * `LAB` tries every way to talk to the adapter in up to two minutes, while the car stands, and prints a table: [Lab].
  * An answer that could identify the car or its keys comes only with `SHOW` in front: `SHOW REQ 7E0 0902`. It never gets into the logs. That's
  * service 09, and whatever of 21 and 22 the catalog doesn't list as harmless. The airbag computer, 780, gets asked only while the car is parked.
  *
@@ -104,6 +107,7 @@ class DebugServer(
                     onReconnect()
                     answer("OK")
                 }
+                "LAB" -> lab { answer(it) }
                 "QUIT" -> return answer("OK")
                 else -> answer("ERR unknown command")
             }
@@ -180,6 +184,25 @@ class DebugServer(
                 "refused ${trial.refused}, silent ${trial.silent} on ${trial.silentDays} days, odd ${trial.odd}, " +
                 "disturbed ${trial.disturbed}, $last"
         } + "OK").toTypedArray()
+    }
+
+    /** Prints as it goes, since it takes up to two minutes. */
+    private fun lab(answer: (String) -> Unit) {
+        val session = AppState.session ?: return answer("ERR not connected: ${AppState.status}")
+        val tuner = AppState.tuner ?: return answer("ERR not open yet")
+        val problem = try {
+            Lab(session, tuner, PhoneClock) {
+                AppState.log("Lab: $it")
+                answer("< $it")
+            }.run()
+        } catch (e: CommandRefused) {
+            e.message
+        } catch (e: IOException) {
+            e.message ?: "$e"
+        } catch (e: RuntimeException) { // A bug here must not take the app down.
+            e.javaClass.simpleName
+        }
+        answer(if (problem == null) "OK" else "ERR $problem")
     }
 
     /** Each line is `< <ms since the start> <what the adapter printed>`. */

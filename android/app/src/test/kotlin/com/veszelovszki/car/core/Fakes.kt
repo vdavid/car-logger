@@ -47,14 +47,56 @@ enum class Trouble { DROPS_MID_ANSWER, GARBAGE, SILENT, SLOW, CUT_SHORT }
  * How David's adapter differs from an ELM327, measured on the moving car on 2026-12-28: answers take 119 to 210 ms, about
  * 6% are a false `NO DATA` after 110 ms, some prompts come twice with the second one late, and a space doesn't stop it.
  */
-class DavidsAdapter(private val random: Random) {
+class DavidsAdapter(private val random: Random, val sticking: Sticking? = null) {
     private var falseRun = 0
     fun isFalseNoData(): Boolean {
         if (falseRun == 0 && random.nextInt(100) < 3) falseRun = random.nextInt(1, 4)
         return falseRun > 0 && falseRun-- > 0
     }
-    fun answerMs() = random.nextLong(119, 211)
+    /** On 2026-12-29 half of the good answers took under 130 ms, and one in ten over 220. A setting takes 20 ms. */
+    fun answerMs() = if (random.nextInt(10) == 0) random.nextLong(180, 260) else random.nextLong(118, 170)
     fun promptsTwice() = random.nextInt(20) == 0
+}
+
+/** How a question goes out, as far as that may matter to the adapter. */
+data class Manner(val afterAti: Boolean, val setsHeader: Boolean, val gapMs: Long, val spaces: Boolean, val fixedTiming: Boolean)
+
+/**
+ * What David's adapter did on 2026-12-29: now and then it stops hearing the car. The answers pile up in a queue of six, each question
+ * gets a `NO DATA`, and the one that finds the queue full mostly gets everything at once. A reset doesn't help, and a search for the protocol fails as long.
+ * [odds] is how likely a question starts that, and [cures] the settings that end it. Both are guesses, so tests try several.
+ */
+class Sticking(private val random: Random, private val odds: (Manner) -> Double, private val cures: (String) -> Boolean) {
+    var isStuck = false
+        private set
+    var times = 0
+        private set
+    private val queue = mutableListOf<String>()
+
+    fun hears(command: String) {
+        if (cures(command)) release()
+    }
+
+    private fun release() {
+        isStuck = false
+        queue.clear()
+    }
+
+    /** What the adapter prints for an answer of these frames: all of the queue, or nothing. */
+    fun print(frames: List<String>?, manner: Manner): List<String>? {
+        if (!isStuck) {
+            isStuck = random.nextDouble() < odds(manner)
+            if (isStuck) times++
+            return if (isStuck) null else frames
+        }
+        // Nobody tells the car to go on, so a long answer stays at its first frame.
+        frames?.first()?.let { queue += it }
+        if (queue.size < 6) return null
+        // Now and then even a full queue doesn't wake it up.
+        val all = queue.toList().takeIf { random.nextInt(4) > 0 }
+        if (all == null) queue.clear() else release()
+        return all
+    }
 }
 
 /**
@@ -77,6 +119,9 @@ class FakeElm(
 ) {
     val sent = CopyOnWriteArrayList<Pair<String, String>>()
 
+    /** The same with the spaces ahead of it. */
+    val typed = CopyOnWriteArrayList<String>()
+
     /** The same with the sub-address, `750/2A 2130`. */
     val asked = CopyOnWriteArrayList<String>()
 
@@ -91,8 +136,13 @@ class FakeElm(
     private var last = ""
     private var owesPrompt = false
     private var isHung = false
+    private var isSearching = false
+    private var isAfterAti = false
+    private var setsHeader = false
+    private var fixedTiming = false
+    private var quietSince = clock.mono()
     private val bytes = LinkedBlockingQueue<Int>()
-    private val typed = StringBuilder()
+    private val typing = StringBuilder()
 
     fun disconnect() = bytes.put(-1)
     private fun say(text: String) = text.forEach { bytes.put(it.code) }
@@ -110,9 +160,9 @@ class FakeElm(
 
     val output = object : OutputStream() {
         override fun write(b: Int) = when (b.toChar()) {
-            ' ' -> if (davids == null && (isListening || isHung)) stopListening() else Unit // Otherwise it ignores spaces.
-            '\r' -> run(typed.toString().also { typed.clear() })
-            else -> typed.append(b.toChar()).let { }
+            ' ' -> if (davids == null && (isListening || isHung)) stopListening() else typing.append(' ').let { } // Otherwise it ignores spaces.
+            '\r' -> run(typing.toString().also { typing.clear() })
+            else -> typing.append(b.toChar()).let { }
         }
     }
 
@@ -129,16 +179,32 @@ class FakeElm(
         return frame.take(3).toInt(16) and mask == id and mask
     }
 
-    private fun run(command: String) {
+    private fun run(text: String) {
+        val command = text.trimStart()
         if (command.isEmpty()) return if (isListening) stopListening() else run(last)
         last = command
         // After the next command is out, so it looks like that one's answer.
         if (owesPrompt) say(">")
         owesPrompt = davids?.promptsTwice() == true
         check(!isListening) { "$command while listening" }
-        clock.pass(if (command.startsWith("AT")) 30 else davids?.answerMs() ?: 70)
+        val manner = Manner(isAfterAti, setsHeader, clock.mono() - quietSince, text != command, fixedTiming)
+        val sticking = davids?.sticking
+        clock.pass(if (command.startsWith("AT")) if (davids != null) 22 else 30 else davids?.answerMs() ?: 70)
+        quietSince = clock.mono()
+        if (command.startsWith("AT")) {
+            sticking?.hears(command)
+            if (command == "ATI") isAfterAti = true
+            if (command.startsWith("ATSH")) setsHeader = true
+            if (command == "ATAT0") fixedTiming = true
+            if (command == "ATAT1" || command == "ATZ") fixedTiming = false
+            if (command.startsWith("ATSP")) isSearching = command == "ATSP0"
+        } else {
+            isAfterAti = false
+            setsHeader = false
+        }
         sentAt += clock.mono()
         sent += header to command
+        typed += text
         asked += (if (subAddress.isEmpty()) header else "$header/$subAddress") + " $command"
         val answer = setups(command)
         if (answer != null) return say("$answer\r\r>")
@@ -172,7 +238,11 @@ class FakeElm(
                 val ecu = if (subAddress.isEmpty()) header else "$header/$subAddress"
                 val lines = if (isFalse) null else car(ecu, command)?.let { frames(header, it, subAddress) }
                     ?.filter { if (filter.isEmpty()) it.startsWith("7E") else passes(it) }?.ifEmpty { null }
-                val whole = (lines ?: listOf("NO DATA")).joinToString("\r")
+                    .let { if (sticking == null) it else sticking.print(it, manner) }
+                val isLost = isSearching && sticking != null && lines == null
+                if (isLost) clock.pass(6_250) else if (lines != null) isSearching = false
+                quietSince = clock.mono()
+                val whole = (lines ?: listOf(if (isLost) "UNABLE TO CONNECT" else "NO DATA")).joinToString("\r")
                 when (trouble(command)) {
                     null -> say("$whole\r\r>")
                     Trouble.DROPS_MID_ANSWER -> { say(whole.take(6)); disconnect() }

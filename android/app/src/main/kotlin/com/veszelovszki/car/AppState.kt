@@ -10,6 +10,7 @@ import com.veszelovszki.car.core.Parking
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
+import com.veszelovszki.car.core.Tuner
 import com.veszelovszki.car.core.Uploader
 import com.veszelovszki.car.elm.ElmSession
 import java.time.LocalTime
@@ -55,6 +56,7 @@ object AppState {
     @Volatile var captures: CaptureLog? = null
     @Volatile var catalog: Catalog? = null
     @Volatile var candidates: Candidates? = null
+    @Volatile var tuner: Tuner? = null
     @Volatile var parking: Parking? = null
     @Volatile var tiles: MapTiles? = null
 

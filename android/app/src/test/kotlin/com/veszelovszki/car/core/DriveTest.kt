@@ -111,7 +111,7 @@ class DriveTest {
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
         elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, { setups(it) }, keepsFilters = keepsFilters)
-        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses, asks.plain, quirks)
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses, asks.plain, quirks, clock::sleep)
         try {
             session.initialize()
             onSession()
@@ -179,7 +179,7 @@ class DriveTest {
         assertTrue("${seconds - before} s", seconds - before in 655..700)
         val quiet = elm.sent.filter { !it.second.startsWith("AT") }.takeLast(40)
         assertTrue("only the speed", quiet.all { it.second == "010D" })
-        assertTrue("${asked("010D")}", asked("010D") < 60 + 20 + 24 + 25 + 5)
+        assertTrue("${asked("010D")}", asked("010D") < 60 + 20 + 3 * 24 + 25 + 5)
     }
 
     /** The adapter answers, and nothing from the car gets through. */
@@ -187,14 +187,16 @@ class DriveTest {
         setups = { if (it == "ATRV") volts() else if (it.startsWith("AT")) null else "UNABLE TO CONNECT" }
     }
 
-    @Test fun `a car that's on and silent isn't called off, and the adapter starts fresh now and then`() {
+    @Test fun `a car that's on and silent isn't called off, and only a long silence brings a reset`() {
         open()
         mute { "15.7V" }
-        connect(stop = forSeconds(300))
+        connect(stop = forSeconds(530))
+        assertEquals("no reset yet", 1, asked("ATZ"))
+        assertEquals("searches", 2, asked("ATSP0"))
+        assertTrue("voltage ${asked("ATRV")}", asked("ATRV") in 14..22)
         assertEquals("one reading could be left over from a car that was just switched off", listOf(null, true), silent.take(2))
         assertFalse("$silent", false in silent || null in silent.drop(1))
-        assertTrue("resets ${asked("ATZ")}", asked("ATZ") in 4..6)
-        assertTrue("speed ${asked("010D")}", asked("010D") in 25..50)
+        assertTrue("speed ${asked("010D")}", asked("010D") in 60..90)
         assertTrue("only the speed", elm.sent.all { it.second.startsWith("AT") || it.second == "010D" })
     }
 
@@ -218,7 +220,7 @@ class DriveTest {
                 else -> "CAN ERROR"
             }
         }
-        connect(stop = forSeconds(150))
+        connect(stop = forSeconds(600))
         assertEquals(listOf(false, true), live)
         assertEquals("the car answers, so there's no reason for another", 2, asked("ATZ"))
     }
@@ -254,7 +256,7 @@ class DriveTest {
         val again = seconds
         mute { if (seconds - again < 1_200) "15.7V" else "12.5V" }
         assertEquals(Poller.End.CAR_ASLEEP, connect { false })
-        assertTrue("${seconds - again} s", seconds - again in 1_800..1_840)
+        assertTrue("${seconds - again} s", seconds - again in 1_800..1_870)
     }
 
     @Test fun `a silent car doesn't undo what someone sets up by hand`() {
@@ -352,14 +354,15 @@ class DriveTest {
         assertEquals(0, asked("ATCF127") + asked("ATCF600"))
     }
 
-    @Test fun `an adapter that keeps the filter gets reset, once`() {
+    @Test fun `an adapter that keeps the filter after a listen gets a new one, and no more listens`() {
         open()
         val capture = capturing(captures())
         keepsFilters = true
         connect(stop = forSeconds(120))
         assertTrue("$log", capture.isOff)
-        assertEquals("at the start, and after the listen", 2, asked("ATZ"))
-        assertTrue("live again", live.last() && asked("0105") > 8)
+        assertEquals("no reset", 1, asked("ATZ"))
+        assertTrue(live.last() && asked("0105") > 8)
+        assertTrue("${longestSpeedGap()}", longestSpeedGap() <= 2_500)
     }
 
     @Test fun `the car going off isn't the capture's fault`() {

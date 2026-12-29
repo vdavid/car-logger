@@ -45,14 +45,16 @@ The adapter answers about four questions a second, and speed, rpm, and battery c
 5. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
 
 `PaceTest` measures it on a simulated copy of David's adapter, with the private catalog or as many made-up requests, more than 900 candidates in all. The first try of all takes about
-70 minutes of driving, spread over as many drives as it takes, and the `medium` ones come in the first three. If the car then answered every single one, which it won't, `medium` ones would get a turn every 45 s
-(80 s behind 750), `slow` ones every 5 minutes, and `once` ones every 80 to 100 minutes. The fewer it answers, the faster the rest. Speed goes out every 1.1 s, rpm and current every 1.26 s.
+70 minutes of driving, spread over as many drives as it takes, and the `medium` ones come in the first three. If the car then answered every single one, which it won't, `medium` ones would get a turn every 40 s
+(70 s behind 750), `slow` ones every 5 minutes, and `once` ones every 80 minutes. The fewer it answers, the faster the rest. Speed goes out every 1.1 s, rpm and current every 1.2 s.
 While the engine runs, the air flow (`7E0 0110`) goes out every 11 s like the everyday `medium` ones, once the car answered it, and the engine load only every 40 s to make room. The fuel counter needs that.
 A candidate that proves useful becomes `tried` or `standard`, which gives it its full pace, and takes that from the others.
 
 **While the car stands**, doors and belts matter more than rpm. Once every speed was 0 for five seconds, proven `medium` candidates go right behind the speed. When none is due, the careful slot comes next, then rpm and current, and the rest. Apart from
-the careful slot, only what's done before the speed is due goes out, and questions to one ECU behind 750 share a setup. Every fifth round keeps the usual order. In the simulation that makes a `medium` value 10 s old at any moment (median, 54 s at worst),
-in place of 40 s while driving. Rpm and current are then 3 to 4 s old (25 s at worst), coolant 22 s, and speed goes out every 1.02 s. With the first speed above 0, the usual order is back.
+the careful slot, only what's done before the speed is due goes out, and questions to one ECU behind 750 share a setup. Every fifth round keeps the usual order. In the simulation that makes a `medium` value 7 s old at any moment (median, 57 s at worst),
+in place of 20 to 30 s while driving. Rpm and current are then 3 to 4 s old (25 s at worst), coolant 22 s, and speed goes out every 1.02 s. With the first speed above 0, the usual order is back.
+
+That's with an adapter that loses 6% of the answers. When it goes deaf, a late answer is stored with the time of its question (android/CLAUDE.md, "Traps"), so a value can arrive up to 30 s after its `ts`.
 
 `odometer_km` is the one signal that must never be wrong: it can't go down, and it can't jump by more than 700 km in a day.
 A reading that breaks either is kept as `odometer_km_rejected`.
@@ -141,7 +143,7 @@ interface CarState {
 ```
 
 `adapter-only` means the adapter answers and the car doesn't (ignition off). `car-silent` is the same with a car that's on, by the adapter's voltage: the poller
-asks for it after each unanswered speed (`Poller.askVoltage`). Until that's sure, it's `connecting`. A silent car that's on may be moving, so the page treats it like a lost link.
+asks for it after an unanswered speed, and every 30 s once it's clear (`Poller.askVoltage`). Until that's sure, it's `connecting`. A silent car that's on may be moving, so the page treats it like a lost link.
 After an app start, `odometer_km` holds the last accepted reading from earlier runs, with its real `ts`, so it shows as old. So do the charge, the fuel, and what
 Service checks (`LAST_VALUES` in `Store.kt`). No other signal does. Raw signals and `changed` are left out of the state, except while All readings is open.
 
