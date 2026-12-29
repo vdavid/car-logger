@@ -3,9 +3,10 @@
 	import type { Live } from '../live.svelte';
 	import { kilowatts } from '../logic/energy';
 	import { ageOf, numberOr } from '../logic/format';
+	import { freshness } from '../logic/trace';
 	import Gears from '../ui/Gears.svelte';
 	import Notice from '../ui/Notice.svelte';
-	import PowerBar from '../ui/PowerBar.svelte';
+	import PowerFlow from '../ui/PowerFlow.svelte';
 	import Telltales from '../ui/Telltales.svelte';
 	import Total from '../ui/Total.svelte';
 
@@ -15,6 +16,7 @@
 	const speedShown = $derived(live.driving || speed.kind !== 'missing');
 	const power = $derived(live.power);
 	const flowing = $derived(power.kw !== undefined && power.battery !== 'rest');
+	const fresh = $derived(freshness(live.now - (live.measuredAt ?? 0)));
 </script>
 
 <div class="drive">
@@ -59,9 +61,13 @@
 		<section class="flow">
 			<p class="words">
 				<b class="tone-{power.tone}">{power.title}</b>
-				{#if flowing}<span>{kilowatts(power.kw!)}</span>{/if}
+				{#if flowing}
+					<span class="tone-{power.battery}" style:opacity={0.4 + 0.6 * fresh}>
+						{kilowatts(power.kw!)}
+					</span>
+				{/if}
 			</p>
-			<PowerBar {power} />
+			<PowerFlow {live} />
 		</section>
 	{:else if !live.driving}
 		<div class="flow"><Notice {live} /></div>
@@ -206,7 +212,7 @@
 		}
 		.flow {
 			align-self: end;
-			padding-bottom: 20px;
+			padding-bottom: 6px;
 		}
 		.total {
 			--total: 52px;

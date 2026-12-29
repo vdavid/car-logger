@@ -109,8 +109,9 @@ describe('formatting', () => {
 });
 
 describe('power', () => {
-	it('stops the bar at its end', () => {
-		expect(barShare(15)).toBe(0.5);
+	it('gives a quarter of full power half the bar, and stops at its end', () => {
+		expect(barShare(7.5)).toBe(0.5);
+		expect(barShare(0)).toBe(0);
 		expect(barShare(80)).toBe(1);
 	});
 	it('adds up the blocks, and falls back to the nominal voltage', () => {

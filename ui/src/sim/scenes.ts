@@ -505,13 +505,12 @@ export const scenes: Record<string, SceneMaker> = {
 		])
 	),
 	/** From one parking spot to the next, with everything Drive's picture can show. */
-	drive: (t, now) =>
-		make(
-			now,
-			'live',
-			{ ...ready, ...closed, ...littleDrive(t) },
-			{ trip: trip(now, t, Math.floor(t / 60)) }
-		),
+	drive: (t, now) => {
+		const values = { ...ready, ...closed, ...littleDrive(t) };
+		const state = make(now, 'live', values, { trip: trip(now, t, Math.floor(t / 60)) });
+		for (const key of ['hv_current_a', 'rpm']) state.signals[key].ts -= (t % 1) * 1000;
+		return state;
+	},
 	'offline-queue': (t, now) =>
 		make(
 			now,

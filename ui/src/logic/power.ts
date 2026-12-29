@@ -13,5 +13,8 @@ export function packVolts(low: Reading, high: Reading, count: Reading): number {
 	return volts > 0 ? volts : nominalVolts;
 }
 
-/** How far the bar goes from its middle, 0 to 1. */
-export const barShare = (kw: number) => Math.min(1, kw / fullKw);
+/**
+ * How far the bar goes from its middle, 0 to 1. By the root, since most driving takes a few kilowatts only: a quarter of
+ * full power is half the way.
+ */
+export const barShare = (kw: number) => Math.min(1, Math.sqrt(Math.max(0, kw) / fullKw));

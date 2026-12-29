@@ -10,6 +10,7 @@ import { clock, lastKnown, liveNum, read } from './logic/reading';
 import { closeView, nextView, roadOf, type DriveView } from './logic/road';
 import { screenFor } from './logic/screen';
 import { tripsOf } from './logic/trips';
+import { momentOf, remember, type Moment } from './logic/trace';
 import { telltalesOf } from './logic/telltales';
 import { troublesOf } from './logic/troubles';
 
@@ -29,6 +30,8 @@ export class Live {
 	nav = $state.raw<Navigation>(firstScreen);
 	energy = $state.raw<Energy>(noEnergy);
 	view = $state.raw<DriveView>(closeView);
+	/** The last half minute of the battery's power. Kept here, so it's there when Drive opens. */
+	trace = $state.raw<Moment[]>([]);
 	#receivedAt = 0;
 
 	get = (key: string) => read(this.car, key, this.now);
@@ -60,6 +63,11 @@ export class Live {
 		return tripsOf(this.summaries ?? [], this.car?.trip, km);
 	});
 
+	/** When the battery's current was measured. */
+	measuredAt = $derived(this.car?.signals.hv_current_a?.ts);
+	/** The phone's clock right now, between two ticks too. */
+	clock = () => (this.car ? clock(this.car, this.#receivedAt, Date.now()) : 0);
+
 	receive(car: CarState) {
 		this.car = car;
 		this.#receivedAt = Date.now();
@@ -69,12 +77,13 @@ export class Live {
 	/** Every second too: values age even when the app sends nothing. */
 	tick() {
 		if (!this.car) return;
-		this.now = clock(this.car, this.#receivedAt, Date.now());
+		this.now = this.clock();
 		const mode = nextMode(this.mode, this.car, this.now);
 		this.nav = navigate(this.nav, this.mode, mode, this.now);
 		this.mode = mode;
 		this.view = nextView(this.view, this.car, this.now, mode.driving);
 		this.energy = nextEnergy(this.energy, inputsOf(this.car, this.now));
+		this.trace = remember(this.trace, momentOf(this.energy, this.power, this.measuredAt), this.now);
 	}
 
 	choose(screen: ScreenName) {
