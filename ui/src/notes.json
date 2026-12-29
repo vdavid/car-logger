@@ -2,7 +2,7 @@
 	{
 		"version": "0.11.2",
 		"notes": [
-			"Readings come much more steadily. The adapter sometimes stops passing on what the car says, and the app now notices that within a second and tries to wake it up.",
+			"The adapter sometimes stops passing on what the car says. The app now notices that quickly and tries to wake it up. The next drives will tell how well that works.",
 			"What the adapter held back and hands over later still counts, for the time when the app asked.",
 			"The app finds out by itself how your adapter works best, and remembers it for the next drive.",
 			"There’s a Reconnect button wherever the app gets no data from the car. It starts from scratch at once, and says how far it is. A tap on the status at the top left leads to the settings, which have it too.",
