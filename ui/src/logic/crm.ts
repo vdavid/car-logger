@@ -24,6 +24,9 @@ export interface Item {
 	next?: { on?: string; onEstimated: boolean; daysLeft?: number; kmLeft?: number };
 	costEstimate?: number;
 	currency: string;
+	whereDone?: string;
+	/** The owner's own notes on how to do it, in Markdown: `noteText.ts` reads them. */
+	howTo?: string;
 }
 export interface ServiceEntry extends Km {
 	on: string;
@@ -107,7 +110,9 @@ export function crmCar(answer: unknown): CrmCar | undefined {
 					kmLeft: num(next.km_left)
 				},
 				costEstimate: num(item.cost_estimate),
-				currency: currencyOf(item)
+				currency: currencyOf(item),
+				whereDone: text(item.where_done)?.trim(),
+				howTo: text(item.how_to)?.trim()
 			};
 		}),
 		service: list(answer.service).flatMap((entry) => {

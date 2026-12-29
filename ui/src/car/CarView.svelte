@@ -2,6 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { openings, type Openness, type OpeningNode } from '../logic/doors';
+	import type { Picture } from '../logic/guide';
 	import type { LivingCar } from '../logic/living';
 	import type { Road } from '../logic/road';
 	import { cabinView, drivingView, energyView, roadView, viewOf } from './camera';
@@ -9,7 +10,7 @@
 	import { headerOverlap, placeLabels, type Anchor } from './labels';
 	import type { CarScene } from './scene';
 
-	export type Pose = 'drive' | 'car' | 'cabin' | 'energy';
+	export type Pose = 'drive' | 'car' | 'cabin' | 'energy' | 'guide';
 
 	interface Props {
 		pose: Pose;
@@ -23,6 +24,8 @@
 		/** Drive looks down the road, and not just at the car. */
 		far: boolean;
 		energy: EnergyPicture;
+		/** What a maintenance guide shows, in the pose `guide`. */
+		guide?: Picture;
 		/** The light on the floor. */
 		floor?: string;
 		/** Behind the names of Energy's parts, which then show unlit too: `{ Motor: '52 °C' }`. */
@@ -38,6 +41,7 @@
 		road,
 		far,
 		energy,
+		guide,
 		floor,
 		notes,
 		onplaces
@@ -60,27 +64,35 @@
 	let near = $state(false);
 	let wide = $state(false);
 	let anchors = $state.raw<Anchor[]>([]);
+	/** The pose that `anchors` are from. A new one's names come with its first frame. */
+	let drawn = $state<Pose>();
+	/** A guide only: something in the picture is only about there. */
+	let approximate = $state(false);
 	/** Changes with the box, in the same go as `anchors`. */
 	let size = $state.raw({ width: 0, height: 0, top: 0 });
 	const labels = $derived(
-		pose !== 'energy'
+		drawn !== pose || (pose !== 'energy' && pose !== 'guide')
 			? []
 			: placeLabels(
 					anchors
-						.filter(({ text, lit }) => lit || notes[text])
+						.filter(({ text, lit }) => pose === 'guide' || lit || notes[text])
 						.map((part) => ({
 							...part,
 							part: part.text,
-							text: [part.text, notes[part.text]].filter(Boolean).join(' ')
+							text: [part.text, pose === 'energy' && notes[part.text]].filter(Boolean).join(' ')
 						})),
 					size.width,
-					size.height,
+					size.height - (pose === 'guide' && approximate ? 20 : 0),
 					size.top
 				)
 	);
 	$effect(() => {
 		const places =
-			pose === 'energy' ? labels.map((label) => ({ ...label, text: label.part })) : anchors;
+			pose === 'energy'
+				? labels.map((label) => ({ ...label, text: label.part }))
+				: pose === 'guide'
+					? []
+					: anchors;
 		untrack(() => onplaces(places));
 	});
 	/** In no screen right now, so there's nothing to draw. */
@@ -98,6 +110,15 @@
 		.map((d) => (Number(d) * Math.PI) / 180);
 
 	/** Around the car, and up from it. */
+	/** In a guide, the car shows what the step is about, and not what its sensors say. */
+	const asleep: LivingCar = {
+		windows: {},
+		lamps: {},
+		turn: 'off',
+		seats: {},
+		wipers: { front: false, rear: false },
+		steering: 0
+	};
 	const swingMs = 1200;
 	const viewMs = 1500;
 	const reduced = () => prefersReducedMotion.current;
@@ -203,7 +224,11 @@
 					width: box.clientWidth,
 					height: box.clientHeight,
 					signal: abort.signal,
-					onmove: (next) => (anchors = next),
+					onmove: (next, about) => {
+						approximate = about;
+						anchors = next;
+						drawn = untrack(() => pose);
+					},
 					hold: held === null ? undefined : Number(held)
 				});
 				if (abort.signal.aborted) return made.dispose();
@@ -230,10 +255,23 @@
 	const homeKey = $derived(JSON.stringify(home));
 	const energyKey = $derived(JSON.stringify(energy));
 	// The wheels turn where there's time to look at them.
-	const life = $derived(pose === 'car' ? living : { ...living, steering: 0 });
+	const life = $derived(
+		pose === 'car' ? living : pose === 'guide' ? asleep : { ...living, steering: 0 }
+	);
 	const lifeKey = $derived(JSON.stringify(life));
+	const guideKey = $derived(pose === 'guide' ? JSON.stringify(guide) : '');
+	// First, since a guide decides about everything that the next ones set, until it's over.
+	$effect(() => {
+		void guideKey;
+		scene?.setGuide(
+			untrack(() => (pose === 'guide' && guide) || null),
+			wide,
+			reduced()
+		);
+	});
 	$effect(() => {
 		void doorsKey;
+		if (pose === 'guide') return;
 		scene?.setDoors(
 			untrack(() => doors),
 			untrack(calm)
@@ -247,14 +285,19 @@
 			reduced()
 		);
 	});
-	$effect(() => scene?.setCabin(pose === 'cabin', untrack(reduced)));
+	$effect(() => {
+		if (pose !== 'guide') scene?.setCabin(pose === 'cabin', untrack(reduced));
+	});
 	$effect(() => {
 		scene?.setLook(pose === 'energy' ? 'glass' : 'painted');
 		if (pose !== 'energy') near = false;
 	});
 	$effect(() => {
 		void homeKey;
-		void pose;
+		if (pose === 'guide') {
+			viewed = pose;
+			return;
+		}
 		// Between Drive's two views it's slow, since nobody asked for it.
 		const slow = pose === 'drive' && viewed === 'drive' ? viewMs : undefined;
 		scene?.setView(
@@ -346,14 +389,17 @@
 			{#key attempt}
 				<canvas {@attach start}></canvas>
 			{/key}
-			{#if pose === 'energy'}
+			{#if labels.length}
 				<svg class="lines" aria-hidden="true">
-					{#each labels as { text, part, to, atX, atY } (part)}
+					{#each labels as { text, part, kind, to, atX, atY }, i (part + i)}
 						<line x1={to!.x} y1={to!.y} x2={atX} y2={atY + (to!.y > atY ? 11 : -11)} />
 						<circle cx={to!.x} cy={to!.y} r="2" />
-						<text x={atX} y={atY}>{text}</text>
+						<text class={kind} x={atX} y={atY}>{text}</text>
 					{/each}
 				</svg>
+			{/if}
+			{#if pose === 'guide' && drawn === pose && approximate}
+				<p class="about">The place is approximate</p>
 			{/if}
 		{/if}
 	</div>
@@ -412,6 +458,27 @@
 		stroke: var(--page);
 		stroke-width: 4px;
 		stroke-linejoin: round;
+	}
+	.other {
+		fill: var(--quiet);
+	}
+	.wrong {
+		fill: var(--warn);
+		font-weight: 600;
+	}
+	.mark {
+		font-size: 14px;
+		font-weight: 600;
+	}
+	.about {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		left: 0;
+		color: var(--quiet);
+		font-size: 14px;
+		text-align: center;
+		pointer-events: none;
 	}
 	.failed {
 		position: absolute;

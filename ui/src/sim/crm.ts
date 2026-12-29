@@ -1,5 +1,6 @@
 /** Dev only: a made-up CRM. No entry, price, or comment in here is anyone's. */
 import type { Crm } from '../bridge';
+import { guides } from '../guides';
 
 const hour = 60 * 60_000;
 const day = 24 * hour;
@@ -140,6 +141,54 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 	};
 }
 
+/** Placeholder words, with everything that Markdown can do and a few things it may not. */
+const placeholderNotes = `Placeholder notes, with **something bold** and [a link to a page](https://example.com/oil_(2)).
+
+- First thing to get
+- Second one, from https://example.org/shop
+  - with a detail
+
+## In this order
+1. Warm up the engine
+2. <b>This tag stays text</b>, and [this link](http://example.com) isn’t one`;
+/** One item for each guide that the stills show. */
+function withGuides(car: ReturnType<typeof answer>, now: number) {
+	const known = new Set(car.maintenance.map(({ name }) => name));
+	const more = guides
+		.flatMap(({ items }) => items[0] ?? [])
+		.filter((name) => !known.has(name))
+		.map((name, i) =>
+			item(name, 'ok', 'calm', {
+				action: i % 2 ? 'check' : 'replace',
+				last: { on: iso(now - (90 + i * 20) * day), km: 118_000 - i * 900 },
+				next: { on: iso(now + (120 + i * 25) * day), days_left: 120 + i * 25 }
+			})
+		);
+	const maintenance = [
+		...car.maintenance.map((it) => ({
+			...it,
+			...(it.name === 'oil change' && { how_to: placeholderNotes, where_done: 'home' })
+		})),
+		...more,
+		item('roof box', 'ok', 'calm', { how_to: placeholderNotes })
+	];
+	return { ...car, maintenance };
+}
+/** An oil change, half done. */
+export const simProgress = (name: string, now: number) =>
+	name === 'crm-guides'
+		? {
+				'oil change': {
+					guide: 'oil-change',
+					since: iso(now),
+					lastOn: iso(now - 340 * day),
+					done: ['level-ground', 'car-off', 'cool', 'open-hood', 'cap-loose', 'chock-rear'],
+					packed: ['parts/Engine oil', 'tools/Floor jack', 'tools/Gloves'],
+					at: 'jack-front'
+				}
+			}
+		: {};
+
 /** By the scene's name. Every other scene has no CRM, like most people's. */
 export function simCrm(name: string, now: number): Crm | undefined {
 	const fresh = { fetchedAt: now - 4 * 60_000 };
@@ -161,6 +210,8 @@ export function simCrm(name: string, now: number): Crm | undefined {
 			return { ...fresh, car: answer(now, { long: true }) };
 		case 'crm-quiet':
 			return { ...fresh, car: answer(now, { comments: false }) };
+		case 'crm-guides':
+			return { ...fresh, car: withGuides(answer(now), now) };
 		case 'crm-old':
 			return { fetchedAt: now - 9 * day, problem: offline, car: answer(now - 9 * day) };
 		case 'crm-empty':

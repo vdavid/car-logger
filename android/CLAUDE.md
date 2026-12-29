@@ -69,6 +69,8 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - `MaintenanceReceiver` posts the notification again after a reboot and an update, which lose it, and looks again when the clock was set.
 - **The page gets the JSON written again, never the server's own text**: it goes in as a script, and Android's `JSONObject` accepts anything after the closing brace.
 - "Never while driving" is `AppState.mayBeDriving`: the car answers, or did in the last five minutes. Setting off ends a running fetch. An app opened on the road for the first time that day can still start one before the adapter answers.
+- `Links` opens an https link only when it stands in `CrmCopy.notes`, so the page can't make one up. The notes are private: no log names a link.
+- `GuideTicks` keeps how far each maintenance guide is, as the page's own JSON. It understands nothing of it.
 - A crash while writing leaves `crm.json.new` behind, which nobody reads. Don't write `crm.json` in place.
 
 ## Passive capture
@@ -96,7 +98,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - **Android deletes a damaged SQLite file by default.** `Store` replaces that handler, and sets the file aside.
 - Seqs come from `AUTOINCREMENT`, and the device UUID lives in the same file, so they're lost together or not at all. Backups and phone-to-phone transfer are off for the same reason.
 - `clock.mono()` is `elapsedRealtime`. `System.nanoTime` stops during sleep, and every interval would be wrong.
-- Back is caught only while the settings, their Software page, or a trip are open (`settingsOpen`). The page decides what it closes. It's released when the page dies, or Back would do nothing.
+- Back is caught only while the settings, their Software page, a trip, or a maintenance task are open (`settingsOpen`). The page decides what it closes. It's released when the page dies, or Back would do nothing.
 - `shouldInterceptRequest` must never return null: null means "load it from the network". It may block, so the map's tiles are fetched there.
 - `onRenderProcessGone` must be handled, or a crashed page takes the service's process with it.
 - Tests get the real tokens through BuildConfig, so the Gradle test tasks point HTTPS at a dead proxy. Use `FakeServer`.

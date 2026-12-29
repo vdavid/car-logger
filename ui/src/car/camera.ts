@@ -1,6 +1,7 @@
 /** The camera around the car, as numbers only. Radians; azimuth 0 looks at the front, 90° at the car's left. */
 
 import type { Openness, OpeningNode } from '../logic/doors';
+import type { Side } from '../guides/types';
 import type { LivingCar } from '../logic/living';
 
 export interface View {
@@ -100,15 +101,49 @@ export function viewOf(
 	return { ...parkedView, azimuth: (back ? 145 * degrees : parkedView.azimuth) * side, zoom };
 }
 
+/** Around and up in degrees, then the point it looks at and the meters that have to fit when nothing's near. */
+const sides: Record<Side, [number, number, [number, number, number], [number, number]]> = {
+	front: [8, 14, [0, 0.72, 1], [2.6, 1.9]],
+	'front-left': [38, 13, [0, 0.72, 0], [4.7, 2.3]],
+	'front-right': [-38, 13, [0, 0.72, 0], [4.7, 2.3]],
+	left: [76, 10, [0, 0.72, 0], [5, 2.2]],
+	right: [-76, 10, [0, 0.72, 0], [5, 2.2]],
+	rear: [188, 14, [0, 0.78, -1], [2.7, 2]],
+	'rear-left': [142, 14, [0, 0.72, 0], [4.7, 2.3]],
+	'rear-right': [-142, 14, [0, 0.72, 0], [4.7, 2.3]],
+	top: [0, 78, [0, 0.7, 0], [2.4, 5]],
+	bay: [14, 46, [0, 0.78, 1.45], [1.75, 1.35]],
+	'under-front': [28, -24, [0, 0.3, 1.2], [2.3, 1.6]],
+	'under-rear': [152, -24, [0, 0.3, -1.1], [2.3, 1.6]],
+	cabin: [196, 44, [0, 0.8, 0.5], [1.8, 1.3]],
+	boot: [172, 38, [0, 0.6, -1.75], [1.7, 1.3]]
+};
+/** For a maintenance guide. `near` fills the picture, with enough around it to see where on the car it is. */
+export function sideView(
+	side: Side,
+	wide: boolean,
+	near?: { at: readonly number[]; radius: number; from?: readonly [number, number] }
+): View & Required<Pick<View, 'at' | 'span'>> {
+	const [around, up, at, span] = sides[side];
+	const [azimuth, elevation] = near?.from ?? [around, up];
+	const view = { azimuth: azimuth * degrees, elevation: elevation * degrees, zoom: 1 };
+	if (!near) return { ...view, at, span };
+	const reach = Math.min(Math.max(near.radius * 2.9, 0.62), span[0]);
+	const [x, y, z] = near.at;
+	return { ...view, at: [x, y, z], span: [reach * (wide ? 1.3 : 1.15), reach] };
+}
+
 const radiansPerPixel = 0.008;
 
 export function turned(view: View, dx: number, dy: number): View {
 	if (view.fixed) return view;
 	const elevation = view.elevation + dy * radiansPerPixel;
+	// From below, a finger keeps it there: it never goes through the floor.
+	const [low, high] = view.elevation < 0 ? [-80, -2] : [2, 80];
 	return {
 		...view,
 		azimuth: view.azimuth - dx * radiansPerPixel,
-		elevation: Math.min(80 * degrees, Math.max(2 * degrees, elevation))
+		elevation: Math.min(high * degrees, Math.max(low * degrees, elevation))
 	};
 }
 
@@ -135,10 +170,12 @@ export function flight(from: Stand, to: Stand, t: number): Stand {
 	const mix = (a: number, b: number) => a + (b - a) * e;
 	// Going round the side, the car is longest across, so the camera backs off a little on the way.
 	const swing = Math.min(1, Math.abs(to.azimuth - from.azimuth) / Math.PI);
+	// Between above and below it goes past the bumper, so it needs room.
+	const dive = from.elevation * to.elevation < 0 ? 0.9 : 0;
 	return {
 		azimuth: mix(from.azimuth, to.azimuth),
 		elevation: mix(from.elevation, to.elevation),
-		away: mix(from.away, to.away) * (1 + 0.16 * swing * Math.sin(Math.PI * e)),
+		away: mix(from.away, to.away) * (1 + (0.16 * swing + dive) * Math.sin(Math.PI * e)),
 		at: from.at.map((value, axis) => mix(value, to.at[axis]))
 	};
 }

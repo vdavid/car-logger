@@ -9,6 +9,8 @@ export interface Anchor {
 	side: number;
 	/** Energy only: the part works right now. */
 	lit?: boolean;
+	/** Guides only: a word that's on the part, a part that's easy to mix up with the lit one, or one that's no good for this. */
+	kind?: 'mark' | 'other' | 'wrong';
 }
 
 /** Words that want to be somewhere. */

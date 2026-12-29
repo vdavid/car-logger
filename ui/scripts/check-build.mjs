@@ -45,7 +45,7 @@ await page.addInitScript(() => {
 		[
 			'ready connect disconnect openBluetoothSettings setKeepScreenOn',
 			'saveSetting settingsOpen readingsOpen sendNow fixAutoStart openLog',
-			'fixLocation openDirections openMapCredit openLink snooze unsnooze fixIconDot'
+			'fixLocation openDirections openMapCredit openLink snooze unsnooze fixIconDot saveProgress'
 		]
 			.flatMap((names) => names.split(' '))
 			.map((name) => [name, (...args) => window.calls.push([name, ...args].join(' '))])
@@ -367,7 +367,8 @@ const texts = () =>
 			box: text.getBoundingClientRect(),
 			stage: text.closest('.stage').getBoundingClientRect()
 		}));
-		const headers = [...document.querySelectorAll('header > *')].map((part) => {
+		const page = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document;
+		const headers = [...page.querySelectorAll('header > *')].map((part) => {
 			const range = document.createRange();
 			range.selectNodeContents(part);
 			return { text: 'the header', box: range.getBoundingClientRect() };
@@ -581,6 +582,109 @@ const readingCalls = await page.evaluate(() =>
 if (readingCalls !== 'readingsOpen true, readingsOpen false')
 	problems.push(`All readings called: ${readingCalls}`);
 await send('live', driving);
+
+// A maintenance guide: only while parked, one step at a time, its ticks go to the phone, and a picture that stands still draws nothing.
+const oil = (on) =>
+	page.evaluate(
+		([on]) =>
+			window.car.receiveCrm({
+				fetchedAt: Date.now(),
+				car: {
+					maintenance: [
+						{
+							id: '7',
+							name: 'oil change',
+							state: 'ok',
+							tone: 'bad',
+							last: { on },
+							how_to:
+								'<img src=x onerror=alert(1)> [mine](https://example.com/a_(1)), [not one](http://example.com)'
+						}
+					]
+				}
+			}),
+		[on]
+	);
+await oil('2025-01-02');
+if (await page.getByRole('button', { name: 'Oil change' }).count())
+	problems.push('On the road, a guide asks for a tap');
+await send('adapter-only');
+const top = () => dialogs.last();
+const button = (name) => top().getByRole('button', { name, exact: true });
+await page.getByRole('button', { name: 'Oil change' }).click();
+if (!(await has('<img src=x onerror=alert(1)>'))) problems.push('The notes aren’t text');
+if (await top().locator('img').count()) problems.push('The notes made an element');
+await button('mine').click();
+if (await button('not one').count()) problems.push('A link without https');
+await top().getByRole('checkbox', { name: 'Engine oil' }).click();
+await button('Start over').click();
+await button('Keep them').click();
+await button('Continue').click();
+await page.waitForSelector('.stage [data-ready=true]');
+const words = new Set();
+for (const size of [
+	{ width: 448, height: 997 },
+	{ width: 997, height: 448 }
+]) {
+	await page.setViewportSize(size);
+	for (let step = 0; step < 12; step++) {
+		await page.waitForTimeout(1300);
+		(await texts()).wrong.forEach((problem) => words.add(`${problem}, ${size.width} wide`));
+		await button(size.width < 500 ? 'Done' : 'Next step').click();
+	}
+}
+for (const problem of words) problems.push(`A guide’s names: ${problem}`);
+await page.setViewportSize({ width: 448, height: 997 });
+const still = async (what) => {
+	const before = await page.evaluate(() => window.frames3d);
+	await page.waitForTimeout(2000);
+	expect(what, (await page.evaluate(() => window.frames3d)) - before, 0, 0);
+};
+await button('Previous step').click();
+await page.waitForTimeout(6000);
+await still('A guide’s step');
+const where = () => top().locator('header span').innerText();
+const [here, words2] = [await where(), await top().locator('.words').boundingBox()];
+await page.mouse.move(350, words2.y + 40);
+await page.mouse.down();
+await page.mouse.move(150, words2.y + 50, { steps: 4 });
+await page.mouse.up();
+if ((await where()) === here) problems.push('A swipe doesn’t lead to the next step');
+await button('All steps').click();
+if ((await top().getByRole('checkbox', { checked: true }).count()) !== 12)
+	problems.push('Not all ticks are in the list');
+await back();
+await back();
+const lastSave = await page.evaluate(() =>
+	window.calls.findLast((call) => call.startsWith('saveProgress 7 '))
+);
+const saved = JSON.parse(lastSave.slice('saveProgress 7 '.length));
+if (saved.done.length !== 12 || saved.packed[0] !== 'parts/Engine oil' || !saved.at)
+	problems.push(`The phone got ${lastSave}`);
+await page.waitForTimeout(100);
+if (!(await button('Continue').count())) problems.push('A guide doesn’t go on');
+await page.evaluate(([saved]) => window.car.receiveProgress({ 7: saved }), [saved]);
+if (!(await button('Continue').count())) problems.push('Ticks from the phone don’t count');
+await oil('2999-01-02');
+if (!(await button('Start').count()))
+	problems.push('Done in the CRM, and the ticks are still there');
+await button('Start').click();
+await page.waitForTimeout(300);
+await send('live', driving);
+await page.waitForTimeout(300);
+if (await dialogs.count()) problems.push('Setting off leaves a guide open');
+const guideCalls = await page.evaluate(() =>
+	window.calls
+		.slice(window.calls.findIndex((call) => call === 'openLink https://example.com/a_(1)'))
+		.filter((call) => /^(openLink|setKeep)/.test(call))
+		.join(', ')
+);
+// On the road the setting decides about the screen, and it's on.
+if (
+	guideCalls !==
+	'openLink https://example.com/a_(1), setKeepScreenOn true, setKeepScreenOn false, setKeepScreenOn true'
+)
+	problems.push(`A guide called: ${guideCalls}`);
 
 await page.emulateMedia({ reducedMotion: 'reduce' });
 await open('Energy');

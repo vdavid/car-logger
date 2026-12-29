@@ -141,6 +141,8 @@ export interface CarNative {
 	/** For a day. Only what's due can be. */
 	snooze(id: string): void;
 	unsnooze(id: string): void;
+	/** How far a maintenance guide is, by the item's id: `Progress` in `logic/progress.ts` as JSON. Empty forgets it. */
+	saveProgress(id: string, progress: string): void;
 	/** Goes wherever Android can be told to allow the dot on the icon. */
 	fixIconDot(): void;
 	sendNow(): void;
@@ -151,7 +153,7 @@ export interface CarNative {
 	openDirections(): void;
 	/** OpenStreetMap's copyright page. */
 	openMapCredit(): void;
-	/** One of the acknowledgements' links, in the browser. The phone opens no others. */
+	/** One of the acknowledgements' or the guides' links, or one that stands in the CRM's notes. The phone opens no others. */
 	openLink(address: string): void;
 	openLog(): void;
 }
@@ -164,6 +166,8 @@ declare global {
 			receiveCrm(crm: Crm): void;
 			/** Only with a CRM, and before `receiveCrm`. */
 			receiveAttention(attention: Attention): void;
+			/** Once, after `ready()`: everything that `saveProgress` kept, by id. */
+			receiveProgress(progress: unknown): void;
 			/** Someone tapped the maintenance notification. */
 			openService(): void;
 			/** Once, after `ready()`. */

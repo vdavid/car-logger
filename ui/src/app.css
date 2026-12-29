@@ -23,6 +23,8 @@
 	--scale-low: #52d17c;
 	--scale-mid: #f5d04e;
 	--scale-high: #ff6b5e;
+	/** “This one”: the part that a guide's step is about, as in `car/guide.ts`. */
+	--point: #c3adff;
 	/** The seasons behind the consumption chart. */
 	--winter: #3f8cff;
 	--summer: #ff4d3d;
@@ -100,7 +102,10 @@ button {
 button:active {
 	opacity: 0.8;
 }
-:focus-visible {
+dialog:focus-visible {
+	outline: none;
+}
+:focus-visible:not(dialog) {
 	outline: 2px solid var(--use);
 	outline-offset: 2px;
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { showDialog } from './dialog';
 	import Icon from './Icon.svelte';
 
 	interface Props {
@@ -13,7 +14,7 @@
 </script>
 
 <!-- A page over the whole app. -->
-<dialog {@attach (dialog) => dialog.showModal()} {onclose}>
+<dialog {@attach showDialog} {onclose}>
 	<header>
 		<form method="dialog">
 			{#if back}

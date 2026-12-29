@@ -10,7 +10,13 @@
 	import Row from '../ui/Row.svelte';
 	import ServiceLog from '../ui/ServiceLog.svelte';
 
-	let { live, onreadings }: { live: Live; onreadings: () => void } = $props();
+	interface Props {
+		live: Live;
+		onreadings: () => void;
+		/** Opens a maintenance item's page. */
+		ontask: (id: string) => void;
+	}
+	let { live, onreadings, ontask }: Props = $props();
 	const mil = $derived(live.last('mil'));
 	const faultCount = $derived(live.last('fault_count'));
 	const summary = $derived(faults(mil, faultCount));
@@ -67,6 +73,7 @@
 				now={live.now}
 				driving={live.driving}
 				{age}
+				{ontask}
 			/>
 		{/if}
 	</div>

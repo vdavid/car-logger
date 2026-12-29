@@ -22,8 +22,10 @@
 		now: number;
 		driving: boolean;
 		age?: string;
+		/** Opens the item's page. */
+		ontask: (id: string) => void;
 	}
-	let { car, attention, now, driving, age }: Props = $props();
+	let { car, attention, now, driving, age, ontask }: Props = $props();
 	const items = $derived(sortItems(car.maintenance));
 	const due = $derived(splitSnoozed(items.due, attention.snoozed));
 	const native = window.CarNative;
@@ -39,30 +41,26 @@
 	{/if}
 {/snippet}
 
-{#snippet row(item: Item, isDue = false)}
-	<li class="marked">
-		<Icon name={maintenanceIcon(item.name)} />
-		<b class={{ dot: attention.dots.includes(item.id) }}>{itemName(item)}</b>
-		<!-- The CRM decides what's worth a color. -->
-		<span class={item.tone}>{itemText(item, car, now)}</span>
-		<div class="more">
-			{@render words(item)}
-			{#if isDue && !driving}
-				<button onclick={() => native?.snooze(item.id)}>Snooze</button>
+{#snippet row(item: Item, isDue = false, isAsleep = false)}
+	<li>
+		{#snippet inside()}
+			<Icon name={maintenanceIcon(item.name)} />
+			<b class={{ dot: attention.dots.includes(item.id), calm: isAsleep }}>{itemName(item)}</b>
+			<!-- The CRM decides what's worth a color. -->
+			<span class={isAsleep ? 'calm' : item.tone}>{itemText(item, car, now)}</span>
+			{#if isAsleep}<p>{snoozeText(attention.snoozed[item.id], now)}</p>
+			{:else}{@render words(item)}{/if}
+		{/snippet}
+		{#if driving}
+			<div class="open marked">{@render inside()}</div>
+		{:else}
+			<button class="open marked" onclick={() => ontask(item.id)}>{@render inside()}</button>
+			{#if isAsleep}
+				<button class="nap" onclick={() => native?.unsnooze(item.id)}>Undo</button>
+			{:else if isDue}
+				<button class="nap" onclick={() => native?.snooze(item.id)}>Snooze</button>
 			{/if}
-		</div>
-	</li>
-{/snippet}
-
-{#snippet asleep(item: Item)}
-	<li class="marked">
-		<Icon name={maintenanceIcon(item.name)} />
-		<b class="calm">{itemName(item)}</b>
-		<span class="calm">{itemText(item, car, now)}</span>
-		<div class="more">
-			<p>{snoozeText(attention.snoozed[item.id], now)}</p>
-			{#if !driving}<button onclick={() => native?.unsnooze(item.id)}>Undo</button>{/if}
-		</div>
+		{/if}
 	</li>
 {/snippet}
 
@@ -71,7 +69,7 @@
 	{#if items.due.length}
 		<ul>
 			{#each due.awake as item (item)}{@render row(item, true)}{/each}
-			{#each due.asleep as item (item)}{@render asleep(item)}{/each}
+			{#each due.asleep as item (item)}{@render row(item, true, true)}{/each}
 		</ul>
 	{:else}
 		<p class="fine">Nothing due</p>
@@ -100,12 +98,23 @@
 		list-style: none;
 	}
 	li {
+		position: relative;
+		border-top: 1px solid var(--line);
+	}
+	.open {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
+		width: 100%;
 		align-items: baseline;
+		align-content: center;
 		gap: 2px 16px;
+		min-height: 60px;
 		padding: 14px 0;
-		border-top: 1px solid var(--line);
+		border-radius: 0;
+		background: none;
+		color: var(--ink);
+		font-weight: 400;
+		text-align: left;
 	}
 	b {
 		font-size: 19px;
@@ -135,22 +144,22 @@
 		background: var(--warn);
 		content: '';
 	}
-	.more {
-		display: flex;
-		grid-column: 1 / -1;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-	}
-	button {
-		flex: none;
+	.nap {
+		position: absolute;
+		right: 0;
+		bottom: 10px;
 		min-height: 48px;
-		margin-left: auto;
 		padding: 0 14px;
 		background: var(--line);
 		color: var(--ink);
 	}
+	/* Room for the button beside it. */
+	li:has(.nap) p {
+		min-height: 44px;
+		margin-right: 104px;
+	}
 	li p {
+		grid-column: 1 / -1;
 		color: var(--quiet);
 		font-size: 15px;
 	}

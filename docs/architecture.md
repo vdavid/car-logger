@@ -107,7 +107,8 @@ app is on the screen. Otherwise it's a 404.
   notification settings.
 - From All readings: `.readingsOpen(bool)`. While it's open, the state has more in it, see "All readings".
 - From the map: `.openDirections()` (walking, to `parked.spot`) and `.openMapCredit()`. The page passes no address, so it can't choose one.
-- From the acknowledgements: `.openLink(address)`, in the browser. It opens only what's in the list in `Links.kt`, which is exactly that page's links.
+- From the acknowledgements and the guides: `.openLink(address)`, in the browser. It opens only what's in the lists in `Links.kt`, which are exactly the acknowledgements' and the guides' sources' links, or an https link that stands, whole, in a `how_to` of the CRM's copy. The native side looks that up itself.
+- From a guide: `.saveProgress(id, json)`, how far a maintenance item is, or empty to forget it. On the disk before it returns. It comes back once after `ready()` as `window.car.receiveProgress({ [id]: … })`. What's in it is the page's business: `ui/src/logic/progress.ts`.
 
 ```ts
 interface CarState {
@@ -175,9 +176,10 @@ token in `android/crm-car-token.txt`. Without them the page never hears of it, a
 may be missing. Days are `YYYY-MM-DD`, money is a number in the `currency` next to it.
 
 - `generated_at` (RFC 3339, UTC), `odometer?`: `{ km, estimated, read_on }`.
-- `maintenance`, in the order to show: `{ id, name, action?, state, tone, last?, next?, cost_estimate?, currency }`. `state` is `overdue`, `soon`, `ok`, `no_record`,
+- `maintenance`, in the order to show: `{ id, name, action?, state, tone, last?, next?, cost_estimate?, currency, where_done?, how_to? }`. `state` is `overdue`, `soon`, `ok`, `no_record`,
   or `off`. `tone` is `bad`, `warn`, or `calm`, and **colors come from it, never from `state`**. `last`: `{ on, km?, km_estimated? }`. `next`: `{ on?, on_estimated?, km?,
   days_left?, km_left? }`, negative once it's past. `on_estimated` means that the km run out first, and the day is a guess from them.
+  `how_to` is the owner's own Markdown, `where_done` a word or two.
 - `service`, newest first: `{ on, km?, km_estimated?, category, comment?, cost?, currency }`. `category` is `group/what`. `comment` is free text with line breaks and
   Markdown links, and may be missing from all of them.
 - `fuelings`, newest first: `{ on, km?, km_estimated?, liters, price_per_liter?, total?, currency, consumption? }` (liters per 100 km).

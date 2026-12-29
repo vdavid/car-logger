@@ -4,10 +4,15 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import java.net.URI
+import java.net.URISyntaxException
 
 /**
- * What the page may open in the browser: exactly the addresses on its Acknowledgements page, and OpenStreetMap's. The page can't
- * make up one of its own, so nothing about the car can leave in an address. A test in `ui/` compares this list with the page.
+ * What the page may open in the browser. **It can't make up an address**, so nothing about the car can leave in one. An address
+ * has to be, letter by letter:
+ * - on the Acknowledgements page, among the guides' sources, or OpenStreetMap's. Tests in `ui/` compare the first two lists.
+ * - or a whole https link in the owner's own notes in the CRM's copy (`how_to`). This looks it up in the copy, and doesn't take
+ *   the page's word for it. What the owner wrote down as a link is theirs to open, wherever it leads.
  */
 object Links {
     const val MAP_CREDIT = "https://www.openstreetmap.org/copyright"
@@ -39,12 +44,40 @@ object Links {
         "https://vite.dev",
     )
 
+    private val sources = setOf(
+        "https://assets.sia.toyota.com/publications/en/omms-s/T-MMS-17PriusV/pdf/T-MMS-17PriusV.pdf",
+        // Toyota's publisher keeps the owner's manual there. Only this one file.
+        "https://s3.amazonaws.com/cd-content.cd-1.prod.tweddle.com/d8e4d251-5171-43d1-82de-2b81fb332fcb/pdf/en_gb/3868db0f_53f7_4af2_946d_4615f6c2ff84.pdf",
+        "https://www.transportstyrelsen.se/sv/vagtrafik/fordon/fordonsregler/dack/",
+        "https://www.transportstyrelsen.se/sv/vagtrafik/fordon/fordonsregler/dack/vinterdack/",
+    )
+
+    /** What ends a link in Markdown or plain text. */
+    private val run = Regex("https://[^\\s<>\"`\\\\]+")
+    private val afterLink = Regex("[)\\]].*|[.,;:!?*_'’”…]+")
+
+    fun isAllowed(address: String, notes: List<String>) =
+        address == MAP_CREDIT || address in acknowledged || address in sources || isIn(notes, address)
+
+    private fun isIn(notes: List<String>, address: String): Boolean {
+        val uri = try {
+            URI(address)
+        } catch (_: URISyntaxException) {
+            return false
+        }
+        // `https://known.example@other.example` leads to the second one, so no link with a user in it.
+        if (uri.scheme != "https" || uri.host.isNullOrEmpty() || uri.rawUserInfo != null) return false
+        return notes.any { note ->
+            run.findAll(note).any { (it.value.startsWith(address)) && it.value.drop(address.length).let { rest -> rest.isEmpty() || afterLink.matches(rest) } }
+        }
+    }
+
     fun open(context: Context, address: String) {
-        if (address != MAP_CREDIT && address !in acknowledged) return AppState.log("The page asked for an address that isn't on its list")
+        if (!isAllowed(address, AppState.crm?.notes.orEmpty())) return AppState.log("The page asked for an address that it may not open")
         try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {
-            AppState.log("No browser for $address")
+            AppState.log("No browser for a link") // It may be from the owner's notes, which go into no log.
         }
     }
 }

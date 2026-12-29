@@ -2,6 +2,7 @@ import type { Attention, CarState, Crm, SignalInfo, TripSummary } from './bridge
 import { beltWarning } from './logic/belts';
 import { nextMeter, noMeter, seasonScale, tankOf, type Meter } from './logic/consumption';
 import { crmCar } from './logic/crm';
+import type { Progress } from './logic/progress';
 import { modesOf } from './logic/driveMode';
 import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/energy';
 import { livingCar } from './logic/living';
@@ -26,6 +27,8 @@ export class Live {
 	crm = $state.raw<Crm | null>(null);
 	/** What deserves a dot. The phone decides. */
 	attention = $state.raw<Attention>({ dots: [], snoozed: {} });
+	/** How far the maintenance guides are, by the item's id. This is the truth, and the phone keeps a copy. */
+	progress = $state.raw<Record<string, Progress>>({});
 	/** What it says about the car. An old copy, never a live value. */
 	records = $derived(crmCar(this.crm?.car));
 	/** What each signal is. Null until the phone has sent it, and without it there's no All readings. */
@@ -112,6 +115,13 @@ export class Live {
 		);
 		this.energy = nextEnergy(this.energy, inputsOf(this.car, this.now));
 		this.trace = remember(this.trace, momentOf(this.energy, this.power, this.measuredAt), this.now);
+	}
+
+	/** Undefined starts over. */
+	keep(id: string, progress: Progress | undefined) {
+		const { [id]: _, ...rest } = this.progress;
+		this.progress = progress ? { ...rest, [id]: progress } : rest;
+		window.CarNative?.saveProgress(id, progress ? JSON.stringify(progress) : '');
 	}
 
 	choose(screen: ScreenName) {

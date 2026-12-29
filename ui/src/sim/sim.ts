@@ -4,7 +4,7 @@
  * `&info=none` for one that doesn't say what its signals are.
  */
 import type { CarState } from '../bridge';
-import { simBad, simCrm, simSnoozed } from './crm';
+import { simBad, simCrm, simProgress, simSnoozed } from './crm';
 import { simInfo, withRaw } from './info';
 import { scenes, simTrips } from './scenes';
 
@@ -53,6 +53,7 @@ export function install() {
 			if (crm) {
 				for (const id of simSnoozed(name)) snoozed[id] = tomorrow();
 				attend();
+				window.car?.receiveProgress(simProgress(name, Date.now()));
 				window.car?.receiveCrm(crm);
 			}
 			if (query.get('info') !== 'none') window.car?.receiveSignalInfo(simInfo);
@@ -67,6 +68,7 @@ export function install() {
 			console.info(`CarNative.saveSetting(${name}, ${on})`);
 		},
 		settingsOpen: (open) => console.info(`CarNative.settingsOpen(${open})`),
+		saveProgress: (id, progress) => console.info(`CarNative.saveProgress(${id}, ${progress})`),
 		snooze(id) {
 			snoozed[id] = tomorrow();
 			attend();

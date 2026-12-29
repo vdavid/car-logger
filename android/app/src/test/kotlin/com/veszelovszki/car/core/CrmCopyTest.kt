@@ -71,6 +71,17 @@ class CrmCopyTest {
         assertTrue(asked.isEmpty() && log.isEmpty())
     }
 
+    @Test fun `knows the owner's notes, and minds no odd one`() {
+        answer = """{"generated_at":"x","maintenance":[{"name":"a","state":"ok","tone":"calm","how_to":"see https://example.com/a"},
+            {"name":"b","state":"ok","tone":"calm","how_to":5},{"name":"c","state":"ok","tone":"calm"}],"service":[],"fuelings":[],
+            "summary":{"per_km":[],"categories":[],"years":[]}}"""
+        val crm = crm()
+        assertEquals(emptyList<String>(), crm.notes)
+        crm.opened()
+        assertEquals(listOf("see https://example.com/a"), crm.notes)
+        assertEquals("from the phone's copy too", 1, crm().notes.size)
+    }
+
     @Test fun `asks for the one page, zipped, and keeps the answer across restarts`() {
         val crm = crm()
         assertEquals("{}", crm.page)

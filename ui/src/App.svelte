@@ -19,6 +19,9 @@
 	import Settings from './Settings.svelte';
 	import Software from './Software.svelte';
 	import Costs from './Costs.svelte';
+	import Guides from './guide/Guides.svelte';
+	import type { Picture } from './logic/guide';
+	import { readProgress } from './logic/progress';
 	import Icon from './ui/Icon.svelte';
 	import Modes from './ui/Modes.svelte';
 
@@ -31,9 +34,23 @@
 	let readings = $state(false);
 	/** The currency of the cost per km that's taken apart, in a page over Trips. */
 	let costs = $state<string | null>(null);
+	/** The maintenance item whose page is open, over Service. */
+	let task = $state<string | null>(null);
+	let guides = $state<{ back(): void }>();
+	/** The open step of a guide. The 3D car is in there meanwhile. */
+	let picture = $state.raw<Picture>();
 	/** Car shows its inside. It always opens on the outside. */
 	let inside = $state(false);
 	let view = $state<{ host(slot: HTMLElement): () => void }>();
+
+	/** For stills: `&task=oil change` opens that page, once the CRM's copy is there. */
+	let dev = $state<string | null>(null);
+	$effect(() => {
+		if (dev && live.records) {
+			task = dev;
+			dev = null;
+		}
+	});
 
 	onMount(() => {
 		window.car = {
@@ -45,12 +62,15 @@
 				settings = 'closed';
 				readings = false;
 				costs = null;
+				task = null;
 				open('service');
 			},
+			receiveProgress: (progress) => (live.progress = readProgress(progress)),
 			receiveSignalInfo: (info) => (live.info = info),
 			back() {
 				if (settings === 'open') settings = 'closed';
 				else if (settings !== 'closed') settings = 'open';
+				else if (guides) guides.back();
 				else if (readings) readings = false;
 				else if (costs !== null) costs = null;
 				else trip = null;
@@ -59,6 +79,7 @@
 		if (import.meta.env.DEV) {
 			const wanted = new URLSearchParams(location.search).get('screen') as ScreenName;
 			if (screenNames.includes(wanted)) live.nav = choose(wanted, Infinity);
+			dev = new URLSearchParams(location.search).get('task');
 		}
 		window.CarNative?.ready();
 		const timer = setInterval(() => live.tick(), 1000);
@@ -68,10 +89,16 @@
 	const screen = $derived(live.nav.screen);
 	const canLookInside = $derived(live.phase === 'live' && !live.driving && hasInside(live.has));
 	const awake = $derived(
-		(live.phase === 'live' || live.driving) && live.car?.settings.keepScreenOn !== false
+		// Whoever's under the car can't unlock the phone.
+		!!picture ||
+			((live.phase === 'live' || live.driving) && live.car?.settings.keepScreenOn !== false)
 	);
 	const detailsOpen = $derived(
-		settings !== 'closed' || readings || costs !== null || (screen === 'trips' && trip !== null)
+		settings !== 'closed' ||
+			task !== null ||
+			readings ||
+			costs !== null ||
+			(screen === 'trips' && trip !== null)
 	);
 	$effect(() => window.CarNative?.setKeepScreenOn(awake));
 	$effect(() => window.CarNative?.settingsOpen(detailsOpen));
@@ -81,7 +108,11 @@
 			settings = 'closed';
 			readings = false;
 			costs = null;
+			task = null;
 		}
+	});
+	$effect(() => {
+		if (screen !== 'service') task = null;
 	});
 	$effect(() => {
 		if (screen !== 'car' || !canLookInside) inside = false;
@@ -107,10 +138,12 @@
 	}
 
 	/** The 3D car keeps its pose while a screen without it is open. */
-	let pose = $state<'drive' | 'car' | 'cabin' | 'energy'>('car');
+	let pose = $state<'drive' | 'car' | 'cabin' | 'energy' | 'guide'>('car');
 	$effect.pre(() => {
-		if (screen === 'car') pose = inside && canLookInside ? 'cabin' : 'car';
+		if (picture) pose = 'guide';
+		else if (screen === 'car') pose = inside && canLookInside ? 'cabin' : 'car';
 		else if (screen === 'drive' || screen === 'energy') pose = screen;
+		else if (pose === 'guide') pose = 'car';
 	});
 	const share = (key: string) => {
 		const reading = live.get(key);
@@ -145,6 +178,7 @@
 	notes={partNotes(live.get)}
 	onplaces={(anchors) => (places = anchors)}
 	{energy}
+	guide={picture}
 	{floor}
 	driving={live.driving}
 	doors={openness(live.car, live.now)}
@@ -179,7 +213,7 @@
 		{:else if screen === 'trips'}
 			<Trips {live} bind:opened={trip} oncosts={(currency) => (costs = currency)} />
 		{:else}
-			<Service {live} onreadings={() => (readings = true)} />
+			<Service {live} onreadings={() => (readings = true)} ontask={(id) => (task = id)} />
 		{/if}
 	</main>
 
@@ -202,6 +236,18 @@
 		currency={costs}
 		onclose={() => (costs = null)}
 	/>
+{/if}
+{#if task !== null}
+	{#key task}
+		<Guides
+			bind:this={guides}
+			bind:picture
+			{live}
+			id={task}
+			host={view?.host}
+			onclose={() => (task = null)}
+		/>
+	{/key}
 {/if}
 {#if readings}<Readings {live} onclose={() => (readings = false)} />{/if}
 {#if settings !== 'closed'}

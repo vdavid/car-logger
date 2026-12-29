@@ -43,6 +43,8 @@ import {
 } from './camera';
 import { anchors, createHybrid, glass, type EnergyPicture, type Hybrid } from './hybrid';
 import type { Anchor } from './labels';
+import type { Picture } from '../logic/guide';
+import { createGuide } from './guide';
 import { createLamps } from './lamps';
 import { createPeople } from './people';
 import { createPlaces } from './places';
@@ -72,9 +74,16 @@ export interface CarScene {
 	setEnergy(picture: EnergyPicture, still: boolean): void;
 	/** The light on the floor; without a color it's the studio's own. */
 	setFloor(color: string | undefined): void;
+	/** A step of a maintenance guide, camera and all. `null` ends it. `still`: no way there, and no moving arrow. */
+	setGuide(picture: Picture | null, wide: boolean, still: boolean): void;
 	turn(dx: number, dy: number): void;
 	dispose(): void;
 }
+
+/** Plastic, and the insides of panels. */
+const darkness = '#0e0f10';
+/** From one step's picture to the next. */
+const guideMs = 1000;
 
 export type Look = 'painted' | 'glass';
 
@@ -87,7 +96,7 @@ interface Options {
 	height: number;
 	signal: AbortSignal;
 	/** After each frame that moved the camera or a door: where the glass look's parts are in the picture, or the car's places. */
-	onmove: (anchors: Anchor[]) => void;
+	onmove: (anchors: Anchor[], approximate: boolean) => void;
 	/** Holds everything that repeats at this many seconds in, for stills. */
 	hold?: number;
 }
@@ -205,6 +214,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			skin.mesh.add(skin.depth);
 		}
 		scene.add(gltf.scene);
+		const car = gltf.scene;
 
 		const find = (name: string) => gltf.scene.getObjectByName(name);
 		const turning = (name: string): Turning | undefined => {
@@ -232,9 +242,9 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			{ end: 'front', part: turning('wiper-right') },
 			{ end: 'rear', part: turning('wiper-rear') }
 		] as const;
-		const thirdRow = [find('seat-3l'), find('seat-3r')].map((seat) => (seat ? folding(seat) : undefined));
-
-		const bay = ['workshop-bay', 'workshop-cowl'].map((name) => workshop.get(name));
+		const thirdRow = [find('seat-3l'), find('seat-3r')].map((seat) =>
+			seat ? folding(seat) : undefined
+		);
 
 		const ground = createGround();
 		owned.push(...ground.owned);
@@ -246,6 +256,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		// The rear one hangs on the tailgate, so it goes up with it.
 		scene.updateMatrixWorld(true);
 		hinged.get('tailgate')?.node.attach(plates.rear);
+		car.attach(plates.front);
 
 		const wheels = steerable(gltf.scene);
 		const lamps = createLamps(gltf.scene, lampMeshes);
@@ -265,6 +276,23 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		const cabinLight = new PointLight('#ffd2a0', 0, 3.2, 1.6);
 		cabinLight.position.set(0, 1.42, -0.35);
 		scene.add(cabinLight);
+
+		// A lamp in the hand of whoever looks under the car or into the bay. Always there, for the same reason.
+		const torch = new DirectionalLight('#ffffff', 0);
+		scene.add(torch, torch.target);
+		const guide = createGuide(car);
+		owned.push(guide);
+		/** What a guide opens besides the doors, once the model has it: so far the glove box. The third row is folded anyway. */
+		const flaps = new Map<string, Turning>();
+		const gloveBox = turning('glove-box');
+		if (gloveBox) flaps.set('glove-box', gloveBox);
+		const secondRow = ['seat-2l', 'seat-2c', 'seat-2r'].flatMap((name) => find(name) ?? []);
+		const foldSecond = secondRow.map(folding);
+		const folded = { now: 0, goal: 0 };
+		let guiding = false;
+		/** Reduced motion: the guide's arrow stands still. */
+		let resting = false;
+		const raised = { front: 0, rear: 0 };
 
 		let look: Look = 'painted';
 		let hybrid: Hybrid | undefined;
@@ -303,12 +331,16 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				for (const inside of part.insides) inside.visible = (part.open > 0 || cut > 0) && painted;
 			}
 			const bayOpen = painted && (hinged.get('hood')?.open ?? 0) > 0;
-			for (const group of bay) if (group) group.visible = bayOpen;
+			for (const [name, group] of workshop)
+				group.visible = painted && (guide.needs(name) || (bayOpen && /-(bay|cowl)$/.test(name)));
 			for (const { part, edge } of panes) {
 				if (part) turnTo(part, part.open);
 				// Closed, it's in its seal, and right down, in the door.
 				if (part && edge) edge.visible = part.open > 0 && part.open < 1 && painted;
 			}
+			for (const part of flaps.values()) turnTo(part, part.open);
+			for (const fold of foldSecond) fold(folded.now);
+			guide.stand(raised.front, raised.rear);
 			for (const wheel of wheels) wheel.rotation.y = (steering * Math.PI) / 180;
 			// It's folded into the boot floor, and only stands up to show who could sit there.
 			for (const fold of thirdRow) fold?.(1 - cut);
@@ -372,6 +404,10 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				if (part && (!life.wipers[end] || calm || cut > 0)) part.open = next(part.open, 0);
 			steering = next(steering, life.steering);
 			cut = next(cut, cutGoal);
+			for (const part of flaps.values()) part.open = next(part.open, part.goal);
+			folded.now = next(folded.now, folded.goal);
+			raised.front = next(raised.front, guide.raise.front);
+			raised.rear = next(raised.rear, guide.raise.rear);
 			return moving;
 		};
 		let moved = true;
@@ -381,7 +417,11 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			frame = timer = 0;
 			const elapsed = last ? Math.min(now - last, 50) : 16;
 			const moving = step(elapsed, now);
-			const gliding = road.step(look === 'painted' ? roadGoal : 0, elapsed) || !!flying;
+			const gliding =
+				road.step(look === 'painted' ? roadGoal : 0, elapsed) ||
+				!!flying ||
+				// The arrow starts once the camera is there.
+				(guiding && guide.step(elapsed, resting || options.hold !== undefined));
 			const glassy = look === 'glass';
 			const fading = glassy && !!hybrid && !still && hybrid.step(elapsed);
 			const flowing = glassy && !!hybrid && !still && hybrid.flowing();
@@ -397,10 +437,18 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			);
 			camera.lookAt(at[0], at[1], at[2]);
 			camera.updateMatrixWorld();
+			torch.position.copy(camera.position);
+			torch.target.position.set(at[0], at[1], at[2]);
+			torch.target.updateMatrixWorld();
 			renderer.render(scene, camera);
 			if (moving || flying || moved)
 				options.onmove(
-					glassy ? project() : placesOf(camera, size.width, size.height, cutGoal === 1)
+					glassy
+						? project()
+						: guiding
+							? guide.anchors(camera, size.width, size.height)
+							: placesOf(camera, size.width, size.height, cutGoal === 1),
+					guiding && guide.approximate
 				);
 			moved = moving || !!flying;
 			if (moving) invalidate();
@@ -442,6 +490,22 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			// Resizing wipes the canvas, so a turned phone would blink if this waited for the next frame.
 			if (visible) draw(performance.now());
 		};
+		const setView: CarScene['setView'] = (next, jump, ms) => {
+			goal = nearestTurn(view.azimuth, next);
+			// A change on the way there only moves the flight's end.
+			if (jump) flying = undefined;
+			else if (ms) {
+				const { azimuth, elevation } = view;
+				flying = { from: { azimuth, elevation, away, at }, since: performance.now(), ms };
+			}
+			if (jump) {
+				view = goal;
+				at = [...(goal.at ?? middle)];
+				away = distance(goal, size.width, size.height);
+				moved = true;
+			}
+			invalidate();
+		};
 		setSize(size.width, size.height);
 
 		return {
@@ -454,22 +518,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				frame = timer = 0;
 				last = 0;
 			},
-			setView(next, jump, ms) {
-				goal = nearestTurn(view.azimuth, next);
-				// A change on the way there only moves the flight's end.
-				if (jump) flying = undefined;
-				else if (ms) {
-					const { azimuth, elevation } = view;
-					flying = { from: { azimuth, elevation, away, at }, since: performance.now(), ms };
-				}
-				if (jump) {
-					view = goal;
-					at = [...(goal.at ?? middle)];
-					away = distance(goal, size.width, size.height);
-					moved = true;
-				}
-				invalidate();
-			},
+			setView,
 			setLook(next) {
 				if (next === look) return;
 				look = next;
@@ -536,6 +585,34 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				roadGoal = on ? 1 : 0;
 				if (on || road.group.visible) invalidate();
 			},
+			setGuide(picture, wide, stopped) {
+				const to = guide.set(picture, wide);
+				const { open = [], camera: side } = picture?.view ?? {};
+				if (picture || guiding) {
+					for (const [name, part] of [...hinged, ...flaps]) {
+						part.goal = open.some((it) => it === name) ? 1 : 0;
+						if (stopped) part.open = part.goal;
+					}
+					cutGoal = side === 'cabin' ? 1 : 0;
+					folded.goal = open.includes('seats-row2-folded') ? 1 : 0;
+				}
+				// Coming and going, nobody sees the car, so it's there at once.
+				if (stopped || !picture || !guiding) {
+					cut = cutGoal;
+					folded.now = folded.goal;
+					Object.assign(raised, guide.raise);
+				}
+				guiding = !!picture;
+				resting = stopped;
+				const under = !!side?.startsWith('under');
+				torch.intensity = under ? 4 : guiding ? 2.4 : 0;
+				// Black plastic in the dark shows nothing.
+				for (const paint of [materials.trim, materials.opening, materials.inner])
+					paint.color.set(under ? '#3a4046' : darkness);
+				if (to) setView(to, stopped, guideMs);
+				moved = true;
+				invalidate();
+			},
 			turn(dx, dy) {
 				if (goal.fixed) return;
 				flying = undefined;
@@ -554,8 +631,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 function steerable(car: Object3D): Object3D[] {
 	return ['fl', 'fr'].map((corner) => {
 		const parts = car.children.filter(
-			({ name }) =>
-				name === `wheel-${corner}` || name === `brake-${corner}`
+			({ name }) => name === `wheel-${corner}` || name === `brake-${corner}`
 		);
 		const wheel = new Group();
 		wheel.position.set(corner === 'fl' ? 0.74 : -0.74, 0.32, 1.416);
@@ -716,7 +792,7 @@ function createMaterials() {
 		glass: skin('#0d1114', 0.5),
 		// Dark privacy glass from the rear doors back.
 		glassRear: skin('#050607', 0.93),
-		trim: new MeshStandardMaterial({ color: '#0b0c0d', roughness: 0.7 }),
+		trim: new MeshStandardMaterial({ color: darkness, roughness: 0.7 }),
 		tire: new MeshStandardMaterial({ color: '#111213', roughness: 0.9 }),
 		// Silver paint: a real metal would mirror the dark room, and look black.
 		rim: new MeshStandardMaterial({ color: '#c3c7ca', metalness: 0.55, roughness: 0.36 }),
@@ -727,8 +803,8 @@ function createMaterials() {
 		bezel: new MeshStandardMaterial({ color: '#8d9296', metalness: 0.7, roughness: 0.35 }),
 		badge: new MeshStandardMaterial({ color: '#2f62a8', metalness: 0.5, roughness: 0.3 }),
 		lensRed: skin('#a01218', 0.85),
-		inner: new MeshStandardMaterial({ color: '#101113', roughness: 1 }),
-		opening: new MeshStandardMaterial({ color: '#101113', roughness: 1 }),
+		inner: new MeshStandardMaterial({ color: darkness, roughness: 1 }),
+		opening: new MeshStandardMaterial({ color: darkness, roughness: 1 }),
 		interior: new MeshStandardMaterial({ color: '#4b4843', roughness: 1 }),
 		// Cut glass is bright along its edge.
 		edge: new MeshStandardMaterial({

@@ -1,7 +1,7 @@
 // Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [shot ...]`.
 // A shot is `scene:seconds@screen+action`: without `@screen` the app picks it, and `:seconds` holds the scene there. Actions: `settings` opens them, `software` opens their Software page, `thanks` their Acknowledgements (`license`: with one license's text), `tap` taps the car
 // (Energy's close-up), `first` opens the newest trip that ended, `fuel` switches Trips to Fuel, `costs` opens its cost per km (`costtires`, `costparking`: with that part unfolded, `costyears`: at the end), `rest` unfolds Service's other maintenance, `log` shows the
-// whole service log, `inside` switches Car to its inside, and `readings` opens All readings, `row` with one row and one group's raw answers unfolded, `find` with a search.
+// whole service log, `task=oil change,step=plug-out` opens a guide (`step=end` its last page, `list=1` with a step the list of all steps), `inside` switches Car to its inside, and `readings` opens All readings, `row` with one row and one group's raw answers unfolded, `find` with a search.
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { chromium } from 'playwright-core';
@@ -38,7 +38,25 @@ const all = [
 	'crm-due@trips+first crm-empty@service crm-driving@service crm-driving@trips crm-due+settings crm-empty+settings',
 	'mode-eco mode-power mode-ev mode-eco-ev mode-power-ev fuel-road fuel-battery fuel-light fuel-light-engine fuel-light-fault fuel-heavy fuel-queue fuel-start fuel-new fuel-stale fuel-crowded fuel-parked fuel-away fuel-parked@trips fuel-parked@trips+first fuel-parked@trips+fuel',
 	'crm-snoozed@service crm-asleep@service crm-no-dot+settings'
-].flatMap((line) => line.split(' '));
+]
+	.flatMap((line) => line.split(' '))
+	.concat(
+		[
+			'oil change',
+			'oil change,step=jack-front',
+			'oil change,step=plug-in',
+			'oil change,step=plug-in,list=1',
+			'oil change,step=end',
+			'roof box',
+			'wheel alignment',
+			'switch to winter tires,step=corners/fl/tighten',
+			'switch to winter tires,step=corners/rr/wheel-off',
+			'coolant level check,step=engine-tank',
+			'12V battery check,step=measure',
+			'cabin filter,step=filter-out',
+			'bulb check,step=brake'
+		].map((guide) => `crm-guides@service+task=${guide}`)
+	);
 
 /** `SCALE=2 pnpm shots …` for a sharp picture on a dense screen. */
 const scale = Number(process.env.SCALE ?? 1);
@@ -62,16 +80,24 @@ for (const [shape, width, height] of [
 	page.on('console', (message) => message.type() === 'error' && console.error(message.text()));
 	for (const shot of only.length ? only : all) {
 		const [, scene, seconds, screen, action] = shot.match(
-			/^([^:@+]+)(?::([\d.]+))?(?:@(\w+))?(?:\+(\w+))?$/
+			/^([^:@+]+)(?::([\d.]+))?(?:@(\w+))?(?:\+(.+))?$/
 		);
+		/** `task=oil change,step=plug-out` opens a guide there. */
+		const guide =
+			action?.startsWith('task=') &&
+			new URLSearchParams(action.split(',').map((part) => part.split('=')));
 		await page.goto(
-			`http://127.0.0.1:${port}/?scene=${scene}&t=${seconds ?? at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}`
+			`http://127.0.0.1:${port}/?scene=${scene}&t=${seconds ?? at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}${guide ? `&${guide}` : ''}`
 		);
 		if (screen !== 'trips' && screen !== 'service') {
 			await page.waitForSelector('[data-ready=true]', { state: 'attached', timeout: 20_000 });
 			// Drive's road view takes its time.
 			await page.waitForTimeout(3200);
 		} else await page.waitForSelector('main > *');
+		if (guide?.has('step')) {
+			await page.waitForSelector('[data-ready=true]', { timeout: 20_000 });
+			await page.waitForTimeout(1600);
+		}
 		// A blinking arrow could be caught while it's dark.
 		await page.addStyleTag({ content: '.arrow { animation: none !important }' });
 		if (['settings', 'software', 'thanks', 'license'].includes(action))
@@ -125,7 +151,7 @@ for (const [shape, width, height] of [
 		}));
 		if (scrollHeight > clientHeight)
 			console.log(`${shot} ${shape} overflows: ${scrollHeight} of ${clientHeight}`);
-		await page.screenshot({ path: `${out}/${shot.replace(/[:@+]/g, '-')}-${shape}.png` });
+		await page.screenshot({ path: `${out}/${shot.replace(/[^\w.-]+/g, '-')}-${shape}.png` });
 	}
 	await context.close();
 }

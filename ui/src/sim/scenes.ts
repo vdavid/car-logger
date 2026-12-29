@@ -663,10 +663,12 @@ export const scenes: Record<string, SceneMaker> = {
 	'parked-live': (t, now) => make(now, 'live', { ...ready, ...closed }, { trip: trip(now, t, 23) }),
 	/** A connected CRM. `crm.ts` says what's in it, by the scene's name. */
 	...Object.fromEntries(
-		['due', 'snoozed', 'asleep', 'fine', 'long', 'quiet'].map((name): [string, SceneMaker] => [
-			`crm-${name}`,
-			(t, now) => make(now, 'live', real, { trip: trip(now, t, 23) })
-		])
+		['due', 'snoozed', 'asleep', 'fine', 'long', 'quiet', 'guides'].map(
+			(name): [string, SceneMaker] => [
+				`crm-${name}`,
+				(t, now) => make(now, 'live', real, { trip: trip(now, t, 23) })
+			]
+		)
 	),
 	...Object.fromEntries(
 		['old', 'empty'].map((name): [string, SceneMaker] => [

@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private var pushedCrm: String? = null
     private var pushedInfo = false
     private var pushedAttention: String? = null
+    private var pushedTicks = false
+    private val ticks by lazy { GuideTicks(this) }
 
     /** A tap on the maintenance notification, until the page can follow it. */
     private var opensService = false
@@ -85,6 +87,11 @@ class MainActivity : Activity() {
             if (attention != null && attention != pushedAttention) {
                 pushedAttention = attention
                 web?.evaluateJavascript("window.car?.receiveAttention?.($attention)", null)
+            }
+            // Once, since the page is the only one that changes them.
+            if (pageReady && !pushedTicks) {
+                pushedTicks = true
+                web?.evaluateJavascript("window.car?.receiveProgress?.(${ticks.json()})", null)
             }
             if (pageReady && opensService) {
                 opensService = false
@@ -218,6 +225,7 @@ class MainActivity : Activity() {
             pushedCrm = null
             pushedInfo = false
             pushedAttention = null
+            pushedTicks = false
             readingsOpen = false
         }
 
@@ -247,6 +255,9 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun unsnooze(id: String) = maintenance { unsnooze(id) }
 
+        /** How far a maintenance guide is, by the task's ID. This is the WebView's own thread, so waiting for the disk is fine. */
+        @JavascriptInterface fun saveProgress(id: String, progress: String) = ticks.save(id, progress)
+
         @JavascriptInterface fun fixIconDot() = runOnUiThread { this@MainActivity.fixIconDot() }
 
         @JavascriptInterface fun settingsOpen(open: Boolean) = runOnUiThread { catchBack(open) }
@@ -269,7 +280,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun openMapCredit() = runOnUiThread { Links.open(this@MainActivity, Links.MAP_CREDIT) }
 
-        /** Only what's on the list in [Links]. */
+        /** Only what [Links] allows. */
         @JavascriptInterface fun openLink(address: String) = runOnUiThread { Links.open(this@MainActivity, address) }
 
         @JavascriptInterface fun openLog() = runOnUiThread {

@@ -36,6 +36,10 @@ class CrmCopy(
     @Volatile var tasks: List<Task>? = null
         private set
 
+    /** The owner's own notes on the maintenance tasks, for the links in them. */
+    @Volatile var notes: List<String> = emptyList()
+        private set
+
     /** For the tank, see [refuelsOf]. The same object until the copy changes. As private as the rest: only the page may get what comes of it. */
     @Volatile var refuels: List<Refuel> = emptyList()
         private set
@@ -93,6 +97,7 @@ class CrmCopy(
     private fun show(problem: String?) {
         val car = copy?.let { JSONObject(it.car) }
         tasks = car?.let(Maintenance::tasks)
+        notes = car?.getJSONArray("maintenance")?.objects().orEmpty().mapNotNull { it.opt("how_to") as? String }
         refuels = car?.let { refuelsOf(fuelings(it)) }.orEmpty()
         val about = listOfNotNull(copy?.let { "fetchedAt" to it.fetchedAt }, problem?.let { "problem" to it })
         val fields = Json.obj(*about.toTypedArray())

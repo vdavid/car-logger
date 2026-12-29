@@ -1,5 +1,16 @@
 [
 	{
+		"version": "0.11.0",
+		"notes": [
+			"Tap a maintenance task under Service to see how it’s done: what it takes, what to watch out for, and the parts and tools to tick off.",
+			"Start leads through the steps one at a time, with a big Done button for dirty fingers. The 3D car shows where each step is, also from below.",
+			"The ticks stay when the phone locks or the app closes. They start over once your CRM knows that the task is done.",
+			"Your own notes from the CRM are on each task’s page, with links that open in the browser.",
+			"The 3D car has an engine under its hood now, brakes behind its wheels, and an underside, all drawn from photos of your car. A few places are only approximate, and the step says so.",
+			"Its middle and rear seats fold one by one, so an agent can work out what fits in the car."
+		]
+	},
+	{
 		"version": "0.10.0",
 		"notes": [
 			"Drive shows what this trip burns, next to what similar trips of yours had burned after the same distance. A cold start compares only with cold starts.",
