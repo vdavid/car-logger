@@ -26,10 +26,10 @@ interface Words {
 export type NoteWish = Words & Wish;
 export type Note = Placed<NoteWish>;
 
-/** Sizes as in `Notes.svelte`. */
+/** Sizes as in `Notes.svelte`. The font's lines are 1.3 times its size. */
 function sized({ name, text, unit }: Words): Pick<Wish, 'half' | 'up' | 'down'> {
 	const line = reachOf(text, 19) + (unit ? reachOf(unit, 15) + 2 : 0);
-	return { half: Math.max(line, name ? reachOf(name, 15) : 0), up: name ? 30 : 11, down: 11 };
+	return { half: Math.max(line, name ? reachOf(name, 15) : 0), up: name ? 34 : 13, down: 13 };
 }
 
 /** The first ones choose first. Each keeps off the others and inside the picture. */

@@ -1,4 +1,4 @@
-import type { CarState, Crm, SignalInfo, TripSummary } from './bridge';
+import type { Attention, CarState, Crm, SignalInfo, TripSummary } from './bridge';
 import { beltWarning } from './logic/belts';
 import { crmCar } from './logic/crm';
 import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/energy';
@@ -10,6 +10,7 @@ import { clock, lastKnown, liveNum, read } from './logic/reading';
 import { closeView, nextView, roadOf, type DriveView } from './logic/road';
 import { screenFor } from './logic/screen';
 import { tripsOf } from './logic/trips';
+import { nextSigns, noSigns, type Signs } from './logic/signs';
 import { telltalesOf } from './logic/telltales';
 import { troublesOf } from './logic/troubles';
 
@@ -20,6 +21,8 @@ export class Live {
 	summaries = $state.raw<TripSummary[] | null>(null);
 	/** Null unless the owner connected a CRM. */
 	crm = $state.raw<Crm | null>(null);
+	/** What deserves a dot. The phone decides. */
+	attention = $state.raw<Attention>({ dots: [], snoozed: {} });
 	/** What it says about the car. An old copy, never a live value. */
 	records = $derived(crmCar(this.crm?.car));
 	/** What each signal is. Null until the phone has sent it, and without it there's no All readings. */
@@ -29,6 +32,7 @@ export class Live {
 	nav = $state.raw<Navigation>(firstScreen);
 	energy = $state.raw<Energy>(noEnergy);
 	view = $state.raw<DriveView>(closeView);
+	signs = $state.raw<Signs>(noSigns);
 	#receivedAt = 0;
 
 	get = (key: string) => read(this.car, key, this.now);
@@ -74,6 +78,7 @@ export class Live {
 		this.nav = navigate(this.nav, this.mode, mode, this.now);
 		this.mode = mode;
 		this.view = nextView(this.view, this.car, this.now, mode.driving);
+		this.signs = nextSigns(this.signs, this.car, this.now);
 		this.energy = nextEnergy(this.energy, inputsOf(this.car, this.now));
 	}
 

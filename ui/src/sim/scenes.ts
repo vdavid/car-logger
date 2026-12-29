@@ -50,7 +50,11 @@ const tiers: Record<string, Tier> = {
 	ac_w: 'slow',
 	parking_brake: 'medium',
 	turn: 'fast',
-	lead_m: 'fast'
+	lead_m: 'fast',
+	speed_limit_kmh: 'slow',
+	speed_limit_extra_kmh: 'slow',
+	speed_limit_extra: 'slow',
+	road_sign: 'slow'
 };
 const minute = 60_000;
 const hour = 60 * minute;
@@ -79,7 +83,8 @@ function make(
 		signals,
 		upload: { pending: 0, lastSuccess: now - 4 * minute },
 		app: { version: releases[0].version, built: '2026-12-28' },
-		settings: { keepScreenOn: true, learnDoors: true },
+		settings: { keepScreenOn: true, learnDoors: true, iconDot: true },
+		canShowDot: true,
 		autoStart: 'on',
 		location: 'on',
 		...rest
@@ -424,6 +429,72 @@ export const scenes: Record<string, SceneMaker> = {
 			{ ...onTheRoad, seat_passenger: 'occupied', turn: 'right' },
 			{ trip: trip(now, t, 6) }
 		),
+	'sign-limit': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...onTheRoad, speed_kmh: 48, speed_limit_kmh: 50, road_sign: 'none' },
+			{ trip: trip(now, t, 6) }
+		),
+	/** A bit too fast, then slower again. */
+	'sign-over': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...onTheRoad, speed_kmh: t % 16 < 8 ? 58 : 51, speed_limit_kmh: 50 },
+			{ trip: trip(now, t, 6) }
+		),
+	/** The most there can be, next to the widest speed. */
+	'sign-all': (t, now) =>
+		make(
+			now,
+			'live',
+			{
+				...onTheRoad,
+				speed_kmh: 118,
+				speed_limit_kmh: 110,
+				speed_limit_extra_kmh: 80,
+				speed_limit_extra: 'rain',
+				road_sign: 'no overtaking',
+				turn: 'left'
+			},
+			{ trip: trip(now, t, 41) }
+		),
+	'sign-no-overtaking': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...onTheRoad, speed_kmh: 64, road_sign: 'no overtaking' },
+			{ trip: trip(now, t, 6) }
+		),
+	/** Slow enough for the close view, with a sign. */
+	'road-close': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...onTheRoad, speed_kmh: 18, speed_limit_kmh: 30 },
+			{ trip: trip(now, t, 6) }
+		),
+	/** The road view with all that can be on it, next to the widest speed. */
+	'road-full': (t, now) =>
+		make(
+			now,
+			'live',
+			{
+				...onTheRoad,
+				speed_kmh: 118,
+				speed_limit_kmh: 110,
+				speed_limit_extra_kmh: 80,
+				speed_limit_extra: 'rain',
+				road_sign: 'no overtaking',
+				seat_passenger: 'occupied',
+				turn: 'left',
+				lane_left: 'solid',
+				lane_right: 'solid',
+				lead_m: 35
+			},
+			{ trip: trip(now, t, 6) }
+		),
 	'road-belts': (t, now) =>
 		make(
 			now,
@@ -434,7 +505,7 @@ export const scenes: Record<string, SceneMaker> = {
 	'parked-live': (t, now) => make(now, 'live', { ...ready, ...closed }, { trip: trip(now, t, 23) }),
 	/** A connected CRM. `crm.ts` says what's in it, by the scene's name. */
 	...Object.fromEntries(
-		['due', 'fine', 'long', 'quiet'].map((name): [string, SceneMaker] => [
+		['due', 'snoozed', 'asleep', 'fine', 'long', 'quiet'].map((name): [string, SceneMaker] => [
 			`crm-${name}`,
 			(t, now) => make(now, 'live', real, { trip: trip(now, t, 23) })
 		])
@@ -446,6 +517,8 @@ export const scenes: Record<string, SceneMaker> = {
 				make(now, 'stopped', real, { ...away, age: 3 * hour, parked: square(now - 3 * hour) })
 		])
 	),
+	/** Android doesn't allow the dot on the icon. */
+	'crm-no-dot': (t, now) => make(now, 'live', real, { trip: trip(now, t, 23), canShowDot: false }),
 	'crm-driving': (t, now) => make(now, 'live', { ...real, ...city(t) }, { trip: trip(now, t, 6) }),
 	city: (t, now) => make(now, 'live', { ...ready, ...city(t) }, { trip: trip(now, t, 6) }),
 	motorway: (t, now) =>

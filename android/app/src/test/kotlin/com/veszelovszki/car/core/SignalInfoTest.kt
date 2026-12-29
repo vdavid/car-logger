@@ -14,7 +14,7 @@ class SignalInfoTest {
 
     @Test fun `every signal of the catalog is in it, with a name and a group`() {
         val keys = realCatalog.requests.flatMap { it.signals }.map { it.key }
-        assertEquals(keys.toSet() + "fault_codes", info.keys().asSequence().toSet())
+        assertEquals(keys.toSet() + Broadcasts.signals.values.flatten().map { it.key } + "fault_codes", info.keys().asSequence().toSet())
         for (key in keys) {
             val about = info.getJSONObject(key)
             assertTrue(key, about.getString("name").isNotBlank() && about.getString("request").isNotBlank())

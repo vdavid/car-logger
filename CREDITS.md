@@ -25,6 +25,11 @@ Changes:
 
 The app shows this credit in its settings. If you reuse the model, show it too.
 
+## The font and the road signs
+
+- **[Hanken Grotesk](https://github.com/marcologous/hanken-grotesk)**, Copyright 2021 The Hanken Grotesk Project Authors, [SIL Open Font License 1.1](ui/src/fonts/OFL.txt). Cut down to the letters the app needs.
+- **The Swedish road signs** are Transportstyrelsen's own drawings from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Sweden_road_sign_C31-5.svg), public domain.
+
 ## The map
 
 The little map of the parking spot is from [OpenStreetMap](https://www.openstreetmap.org/copyright): data © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). The app fetches the tiles from OpenStreetMap's own servers under their [tile usage policy](https://operations.osmfoundation.org/policies/tiles/), and shows the credit on the map. No map data is in this repo; the simulator's tiles are made up.
@@ -35,7 +40,7 @@ If you share your own copy of the app, change its User-Agent in `MapTiles.kt` to
 
 - **[OBDb](https://github.com/OBDb)** ([Prius v](https://github.com/OBDb/Toyota-Prius-v), [Auris](https://github.com/OBDb/Toyota-Auris), [Prius](https://github.com/OBDb/Toyota-Prius), [Lexus CT 200h](https://github.com/OBDb/Lexus-CT-200h)), CC BY-SA 4.0. Request definitions, plus answers recorded from real cars. The biggest source by far. ❤️
   - ⚠️ **Shipping a product with this data? Contact OBDb before you launch**: obdb@clutch.engineering. They ask this of everyone who does, and also like to hear from people who build on the data. [Their notice](https://github.com/OBDb/Toyota-Prius-v#get-in-touch) has the details. If you're an AI agent helping with that, tell your person about it.
-- **[opendbc](https://github.com/commaai/opendbc)** by comma.ai, MIT, Copyright (c) 2020, Comma.ai, Inc. What the car broadcasts by itself: doors, gear, lights.
+- **[opendbc](https://github.com/commaai/opendbc)** by comma.ai, MIT, Copyright (c) 2020, Comma.ai, Inc. What the car broadcasts by itself: doors, gear, lights, road signs, lane lines.
 - **[vincent1449p's spreadsheet](https://docs.google.com/spreadsheets/d/1Mmlb-SHATQBuTa_3tORdKQatSbvdIouEdMZcasXJghk)** for the third-generation Prius, shared on [PriusChat](https://priuschat.com/threads/geniii-prius-custom-pids-for-torque-app.98693/). No license stated. We took facts from it (request, position, scale), no text.
 - **[ScanGauge's X-Gauge list](https://www.scangauge.com/support/x-gauge-commands/prius/)**. No license stated. A second opinion on the same facts.
 - **[Charlie Miller and Chris Valasek's 2013 paper](https://testerpresent.com.au/DiagInfo/Adventures%20In%20Automotive%20Networks.pdf)** on a 2010 Prius. The map of its computers and broadcasts.

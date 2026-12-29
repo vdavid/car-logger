@@ -1,3 +1,10 @@
+/* Free, and close to Tesla's Universal Sans. All its digits are equally wide. Cut down to the letters of Europe's languages. */
+@font-face {
+	font-family: 'Hanken Grotesk';
+	src: url('./fonts/HankenGrotesk.woff2') format('woff2');
+	font-weight: 100 900;
+	font-display: block;
+}
 :root {
 	--page: #0b0d10;
 	--ink: #f3f5f6;
@@ -22,7 +29,7 @@
 	color-scheme: dark;
 	background: var(--page);
 	color: var(--ink);
-	font-family: Roboto, system-ui, sans-serif;
+	font-family: 'Hanken Grotesk', Roboto, system-ui, sans-serif;
 	font-size: 17px;
 	line-height: 1.35;
 	font-variant-numeric: tabular-nums;

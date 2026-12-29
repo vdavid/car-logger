@@ -4,7 +4,7 @@ import { placeholderTile } from './src/sim/tiles.ts';
 
 // `wasm-unsafe-eval` is for the model's meshopt decoder, a small WebAssembly module inside the bundle.
 const policy =
-	"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'";
+	"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'";
 
 export default defineConfig({
 	base: './',

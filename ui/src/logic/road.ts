@@ -1,7 +1,7 @@
 /** What Drive's picture shows of the road, and from where it looks. */
 
 import type { CarState } from '../bridge';
-import { liveNum, liveText, read } from './reading';
+import { liveNum, liveText, read, type Reading } from './reading';
 
 /** Near the car for maneuvering, or from higher up with the road ahead. */
 export interface DriveView {
@@ -43,20 +43,28 @@ export interface Road {
 }
 export const noRoad: Road = { left: false, right: false, departure: 'none' };
 
-/** Older than this, the car ahead may be anywhere. */
-const leadFor = 2000;
+/** Older than this, the car ahead may be anywhere, and a crossed line is behind us. */
+const nowFor = 2000;
 /** Farther away it'd be a few pixels, and the sensor's word is weak. */
 const leadUpTo = 80;
 
+/**
+ * The words are the phone's (`Broadcasts.kt`). As opendbc's `toyotacan.py` sends them, `faded` is a line that the camera doesn't
+ * see, and `orange` is the one being crossed. `lane_departure` only says that there's a warning, not on which side.
+ */
+const seen = (line?: string) => line === 'solid' || line === 'orange';
+
 export function roadOf(state: CarState | null, now: number): Road {
-	const text = (key: string) => liveText(read(state, key, now));
-	const departure = text('lane_departure');
+	const [left, right] = ['lane_left', 'lane_right'].map((key) => read(state, key, now));
+	const crossed = (line: Reading) =>
+		liveText(line) === 'orange' && line.kind === 'live' && line.age < nowFor;
+	const [overLeft, overRight] = [crossed(left), crossed(right)];
 	const ahead = read(state, 'lead_m', now);
-	const meters = ahead.kind === 'live' && ahead.age < leadFor ? ahead.num : undefined;
+	const meters = ahead.kind === 'live' && ahead.age < nowFor ? ahead.num : undefined;
 	return {
-		left: text('lane_left') === 'seen',
-		right: text('lane_right') === 'seen',
-		departure: departure === 'left' || departure === 'right' ? departure : 'none',
+		left: seen(liveText(left)),
+		right: seen(liveText(right)),
+		departure: overLeft === overRight ? 'none' : overLeft ? 'left' : 'right',
 		// Tenths, so noise doesn't redraw the picture.
 		lead:
 			meters !== undefined && meters > 0 && meters <= leadUpTo

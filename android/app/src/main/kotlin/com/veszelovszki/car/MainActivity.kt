@@ -41,6 +41,10 @@ class MainActivity : Activity() {
     private var tripsAt = 0L
     private var pushedCrm: String? = null
     private var pushedInfo = false
+    private var pushedAttention: String? = null
+
+    /** A tap on the maintenance notification, until the page can follow it. */
+    private var opensService = false
 
     /** The page shows All readings, which takes more than the other screens. */
     private var readingsOpen = false
@@ -77,6 +81,16 @@ class MainActivity : Activity() {
                     web?.evaluateJavascript("window.car?.receiveTrips?.($trips)", null)
                 }
             }
+            // Before the CRM's copy, or a snoozed task would be colored for a moment. Snoozes also run out by themselves.
+            val attention = if (pageReady) AppState.maintenance?.attention(System.currentTimeMillis())?.json() else null
+            if (attention != null && attention != pushedAttention) {
+                pushedAttention = attention
+                web?.evaluateJavascript("window.car?.receiveAttention?.($attention)", null)
+            }
+            if (pageReady && opensService) {
+                opensService = false
+                web?.evaluateJavascript("window.car?.openService?.()", null)
+            }
             // The catalog is there once the store is open, and never changes.
             val catalog = AppState.catalog
             if (pageReady && !pushedInfo && catalog != null) {
@@ -95,11 +109,23 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Settings.load(this)
+        // Android starts a closed app from its history with the old tap still in it.
+        val isOldTap = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !isOldTap) follow(intent)
         showPage()
         if (!canConnect()) {
             AppState.setLink(Phase.NO_PERMISSION)
             askPermission()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    private fun follow(intent: Intent) {
+        if (intent.action == OPEN_SERVICE) opensService = true
     }
 
     override fun onStart() {
@@ -108,7 +134,7 @@ class MainActivity : Activity() {
         // Also without a service, the page gets the last known odometer and the upload's state.
         thread(name = "open") {
             try {
-                Car.get(this).crm.refresh(CrmCopy.FRESH_MS, AppState::mayBeDriving)
+                Car.get(this).refreshCrm(CrmCopy.FRESH_MS)
             } catch (e: RuntimeException) {
                 AppState.log("Couldn't open the stored readings: $e")
             }
@@ -116,6 +142,7 @@ class MainActivity : Activity() {
         if (canConnect() && !disconnected) connect()
         VehicleWatch.register(this)
         AppState.location = LocationAccess.of(this)
+        lookAtDot()
         handler.postDelayed(askQuestions, ASK_AFTER_MS)
         web?.onResume()
         handler.post(push)
@@ -191,6 +218,7 @@ class MainActivity : Activity() {
             pushedTrips = null
             pushedCrm = null
             pushedInfo = false
+            pushedAttention = null
             readingsOpen = false
         }
 
@@ -210,7 +238,17 @@ class MainActivity : Activity() {
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
 
-        @JavascriptInterface fun saveSetting(name: String, on: Boolean) = Settings.save(this@MainActivity, name, on)
+        @JavascriptInterface fun saveSetting(name: String, on: Boolean) {
+            Settings.save(this@MainActivity, name, on)
+            if (name == "iconDot") maintenance { update() }
+        }
+
+        /** By the task's ID in the CRM's copy. */
+        @JavascriptInterface fun snooze(id: String) = maintenance { snooze(id) }
+
+        @JavascriptInterface fun unsnooze(id: String) = maintenance { unsnooze(id) }
+
+        @JavascriptInterface fun fixIconDot() = runOnUiThread { this@MainActivity.fixIconDot() }
 
         @JavascriptInterface fun settingsOpen(open: Boolean) = runOnUiThread { catchBack(open) }
 
@@ -242,6 +280,34 @@ class MainActivity : Activity() {
             startActivity(Intent(this@MainActivity, LogActivity::class.java))
         }
     }
+
+    /** Not on the main thread, since opening the car touches the disk. */
+    private fun maintenance(block: MaintenanceWatch.() -> Unit) {
+        thread(name = "maintenance") {
+            try {
+                Car.get(this).maintenance.block()
+            } catch (e: RuntimeException) {
+                AppState.log("Maintenance: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun lookAtDot() {
+        val before = AppState.canShowDot
+        AppState.canShowDot = MaintenanceWatch.canShowDot(this)
+        AppState.touch()
+        // Android drops what's posted without the permission, so it has to be posted again.
+        if (before == false && AppState.canShowDot == true) maintenance { update() }
+    }
+
+    private fun fixIconDot() {
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) openNotificationSettings()
+        else request(arrayOf(Manifest.permission.POST_NOTIFICATIONS), FIX_ICON_DOT)
+    }
+
+    private fun openNotificationSettings() = startActivity(
+        Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName),
+    )
 
     private fun catchBack(open: Boolean) {
         if (open == settingsOpen) return
@@ -383,6 +449,15 @@ class MainActivity : Activity() {
             if (grantResults.isNotEmpty()) locationAnswered(requestCode)
             return
         }
+        if (requestCode == FIX_ICON_DOT) {
+            lookAtDot()
+            // As with the location: this fast, nobody was asked.
+            if (AppState.canShowDot == false && grantResults.isNotEmpty() && SystemClock.elapsedRealtime() - requestedAt < NOBODY_ASKED_MS) {
+                openNotificationSettings()
+            }
+            return
+        }
+        lookAtDot()
         if (canConnect()) return connect()
         AppState.setLink(Phase.NO_PERMISSION)
         // After two refusals Android stops asking, and only its settings page helps.
@@ -395,11 +470,14 @@ class MainActivity : Activity() {
         startActivity(Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 
     companion object {
+        /** What a tap on the maintenance notification says. */
+        const val OPEN_SERVICE = "com.veszelovszki.car.OPEN_SERVICE"
         private const val PAGE = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/index.html"
         private const val ASK_ACTIVITY = 3
         private const val FIX_ACTIVITY = 4
         private const val ASK_LOCATION = 5
         private const val ASK_ALWAYS = 6
+        private const val FIX_ICON_DOT = 7
         private const val NOBODY_ASKED_MS = 400L
         private val PLACE = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         private const val ASKED_LOCATION = "asked_about_location"

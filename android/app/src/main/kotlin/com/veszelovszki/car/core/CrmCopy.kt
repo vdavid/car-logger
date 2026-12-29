@@ -16,7 +16,7 @@ import java.util.zip.GZIPInputStream
 
 /**
  * The phone's read-only copy of what the owner's CRM knows about the car: maintenance, the service log, fuelings, and costs.
- * It's private, so its content goes to the page and nowhere else: no log line, not even an exception's text, may quote it.
+ * It's private, so its content goes to the page, and an overdue task's name into a notification. Nowhere else: no log line, not even an exception's text, may quote it.
  */
 class CrmCopy(
     private val file: File,
@@ -30,6 +30,10 @@ class CrmCopy(
 
     /** The bridge's `Crm`, ready to go into the page. A new object only when something in it changed. Null when it's off. */
     @Volatile var page: String? = null
+        private set
+
+    /** The maintenance in the copy, for the dots. Null without a copy. */
+    @Volatile var tasks: List<Task>? = null
         private set
 
     private class Copy(val fetchedAt: Long, val car: String)
@@ -83,6 +87,7 @@ class CrmCopy(
     }
 
     private fun show(problem: String?) {
+        tasks = copy?.let { Maintenance.tasks(JSONObject(it.car)) }
         val about = listOfNotNull(copy?.let { "fetchedAt" to it.fetchedAt }, problem?.let { "problem" to it })
         val fields = Json.obj(*about.toTypedArray())
         page = copy?.let { "${fields.dropLast(1)},\"car\":${it.car}}" } ?: fields

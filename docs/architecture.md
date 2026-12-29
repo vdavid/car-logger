@@ -87,9 +87,11 @@ app is on the screen. Otherwise it's a 404.
   `window.car.receiveSignalInfo(info)`: once after `ready()`, see "All readings".
 - Page to native: `window.CarNative.ready()`, `.connect()`, `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)` (right now, which
   the page decides from the state).
-- From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors', bool)` (kept on the phone, comes back in the state),
+- From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors' | 'iconDot', bool)` (kept on the phone, comes back in the state),
   `.sendNow()`, `.fixAutoStart()` (asks for the permission, or registers again), `.fixLocation()` (goes wherever `location`'s missing piece can be
   fixed), `.openLog()`.
+- From Service: `.snooze(id)` and `.unsnooze(id)`, see "What's due". From the settings, `.fixIconDot()` asks for the notification permission, or opens the phone's
+  notification settings.
 - From All readings: `.readingsOpen(bool)`. While it's open, the state has more in it, see "All readings".
 - From the map: `.openDirections()` (walking, to `parked.spot`) and `.openMapCredit()`. The page passes no address, so it can't choose one.
 
@@ -105,7 +107,8 @@ interface CarState {
   upload: { pending: number; lastSuccess?: number; error?: string; sending?: boolean }
   trip?: { id: string; startedAt: number; startKm?: number }
   app: { version: string; built: string }   // built: YYYY-MM-DD
-  settings: { keepScreenOn: boolean; learnDoors: boolean }
+  settings: { keepScreenOn: boolean; learnDoors: boolean; iconDot: boolean }
+  canShowDot?: boolean              // Android would show a dot on the app's icon; missing until it looked
   autoStart?: 'on' | 'off' | 'no-permission' // starts by itself in a vehicle; missing until Android answered
   learningPaused?: boolean          // listening went wrong, so it's off until the service starts again
   parked?: {                        // missing while the car answers, and when nobody knows (lost on the road)
@@ -131,13 +134,13 @@ A page over Service with everything the car tells. Without the signal info, it i
 type SignalInfoMessage = Record<string, {   // by signal key
   name: string                      // the catalog's
   unit?: string
-  group: 'Engine' | 'Hybrid system' | 'Battery' | 'Brakes and steering' | 'Climate' | 'Body and lights' | 'Dashboard' | 'Tires' | 'Other'
+  group: 'Engine' | 'Hybrid system' | 'Battery' | 'Brakes and steering' | 'Climate' | 'Camera and radar' | 'Body and lights' | 'Dashboard' | 'Tires' | 'Other'
   request: string                   // '7E0 0105', '750/2A 2130', 'listen 620'
   raw?: boolean                     // a whole answer as hex, not understood yet
 }>
 ```
 
-- `SignalInfo.kt` makes it from whatever is in the `Catalog` object, plus `fault_codes`. It's also the one place that maps a request to a group: by the ECU's header,
+- `SignalInfo.kt` makes it from whatever is in the `Catalog` object, plus what `Broadcasts.kt` decodes and `fault_codes`. It's also the one place that maps a request to a group: by the ECU's header,
   except for a few answers that are about something else.
 - `readingsOpen(true)` adds the raw signals to the state, as `text`, and to each signal `changed`: when its value last changed, missing if nobody saw it
   change since the app started. A hundred raw answers five times a second would be too much for every screen. `ready()` resets it.
@@ -173,13 +176,45 @@ interface Crm {
 }
 ```
 
-**It's private**: it's in no other message, not in the debug server's answers, the text log, or an upload. The app never sends anything back.
+**It's private**: it's in no other message, not in the debug server's answers, the text log, or an upload. The one exception is the name of an overdue task, in the
+phone's own notification. The app never sends anything back.
+
+### What's due
+
+One rule decides about every dot, in `Maintenance.kt`: a task has one while its `tone` is `bad` and it isn't snoozed. The page only draws what it's told, by
+`window.car.receiveAttention(attention)`, after `ready()`, before `receiveCrm`, and whenever it changes:
+
+```ts
+interface Attention {
+  dots: string[]                    // tasks by `id`, or by `name` if they have none
+  snoozed: Record<string, number>   // until when, ms
+}
+```
+
+- **On the app's icon**: Android has no dot without a notification. So one quiet notification stands there while there's any dot, unless `iconDot` is off. A tap opens
+  Service (`window.car.openService()`). Swiping it away snoozes all of them.
+- **A snooze** lasts until the same time tomorrow, and only what's overdue or soon can have one. It's kept on the phone, since the phone's key can't write to the CRM.
+  It ends early when the task isn't due any more or its `last.on` changed. More than 25 hours left means that the clock was wrong, and doesn't count.
+- An old copy counts like a new one: nothing gets less due by waiting.
 
 ## Passive capture
 
-While the car is on, parked or driving, the phone listens to the car's broadcasts for up to 400 ms about every three seconds, to find the door and gear
-signals. Changed frames go to a file of their own (`captures.jsonl`, `{ "ts", "id", "data" }`), read over the debug server. They never become samples, never
-reach the UI, and never get uploaded.
+While the car is on, parked or driving, the phone listens to the car's broadcasts for up to 400 ms about every three seconds: for road signs while it moves, and to
+find the door and gear signals. Changed frames go to a file of their own (`captures.jsonl`, `{ "ts", "id", "data" }`), read over the debug server. As frames they never
+reach the UI or the server.
+
+A few get decoded too (`Broadcasts.kt`, layouts from opendbc), and become samples like any other, in the tier `slow`. **Nobody has seen them on this car yet**:
+
+- 0x489: `speed_limit_kmh`, a number, or the text `none` or `unknown` (a sign that can't be read), which takes the last one down. `speed_limit_extra_kmh`, the same for a
+  second limit, and `speed_limit_extra` (`none`, `rain`, `wet`, `other`), when that one counts.
+- 0x48A: `road_sign` (`none`, `unknown`, `no overtaking`, `end of no overtaking`, `motorway`, and more).
+- 0x412: `lane_left` and `lane_right` (`none`, `solid`, `faded`, `orange`), `lane_departure` (`none`, `warning`, `unavailable`, `warning with beeps`).
+  In opendbc's own sender (`toyotacan.py`), `faded` is a line the camera doesn't see, and `orange` the one being crossed.
+- 0x411: `collision_warning` (`on`, `off`). 0x2E6: `lead_m`, and `lead_kmh`, the speed of the car ahead compared to ours.
+
+Drive shows a limit from 10 to 130 in tens, and no overtaking, once heard twice in a row, and for up to a minute after the last news. On a simulated copy of David's
+adapter, signs are heard every 10 s on average (`BroadcastsTest`), so a new sign takes about 20 s to show. Drive's road view draws lanes and the car ahead,
+but they get far fewer listens than the signs. Collision warnings are in All readings only: a phone is too late to warn (docs/research/signals-and-controls.md).
 
 ## Signal keys the UI knows
 
@@ -230,9 +265,9 @@ More optional keys, none of them confirmed on the car yet. The 3D car shows most
 - `lights` (`off`, `position`, `low`, `high`), `fog_front`, `fog_rear`, `brake_lights`, `cabin_light` (`on`, `off`), `turn` (`off`, `left`, `right`, `hazard`).
   The page blinks by its own clock. The reverse light follows `gear`.
 - `wiper_front`, `wiper_rear`: `on`, `off`.
-- `lane_left`, `lane_right`: `seen`, `unseen`. `lane_departure`: `left`, `right`, `none`. `lead_m`: meters to the car ahead, shown only while it's under two seconds old
+- `lane_left`, `lane_right`: `solid` is seen, `orange` is being crossed, anything else isn't drawn ("Passive capture"). `lead_m`: meters to the car ahead, shown only while it's under two seconds old
   and up to 80. Drive's road view draws them (`ui/src/logic/road.ts`).
 - `steering_deg` turns the front wheels on Car, positive to the left.
 - `set_c`, `seat_heat_fl_c`, `seat_heat_fr_c`.
 
-An open trip and All readings also send `settingsOpen(true)`, so Android's Back closes them. The Software page sends nothing: the settings under it are still open.
+An open trip, the cost per km, and All readings also send `settingsOpen(true)`, so Android's Back closes them. The Software page sends nothing: the settings under it are still open.

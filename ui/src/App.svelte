@@ -17,6 +17,7 @@
 	import Trips from './screens/Trips.svelte';
 	import Settings from './Settings.svelte';
 	import Software from './Software.svelte';
+	import Costs from './Costs.svelte';
 	import Icon from './ui/Icon.svelte';
 
 	const live = new Live();
@@ -27,6 +28,8 @@
 	let trip = $state<string | null>(null);
 	/** All readings lies over Service. */
 	let readings = $state(false);
+	/** The currency of the cost per km that's taken apart, in a page over Trips. */
+	let costs = $state<string | null>(null);
 	/** Car shows its inside. It always opens on the outside. */
 	let inside = $state(false);
 	let view = $state<{ host(slot: HTMLElement): () => void }>();
@@ -36,11 +39,19 @@
 			receive: (state) => live.receive(state),
 			receiveTrips: (trips) => (live.summaries = trips),
 			receiveCrm: (crm) => (live.crm = crm),
+			receiveAttention: (attention) => (live.attention = attention),
+			openService() {
+				settings = 'closed';
+				readings = false;
+				costs = null;
+				open('service');
+			},
 			receiveSignalInfo: (info) => (live.info = info),
 			back() {
 				if (settings === 'software') settings = 'open';
 				else if (settings === 'open') settings = 'closed';
 				else if (readings) readings = false;
+				else if (costs !== null) costs = null;
 				else trip = null;
 			}
 		};
@@ -59,7 +70,7 @@
 		(live.phase === 'live' || live.driving) && live.car?.settings.keepScreenOn !== false
 	);
 	const detailsOpen = $derived(
-		settings !== 'closed' || readings || (screen === 'trips' && trip !== null)
+		settings !== 'closed' || readings || costs !== null || (screen === 'trips' && trip !== null)
 	);
 	$effect(() => window.CarNative?.setKeepScreenOn(awake));
 	$effect(() => window.CarNative?.settingsOpen(detailsOpen));
@@ -68,6 +79,7 @@
 		if (live.driving) {
 			settings = 'closed';
 			readings = false;
+			costs = null;
 		}
 	});
 	$effect(() => {
@@ -146,7 +158,7 @@
 		{:else if screen === 'energy'}
 			<Energy {live} host={view?.host} {places} />
 		{:else if screen === 'trips'}
-			<Trips {live} bind:opened={trip} />
+			<Trips {live} bind:opened={trip} oncosts={(currency) => (costs = currency)} />
 		{:else}
 			<Service {live} onreadings={() => (readings = true)} />
 		{/if}
@@ -157,12 +169,21 @@
 			<button aria-current={screen === name ? 'page' : undefined} onclick={() => open(name)}>
 				<Icon {name} />
 				{names[name]}
-				{#if name === 'service' && live.troubles.length}<i></i>{/if}
+				{#if name === 'service' && (live.troubles.length || live.attention.dots.length)}<i></i>{/if}
 			</button>
 		{/each}
 	</nav>
 </div>
 
+{#if costs !== null && live.records}
+	<Costs
+		car={live.records}
+		crm={live.crm}
+		now={live.now}
+		currency={costs}
+		onclose={() => (costs = null)}
+	/>
+{/if}
 {#if readings}<Readings {live} onclose={() => (readings = false)} />{/if}
 {#if settings !== 'closed'}
 	<Settings

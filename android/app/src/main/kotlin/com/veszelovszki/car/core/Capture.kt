@@ -5,7 +5,7 @@ import com.veszelovszki.car.elm.ListenReply
 import java.io.IOException
 
 /**
- * Listens to the car now and then, parked or not, to find the door and gear signals from everyday drives. [Poller] says when it
+ * Listens to the car now and then: for road signs while it moves, and to find the door and gear signals from everyday drives. [Poller] says when it
  * fits. After any trouble it stays off until the service starts again, so the live view never pays for it twice.
  */
 class Capture(
@@ -14,6 +14,9 @@ class Capture(
     private val isOn: () -> Boolean,
     private val note: (String) -> Unit,
     private val listenMs: Long = 400,
+    private val isMoving: () -> Boolean = { false },
+    /** What the camera and the radar say, with the wall clock. */
+    private val onReadings: (ts: Long, List<Reading>) -> Unit = { _, _ -> },
 ) {
     /** [size] IDs from [base] on, a power of two that [base] is a multiple of, as the adapter's mask needs it. */
     private data class Group(val base: Int, val size: Int)
@@ -24,6 +27,12 @@ class Capture(
         var next = 0
     }
 
+    /** Rounds that take turns. Null hands the turn to [others]. */
+    private class Turns(vararg val rounds: Round?) {
+        private var turn = 0
+        fun next() = rounds[turn++ % rounds.size]
+    }
+
     /** Doors, tailgate, locks, belts, and lights are most likely all in here (docs/research/signals-and-controls.md). */
     private val body = Round(Group(0x600, 0x40))
     private val gear = Round(Group(0x127, 1))
@@ -31,8 +40,18 @@ class Capture(
     /** All the rest, for surprises. */
     private val sweep = Round(*(0 until ALL_IDS step SWEEP_SIZE).filter { it !in 0x600..0x63F }.map { Group(it, SWEEP_SIZE) }.toTypedArray())
         .apply { next = groups.indexOfFirst { it.base == captures.position }.coerceAtLeast(0) }
-    private val turns = listOf(body, gear, body, sweep)
-    private var turn = 0
+    /** 0x489 to 0x48B. They come once a second, so a short listen hears them less than every other time. */
+    private val signs = Round(Group(0x488, 4))
+
+    /** 0x411 and 0x412. */
+    private val lanes = Round(Group(0x410, 4))
+    private val lead = Round(Group(0x2E6, 1))
+
+    /** Doors and gear matter while standing, and signs on the way. A turn costs the same either way. */
+    private val standing = Turns(body, gear, body, sweep)
+    private val others = Turns(lead, body, gear, sweep)
+    private val moving = Turns(signs, signs, signs, lanes, signs, signs, signs, null)
+
     private var lastRun: Long? = null
 
     @Volatile var isOff = false
@@ -43,7 +62,7 @@ class Capture(
     /** One short listen. Throws only if it cost the connection. */
     fun listen(session: ElmSession) {
         lastRun = clock.mono()
-        val round = turns[turn++ % turns.size]
+        val round = (if (isMoving()) moving else standing).next() ?: others.next()!!
         val group = round.groups[round.next]
         try {
             val reply = session.listen(group.base, ALL_IDS - group.size, listenMs)
@@ -81,6 +100,8 @@ class Capture(
             !reply.bufferFull && reply.millis < listenMs -> return giveUp("the adapter stopped with ${reply.lines.lastOrNull()?.text}")
         }
         captures.heard(clock.wall() - reply.millis, reply.lines)
+        val readings = Broadcasts.readings(reply.lines)
+        if (readings.isNotEmpty()) onReadings(clock.wall(), readings)
     }
 
     private companion object {

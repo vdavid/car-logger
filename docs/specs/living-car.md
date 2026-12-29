@@ -77,7 +77,7 @@ interface LivingCar {
 ## The driving view
 
 - **Close** below 25 km/h, for maneuvering, and the **road view** above: higher and further back, along the road. Back to close after four seconds below 12.
-- The road is a dark surface that fades into the page. It has a lane line only on a side the car sees now (`lane_left`, `lane_right`: `seen`, `unseen`). A crossed one (`lane_departure`: `left`, `right`, `none`) brightens for a moment.
+- The road is a dark surface that fades into the page. It has a lane line only on a side the car sees now (`lane_left`, `lane_right`: `solid`, or `orange` while it's crossed). A crossed one brightens for a moment.
 - The car ahead (`lead_m`) is a plain gray shape at its real distance, up to 80 m, while its value is under two seconds old. No color for closeness, no warning (David, 2026-12-28).
 - Setting off swings the camera around the car to the back, and parking brings it to the front again, in one move.
 - Parked or a red light: `P`, or five seconds of standing after reversing into the spot, is parked. Anything else in gear is still a drive.

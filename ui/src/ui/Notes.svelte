@@ -25,7 +25,7 @@
 				<line x1={from.x} y1={from.y} x2={atX} y2={atY + (from.y > atY ? 12 : -12)} />
 				<circle cx={from.x} cy={from.y} r="2.5" />
 			{/if}
-			{#if name}<text class="name" x={atX} y={atY - 21}>{name}</text>{/if}
+			{#if name}<text class="name" x={atX} y={atY - 24}>{name}</text>{/if}
 			<text x={atX} y={atY} class={{ small: !unit, faded: old }}>
 				{text}{#if unit}<tspan dx="4">{unit}</tspan>{/if}
 			</text>

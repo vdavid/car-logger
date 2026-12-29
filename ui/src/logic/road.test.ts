@@ -51,7 +51,7 @@ describe('the driving view', () => {
 describe('the road', () => {
 	it('shows only what the car sees now', () => {
 		expect(roadOf(null, now)).toEqual({ ...noRoad, lead: undefined });
-		const seen = { lane_left: 'seen', lane_right: 'unseen', lane_departure: 'left', lead_m: 31.26 };
+		const seen = { lane_left: 'orange', lane_right: 'faded', lead_m: 31.26 };
 		expect(roadOf(car(seen), now)).toEqual({
 			left: true,
 			right: false,
@@ -60,6 +60,17 @@ describe('the road', () => {
 		});
 		expect(roadOf(car(seen, 6000), now)).toEqual({ ...noRoad, lead: undefined });
 		expect(roadOf(car(seen, 0, 'connecting'), now)).toEqual({ ...noRoad, lead: undefined });
+	});
+	it('understands the phone’s words for the lines', () => {
+		const lines = (left: string, right: string, age = 0) => {
+			const road = roadOf(car({ lane_left: left, lane_right: right }, age), now);
+			return [road.left, road.right, road.departure];
+		};
+		expect(lines('solid', 'solid')).toEqual([true, true, 'none']);
+		expect(lines('faded', 'none')).toEqual([false, false, 'none']);
+		expect(lines('solid', 'orange')).toEqual([true, true, 'right']);
+		// Crossed a while ago, it's a plain line again.
+		expect(lines('solid', 'orange', 3000)).toEqual([true, true, 'none']);
 	});
 	it('drops the car ahead after two seconds, and beyond 80 m', () => {
 		const lead = (meters: number, age = 0) => roadOf(car({ lead_m: meters }, age), now).lead;

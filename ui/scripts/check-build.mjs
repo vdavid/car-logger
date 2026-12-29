@@ -45,7 +45,7 @@ await page.addInitScript(() => {
 		[
 			'ready connect disconnect openBluetoothSettings setKeepScreenOn',
 			'saveSetting settingsOpen readingsOpen sendNow fixAutoStart openLog',
-			'fixLocation openDirections openMapCredit'
+			'fixLocation openDirections openMapCredit snooze unsnooze fixIconDot'
 		]
 			.flatMap((names) => names.split(' '))
 			.map((name) => [name, (...args) => window.calls.push([name, ...args].join(' '))])
@@ -195,7 +195,7 @@ expect('Swinging to the back', (await page.evaluate(() => window.frames3d)) - sw
 await page.waitForTimeout(2000);
 expect('Drive', await draws(), 0, 0);
 // The road: lines and a car ahead that keeps its distance cost nothing, one that comes closer at most 30 a second.
-const lanes = { lane_left: 'seen', lane_right: 'seen', lane_departure: 'none', lead_m: 40 };
+const lanes = { lane_left: 'solid', lane_right: 'solid', lead_m: 40 };
 await draws(lanes);
 expect('Drive, lanes and a car ahead', await draws(lanes), 0, 0);
 let lead = 40;
@@ -368,6 +368,73 @@ await page.evaluate(() =>
 );
 if (await has('Service log')) problems.push('An odd answer shows something');
 
+// Snoozing: the phone decides about the dots, and the buttons are there only while parked.
+const sleepy = (attention) =>
+	page.evaluate(
+		([attention]) => {
+			window.car.receiveAttention(attention);
+			window.car.receiveCrm({
+				fetchedAt: Date.now(),
+				car: { maintenance: [{ id: '7', name: 'inspection', state: 'overdue', tone: 'bad' }] }
+			});
+		},
+		[attention]
+	);
+await sleepy({ dots: ['7'], snoozed: {} });
+if (!(await page.locator('nav i').count())) problems.push('No dot on Service');
+if (
+	!(await page.evaluate(
+		() => document.fonts.check("17px 'Hanken Grotesk'") && document.fonts.size > 0
+	))
+)
+	problems.push('The font didn’t load');
+if (await page.getByRole('button', { name: 'Snooze' }).count())
+	problems.push('On the road, maintenance asks for a tap');
+await send('adapter-only');
+await page.getByRole('button', { name: 'Snooze' }).click();
+await sleepy({ dots: [], snoozed: { 7: Date.now() + 60_000 } });
+if (await page.locator('nav i').count()) problems.push('A snoozed task keeps its dot');
+await page.getByRole('button', { name: 'Undo' }).click();
+const naps = await page.evaluate(() =>
+	window.calls.filter((call) => /snooze/.test(call)).join(', ')
+);
+if (naps !== 'snooze 7, unsnooze 7') problems.push(`Snoozing called: ${naps}`);
+await page.locator('nav').getByRole('button', { name: 'Trips' }).click();
+await page.evaluate(() => window.car.openService());
+if (!(await page.locator('nav [aria-current]').innerText()).includes('Service'))
+	problems.push('The notification doesn’t lead to Service');
+await send('live', driving);
+
+// The cost per km opens a page with its parts, and Back closes it.
+await send('adapter-only');
+await page.evaluate(() =>
+	window.car.receiveCrm({
+		fetchedAt: Date.now(),
+		car: {
+			service: [{ on: '2026-01-02', category: 'service/tires', cost: 400, currency: 'SEK' }],
+			fuelings: [{ on: '2026-01-02', liters: 30, total: 600, currency: 'SEK' }],
+			summary: {
+				per_km: [{ currency: 'SEK', total: 2, fuel: 1.2 }],
+				categories: [
+					{ category: 'fuel', amount: 600, currency: 'SEK' },
+					{ category: 'service/tires', amount: 400, currency: 'SEK' }
+				],
+				years: [{ year: '2026', km: 500, costs: [{ currency: 'SEK', total: 1000, fuel: 600 }] }]
+			}
+		}
+	})
+);
+await page.locator('nav').getByRole('button', { name: 'Trips' }).click();
+await page.getByRole('button', { name: 'Fuel', exact: true }).click();
+await page.getByRole('button', { name: 'Cost per km' }).click();
+await page.getByRole('button', { name: 'Tires' }).click();
+if (!(await has('0.80 kr')) || !(await has('since 2026')))
+	problems.push('The cost per km has no parts');
+await page.evaluate(() => window.car.back());
+await page.waitForTimeout(100);
+if (await page.locator('dialog').count()) problems.push('Back leaves the cost per km open');
+await send('live', driving);
+
 // All readings: only once the phone said what the signals are, only while parked, and Back closes it.
 const all = page.getByRole('button', { name: 'All readings' });
 await page.evaluate(() =>
@@ -397,7 +464,7 @@ await open('Energy');
 expect('Energy, reduced motion', await draws(), 0, 1);
 await open('Drive');
 const everything = Object.assign(
-	{ ...lanes, lane_departure: 'left' },
+	{ ...lanes, lane_left: 'orange' },
 	...Object.values(repeating).map(([values]) => values)
 );
 await draws(everything);

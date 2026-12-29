@@ -5,6 +5,7 @@
 
 import type { Crm } from '../bridge';
 import { ago, number } from './format';
+import { clockTime, isoDay } from './trips';
 
 type Fields = Record<string, unknown>;
 export type Tone = 'bad' | 'warn' | 'calm';
@@ -13,6 +14,8 @@ interface Km {
 	kmEstimated: boolean;
 }
 export interface Item {
+	/** The CRM's, or the name if it has none. The phone does the same. */
+	id: string;
 	name: string;
 	action?: string;
 	state: string;
@@ -91,6 +94,7 @@ export function crmCar(answer: unknown): CrmCar | undefined {
 			const lastOn = day(last.on);
 			if (!name) return [];
 			return {
+				id: text(item.id) ?? name,
 				name,
 				action: text(item.action),
 				state: text(item.state) ?? '',
@@ -177,6 +181,23 @@ export function sortItems(items: Item[]): { due: Item[]; rest: Item[] } {
 	const isDue = ({ state, tone }: Item) =>
 		state === 'overdue' || state === 'soon' || tone !== 'calm';
 	return { due: items.filter(isDue), rest: items.filter((item) => !isDue(item)) };
+}
+
+/** The snoozed ones go below the others that are due. Whatever isn't due any more has no use for a snooze. */
+export function splitSnoozed(due: Item[], snoozed: Record<string, number>) {
+	const isSnoozed = ({ id }: Item) => Object.hasOwn(snoozed, id);
+	return { awake: due.filter((item) => !isSnoozed(item)), asleep: due.filter(isSnoozed) };
+}
+
+/** “Snoozed until tomorrow 08:41”, and only the time once it's that day. */
+export function snoozeText(until: number, now: number): string {
+	const tomorrow = new Date(now);
+	tomorrow.setDate(tomorrow.getDate() + 1);
+	const then = isoDay(new Date(until));
+	// A flight east can put it two days ahead.
+	const day =
+		then === isoDay(new Date(now)) ? '' : then === isoDay(tomorrow) ? 'tomorrow ' : `${then} `;
+	return `Snoozed until ${day}${clockTime(until)}`;
 }
 
 const dayMs = 24 * 60 * 60_000;

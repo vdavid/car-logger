@@ -219,7 +219,7 @@ class LifecycleTest {
         Settings.save(app, "clearFaultCodes", true)
         Settings.load(app)
         val settings = JSONObject(AppState.toJson(2_000)).getJSONObject("settings")
-        assertEquals("""{"keepScreenOn":true,"learnDoors":false}""", settings.toString())
+        assertEquals("""{"keepScreenOn":true,"learnDoors":false,"iconDot":true}""", settings.toString())
         Settings.save(app, "learnDoors", true)
     }
 

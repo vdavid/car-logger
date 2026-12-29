@@ -11,7 +11,9 @@ import {
 	itemText,
 	kmText,
 	money,
+	snoozeText,
 	sortItems,
+	splitSnoozed,
 	type CrmCar
 } from './crm';
 
@@ -84,6 +86,30 @@ describe('what’s due', () => {
 		);
 		expect(due.map(({ name }) => name).join('')).toBe('bcd');
 		expect(rest.map(({ name }) => name).join('')).toBe('ae');
+	});
+	it('puts the snoozed ones last, by ID or name', () => {
+		const items = read({
+			maintenance: [
+				{ id: '7', name: 'a', state: 'overdue', tone: 'bad' },
+				{ name: 'b', state: 'soon', tone: 'warn' },
+				{ id: '9', name: 'c', state: 'soon', tone: 'warn' }
+			]
+		}).maintenance;
+		const { awake, asleep } = splitSnoozed(items, { '7': now, b: now, gone: now });
+		expect(awake.map(({ name }) => name)).toEqual(['c']);
+		expect(asleep.map(({ name }) => name)).toEqual(['a', 'b']);
+	});
+	it('says until when, over midnight too', () => {
+		const until = new Date(2026, 2, 11, 8, 41).getTime();
+		expect(snoozeText(until, now)).toBe('Snoozed until tomorrow 08:41');
+		expect(snoozeText(until, new Date(2026, 2, 11, 0, 1).getTime())).toBe('Snoozed until 08:41');
+		// The end of a month, and the night the clocks change.
+		expect(
+			snoozeText(new Date(2026, 3, 1, 9).getTime(), new Date(2026, 2, 31, 23, 59).getTime())
+		).toBe('Snoozed until tomorrow 09:00');
+		expect(
+			snoozeText(new Date(2026, 2, 29, 23, 30).getTime(), new Date(2026, 2, 28, 23, 30).getTime())
+		).toBe('Snoozed until tomorrow 23:30');
 	});
 	it('says days or km, whichever is nearer', () => {
 		expect(left({ on: '2026-03-20', days_left: 10, km_left: 5440 })).toBe('10 days left');

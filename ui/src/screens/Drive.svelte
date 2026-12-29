@@ -6,6 +6,7 @@
 	import Gears from '../ui/Gears.svelte';
 	import Notice from '../ui/Notice.svelte';
 	import PowerBar from '../ui/PowerBar.svelte';
+	import RoadSigns from '../ui/RoadSigns.svelte';
 	import Telltales from '../ui/Telltales.svelte';
 	import Total from '../ui/Total.svelte';
 
@@ -27,9 +28,12 @@
 			<p class={['big', { long: numberOr(speed).length > 2, old: speed.kind === 'old' }]}>
 				{numberOr(speed)}
 			</p>
-			<p class="unit">
-				km/h{#if speed.kind === 'old'}<br /><small>{ageOf(speed)}</small>{/if}
-			</p>
+			<div class="beside">
+				<RoadSigns signs={live.signs} />
+				<p class="unit">
+					km/h{#if speed.kind === 'old'}<br /><small>{ageOf(speed)}</small>{/if}
+				</p>
+			</div>
 			<Gears gear={live.get('gear')} />
 		</section>
 	{/if}
@@ -93,11 +97,15 @@
 		font-size: 196px;
 		font-weight: 500;
 		line-height: 0.8;
-		letter-spacing: -0.05em;
+		letter-spacing: -0.02em;
 	}
 	/* Three digits leave room for the gear. */
 	.big.long {
 		font-size: 158px;
+	}
+	.beside {
+		display: grid;
+		gap: 8px;
 	}
 	.unit {
 		color: var(--quiet);

@@ -58,7 +58,7 @@ export function littleDrive(seconds: number): Values {
 	const speed = Math.max(0, between(speeds, t));
 	const gear = t < 6 || t >= 203 ? 'P' : on(t, 182, 203) ? 'R' : 'D';
 	const slowing = on(t, 20, 27) || on(t, 104, 140) || on(t, 162, 184) || on(t, 193, 205);
-	const seen = (from: number, to: number) => (on(t, from, to) ? 'seen' : 'unseen');
+	const seen = (from: number, to: number) => (on(t, from, to) ? 'solid' : 'faded');
 	return {
 		speed_kmh: Math.round(speed),
 		gear,
@@ -71,9 +71,10 @@ export function littleDrive(seconds: number): Values {
 		belt_driver: t < 4 || t >= 206 ? 'off' : 'on',
 		seat_passenger: 'occupied',
 		belt_passenger: t < 11 || t >= 206 ? 'off' : 'on',
+		speed_limit_kmh: on(t, 33, 56) || on(t, 149, 162) ? 30 : on(t, 56, 149) ? 70 : 'none',
 		lane_left: t < 104 ? seen(46, 104) : seen(149, 160),
-		lane_right: t < 104 ? seen(38, 104) : seen(144, 164),
-		lane_departure: on(t, 88, 90) ? 'right' : 'none',
+		lane_right: on(t, 88, 90) ? 'orange' : t < 104 ? seen(38, 104) : seen(144, 164),
+		lane_departure: on(t, 88, 90) ? 'warning' : 'none',
 		...(on(t, 64, 152) && { lead_m: between(lead, t) })
 	};
 }

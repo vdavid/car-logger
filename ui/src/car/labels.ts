@@ -143,8 +143,8 @@ export function named(anchor: Anchor, width: number, height: number): Wish | und
 		x: x + side * Math.min(96, width * 0.2),
 		y: y - 40,
 		half: reachOf(text, 16),
-		up: 10,
-		down: 10,
+		up: 11,
+		down: 11,
 		to: { x, y, line: 'always' }
 	};
 }

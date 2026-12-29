@@ -14,7 +14,7 @@ const state = (signals: Record<string, Signal> = {}, phase: Phase = 'live'): Car
 	signals,
 	upload: { pending: 0 },
 	app: { version: '0.4.0', built: '2026-12-28' },
-	settings: { keepScreenOn: true, learnDoors: true }
+	settings: { keepScreenOn: true, learnDoors: true, iconDot: true }
 });
 const live = (value: number | string): Reading => ({
 	kind: 'live',

@@ -19,7 +19,13 @@
 	import Icon from '../ui/Icon.svelte';
 	import Row from '../ui/Row.svelte';
 
-	let { live, opened = $bindable() }: { live: Live; opened: string | null } = $props();
+	interface Props {
+		live: Live;
+		opened: string | null;
+		/** Takes the cost per km apart. */
+		oncosts: (currency: string) => void;
+	}
+	let { live, opened = $bindable(), oncosts }: Props = $props();
 	const trips = $derived(live.trips);
 	const days = $derived(byDay(trips, live.now));
 	const summary = $derived(week(trips, live.now));
@@ -63,7 +69,7 @@
 		</div>
 	{/if}
 	{#if view === 'fuel' && live.records}
-		<Fuel car={live.records} age={copyAge(live.crm, live.now)} />
+		<Fuel car={live.records} age={copyAge(live.crm, live.now)} {oncosts} />
 	{:else}
 		<div class={['trips', { open: opened }]}>
 			<div class="list">

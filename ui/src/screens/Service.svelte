@@ -46,46 +46,27 @@
 	const sent = $derived(live.car ? upload(live.car.upload, live.now) : undefined);
 	const records = $derived(live.records);
 	const age = $derived(copyAge(live.crm, live.now));
-	/** What the CRM calls bad counts too, or the headline would say that all is good above something overdue. */
-	const overdue = $derived(records?.maintenance.filter(({ tone }) => tone === 'bad').length ?? 0);
-	const issues = $derived((bad ? 1 : 0) + (spread?.wide ? 1 : 0) + (weak ? 1 : 0) + overdue);
-	const counts = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
-	const title = $derived(
-		issues
-			? `${counts[issues - 1] ?? issues} ${issues === 1 ? 'thing' : 'things'} to look at`
-			: clean
-				? checkedAt === undefined
-					? 'All good'
-					: 'All good at the last check'
-				: 'Not checked yet'
-	);
 	const lasting = (ms: number) => `For ${ago(Math.max(1000, ms)).replace(' ago', '')}`;
 	const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 </script>
 
 <div class="service">
 	<div>
-		<section class="verdict">
-			<h1 class={{ warn: issues, then: checkedAt !== undefined }}>{title}</h1>
-			{#if checkedAt !== undefined}
-				<p>
-					Last check: {dayName(checkedAt, live.now)}, {clockTime(checkedAt)} ({ago(
-						live.now - checkedAt
-					)})
-				</p>
-			{:else if !issues && !clean}
-				<p>The app checks when the car is on.</p>
-			{/if}
-			{#if named.length}
-				<ul>
-					{#each named as { code, name } (code)}
-						<li><b>{name}</b> <span>{code}</span></li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
+		{#if named.length}
+			<ul>
+				{#each named as { code, name } (code)}
+					<li><b>{name}</b> <span>{code}</span></li>
+				{/each}
+			</ul>
+		{/if}
 		{#if records?.maintenance.length}
-			<Maintenance car={records} now={live.now} driving={live.driving} {age} />
+			<Maintenance
+				car={records}
+				attention={live.attention}
+				now={live.now}
+				driving={live.driving}
+				{age}
+			/>
 		{/if}
 	</div>
 
@@ -97,7 +78,14 @@
 					value={summary.bad ? summary.text : named.length ? String(named.length) : 'None'}
 					warn={bad}
 					old={!bad && checkedAt !== undefined}
-					note={cleared.kind === 'missing' ? undefined : `Cleared ${numberOr(cleared)} km ago`}
+					note={[
+						cleared.kind === 'missing' ? undefined : `Cleared ${numberOr(cleared)} km ago`,
+						checkedAt === undefined
+							? undefined
+							: `Last check: ${dayName(checkedAt, live.now)}, ${clockTime(checkedAt)}`
+					]
+						.filter(Boolean)
+						.join('. ')}
 				/>
 			{:else if cleared.kind !== 'missing'}
 				<Row label="Fault codes cleared" value="{numberOr(cleared)} km ago" />
@@ -181,28 +169,10 @@
 </div>
 
 <style>
-	h1 {
-		font-size: 44px;
-		font-weight: 500;
-		line-height: 1.1;
-		letter-spacing: -0.02em;
-	}
-	/* From an earlier day, so it doesn't shout. */
-	h1.then {
-		font-size: 32px;
-	}
-	.verdict {
-		padding: 4px 0 26px;
-	}
-	.verdict p {
-		padding-top: 4px;
-		color: var(--quiet);
-		font-size: 19px;
-	}
 	ul {
 		display: grid;
 		gap: 12px;
-		padding: 20px 0 0;
+		padding: 4px 0 26px;
 		list-style: none;
 	}
 	li {

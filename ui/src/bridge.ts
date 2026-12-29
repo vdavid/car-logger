@@ -39,7 +39,8 @@ export interface Spot {
 	radiusM: number;
 }
 
-export type Setting = 'keepScreenOn' | 'learnDoors';
+/** `iconDot`: overdue maintenance may put a dot on the app's icon. */
+export type Setting = 'keepScreenOn' | 'learnDoors' | 'iconDot';
 
 export interface CarState {
 	/** Milliseconds, the phone's clock. */
@@ -53,6 +54,8 @@ export interface CarState {
 	settings: Record<Setting, boolean>;
 	/** Whether the app starts by itself in a vehicle. Missing until Android answered. */
 	autoStart?: 'on' | 'off' | 'no-permission';
+	/** Whether Android would show the dot that `iconDot` asks for. Missing until somebody looked. */
+	canShowDot?: boolean;
 	/** Listening for the door signals went wrong, so it's off until the next start. */
 	learningPaused?: boolean;
 	/** Missing while the car answers, and when nobody knows. The spot is missing without a good location. */
@@ -89,6 +92,13 @@ export interface Crm {
 	car?: unknown;
 }
 
+/** What deserves a dot, and what got snoozed, by the maintenance items' IDs. The phone decides, for the app's icon too. */
+export interface Attention {
+	dots: string[];
+	/** Until when, in milliseconds. */
+	snoozed: Record<string, number>;
+}
+
 export interface CarNative {
 	ready(): void;
 	connect(): void;
@@ -100,6 +110,11 @@ export interface CarNative {
 	settingsOpen(open: boolean): void;
 	/** While All readings is open, the state also has the raw signals, and `changed`. */
 	readingsOpen(open: boolean): void;
+	/** For a day. Only what's due can be. */
+	snooze(id: string): void;
+	unsnooze(id: string): void;
+	/** Goes wherever Android can be told to allow the dot on the icon. */
+	fixIconDot(): void;
 	sendNow(): void;
 	fixAutoStart(): void;
 	/** Goes wherever the missing piece of `location` can be fixed. */
@@ -117,6 +132,10 @@ declare global {
 			receive(state: CarState): void;
 			receiveTrips(trips: TripSummary[]): void;
 			receiveCrm(crm: Crm): void;
+			/** Only with a CRM, and before `receiveCrm`. */
+			receiveAttention(attention: Attention): void;
+			/** Someone tapped the maintenance notification. */
+			openService(): void;
 			/** Once, after `ready()`. */
 			receiveSignalInfo(info: Record<string, SignalInfo>): void;
 			back(): void;

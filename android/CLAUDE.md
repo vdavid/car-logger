@@ -48,14 +48,21 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 - `CrmCopy` fetches and keeps it. `MainActivity` asks for it when the app opens, `CrmJob` after a trip. Both use threads of their own, so the adapter and the uploads never wait.
 - **Its content is private**: it goes to the page through `CrmCopy.page` and `receiveCrm`, and never into `AppState.toJson`, a log line, or an exception's text (JSON errors quote what they read).
+- `Car.refreshCrm` fetches and then updates the dot. Calling `crm.refresh` alone would leave an old dot on the icon.
+- `Maintenance` decides what's due and snoozed, without a clock or storage. `MaintenanceWatch` keeps the snoozes, the notification, and the alarm for the next snooze that ends.
+- **A task's name goes into the notification, and into no log.**
+- **Only the "Maintenance" channel may badge.** "Listening to the car" is on the channel `listening`, since the older `car` had a dot, and Android lets no app take that back from a channel that exists.
+- `MaintenanceReceiver` posts the notification again after a reboot and an update, which lose it, and looks again when the clock was set.
 - **The page gets the JSON written again, never the server's own text**: it goes in as a script, and Android's `JSONObject` accepts anything after the closing brace.
 - "Never while driving" is `AppState.mayBeDriving`: the car answers, or did in the last five minutes. Setting off ends a running fetch. An app opened on the road for the first time that day can still start one before the adapter answers.
 - A crash while writing leaves `crm.json.new` behind, which nobody reads. Don't write `crm.json` in place.
 
 ## Passive capture
 
-`Capture` picks what to listen to: the body frames 0x600–0x63F every other time, 0x127 (gear), and a sweep over all other IDs that goes on where the last stop ended. `Poller` runs it right after a good speed answer, parked or driving, so the speed stays fresh. `CaptureLog` keeps only changed bytes, at most 3 per ID and listen and 12 per minute, because of the counters.
+`Capture` picks what to listen to. Standing: the body frames 0x600–0x63F every other time, 0x127 (gear), and a sweep over all other IDs that goes on where the last stop ended. Moving: road signs (0x488–0x48B) six times out of eight, lanes and collision warnings (0x410–0x413) once, and the last turn goes around the car ahead (0x2E6), body, gear, and the sweep. A listen costs the same either way. `Poller` runs it right after a good speed answer, parked or driving, so the speed stays fresh. `CaptureLog` keeps only changed bytes, at most 3 per ID and listen and 12 per minute, because of the counters.
 
+- The sign frames most likely come once a second, so a 400 ms listen hears them 40% of the time. That's why they get so many turns: fewer, and a limit is old before it shows.
+- `Broadcasts` decodes the signs, lanes, and the car ahead. They aren't `listen` requests in the catalog, since `Poller` would then listen for each one by itself.
 - A full buffer splits the group in two. Any other trouble turns capture off until the service starts again, across reconnects too.
 - A filter that stays on makes the car look silent. So three missed speeds right after a listen reset the adapter, and if that brings the speed back, capture goes off.
 
