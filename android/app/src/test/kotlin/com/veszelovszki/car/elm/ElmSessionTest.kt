@@ -140,6 +140,44 @@ class ElmSessionTest {
         assertEquals(listOf("ATCAF1", "0104", "ATZ"), adapter.sent)
     }
 
+    @Test fun `the header is set again only when it may have changed`() {
+        val answers = mutableMapOf<String, String?>("010D" to "7E803410D10\r\r>", "2101" to "7EA0361017F\r\r>", "2130" to "NO DATA\r\r>")
+        val adapter = FakeAdapter(answers, onSpace = "STOPPED\r\r>")
+        val session = ready(adapter)
+        /** What asking for the speed sends. */
+        fun speed(): List<String> {
+            val before = adapter.sent.size
+            session.request("7E0", "010D")
+            return adapter.sent.drop(before)
+        }
+        val bare = listOf("010D")
+        val whole = listOf("ATSH7E0", "010D")
+        assertEquals("nothing is known yet", whole, speed())
+        assertEquals(bare, speed())
+        session.request("7E2", "2101")
+        assertEquals("another ECU", whole, speed())
+        session.requestFiltered("7B0", "2103")
+        assertEquals("a filtered one", whole, speed())
+        session.requestBehind750("2A", "2130")
+        assertEquals("behind 750", whole, speed())
+        session.listen("620", 5)
+        assertEquals("listening leaves it", bare, speed())
+        session.send("ATRV")
+        assertEquals("a question too", bare, speed())
+        session.send("ATSH7E2")
+        assertEquals("by hand", whole, speed())
+        session.send("ATZ")
+        session.send("ATCAF1")
+        assertEquals("a reset", whole, speed())
+        for ((what, answer) in mapOf("nobody" to "NO DATA\r\r>", "another ECU" to "7EA03410D10\r\r>", "a restart" to "ELM327 v2.1\r\r>", "a hang" to null)) {
+            answers["010D"] = answer
+            speed()
+            answers["010D"] = "7E803410D10\r\r>"
+            assertEquals("answered by $what", whole, speed())
+            assertEquals(bare, speed())
+        }
+    }
+
     @Test fun `concurrent requests keep header and payload together, one in flight`() {
         val adapter = FakeAdapter()
         val session = ready(adapter)

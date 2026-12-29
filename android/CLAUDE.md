@@ -21,6 +21,10 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 - `Candidates` remembers every `candidate` across restarts. Two refusals end it. Silence takes six tries over three days, and then it's asked once a week. One that hangs the adapter, drops the connection, or costs the speed rests for the day, and for good after three such days. It keys by the request's name, so a changed request starts over.
 - `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is twelve commands.
+- Proven candidates also fill the gaps between the fast requests. `Schedule.costMs` learns how long each takes, and one that wouldn't be done in time isn't asked. One too long for any
+  gap (behind 750) gets the careful slot once it's overdue. Order and measured pace: docs/architecture.md, "Pace". `PaceTest` guards both.
+- Only non-candidates get a last look when the car stops. There are over a hundred `once` candidates, and the car may be off soon.
+- `ElmSession.request` skips `ATSH` when the last answer proved that the header is still set. That's what makes room for the gaps. Any doubt sends it again.
 - `FaultCodes`: services 03 and 07 aren't in the catalog, since its signals can't express a list. Empty text only when the ECUs said "none". Silence gives no text, and a line in the log.
 - `TripMeter` works on every reading, before the store skips unchanged ones. The row is saved with each sample, and every 10 s without one, so a crash costs that much. Trips never get deleted.
 - Version 3 of the database added `last_values` and `parking`, filled from the samples and trips that were there. `StoreTest` has version 2 as it shipped.

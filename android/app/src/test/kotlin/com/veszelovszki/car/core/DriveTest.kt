@@ -63,7 +63,7 @@ class DriveTest {
         ${request("7E0", "0105", "medium", "standard", "coolant_c", 8, add = -40)},
         ${request("7E2", "2192", "medium", "tried", "hv_block_min_v", 16)},
         ${request("7C0", "2129", "slow", "tried", "fuel_l", 8)},
-        ${request("7E0", "2128", "once", "candidate", "odometer_km", 24)},
+        ${request("7E0", "2128", "once", "tried", "odometer_km", 24)},
         {"listen":"620","tier":"medium","status":"candidate","signals":[${signal("door_bits", 8, offset = 40)}]}
         ]}""",
     )
@@ -147,7 +147,7 @@ class DriveTest {
         assertEquals("", elm.filter)
     }
 
-    @Test fun `candidates run in motion too, and the odometer is read right after stopping`() {
+    @Test fun `the odometer is read in motion too, and right after stopping`() {
         open()
         speed = 50
         var stoppedAt = 0L
@@ -157,9 +157,7 @@ class DriveTest {
         }
         assertTrue("while driving", stored.any { it.second == "odometer_km" && it.third == 380_400.0 })
         assertTrue("after ${seconds - stoppedAt} s", seconds - stoppedAt < 16)
-        val trial = candidates.of(catalog.requests.first { "$it" == "7E0 2128" })
-        assertEquals(Verdict.answers, trial.verdict)
-        assertEquals("the last look before the stop counts too", 2 to 1, trial.answeredStill to trial.answeredMoving)
+        assertEquals("at connect, after stopping, and at the clean stop", 3, asked("2128"))
     }
 
     @Test fun `ignition off slows everything down, then lets the adapter go`() {
@@ -349,27 +347,27 @@ class DriveTest {
             log.clear()
             candidates = Candidates(log = { log += it })
             val captures = capturing(captures())
-            drive(seed, 900) { if (seconds % 90 < 60) 47 else 0 }
+            drive(seed, 1_200) { if (seconds % 90 < 60) 47 else 0 }
             assertEquals("$log", listOf(false, true), live)
             assertFalse(captures.isOff)
             assertTrue("${longestSpeedGap()} ms", longestSpeedGap() <= 2_000)
-            assertTrue("rpm ${asked("010C")}", asked("010C") > 400)
-            assertTrue("coolant ${asked("0105")}", asked("0105") > 75)
+            assertTrue("rpm ${asked("010C")}", asked("010C") > 550)
+            assertTrue("coolant ${asked("0105")}", asked("0105") > 100)
             for (request in realCatalog.requests.filter { it.isCandidate }) {
-                assertTrue("$request: ${candidates.of(request)}", candidates.of(request).tries >= 2)
+                assertTrue("$request", candidates.of(request).tries >= 1)
             }
             assertTrue(stored.any { it.second == "tire_pressures_raw" })
             val fuel = candidates.of(realCatalog.requests.first { "$it" == "7C0 2129" })
             assertEquals("two refusals are enough: $fuel", Verdict.refused to 2, fuel.verdict to fuel.refused)
-            assertEquals(fuel.tries, asked("2129"))
+            assertEquals(fuel.tries, elm.sent.count { it == "7C0" to "2129" })
             assertEquals("", elm.filter)
             store.close()
         }
     }
 
-    @Test fun `even a stop of 40 seconds asks for everything once`() {
+    @Test fun `one drive of eight minutes asks for everything once`() {
         open()
-        drive(1, 40) { 0 }
+        drive(1, 480) { 0 }
         for (request in realCatalog.requests.filter { it.isCandidate }) {
             assertTrue("$request", asked((request.ask as Ask.Query).command) > 0)
         }
@@ -381,7 +379,8 @@ class DriveTest {
         drive(1, 400) { 50 }
         val tires = realCatalog.requests.first { "$it" == "750/2A 2130" }
         assertEquals(1, candidates.of(tires).disturbed)
-        assertEquals(1, elm.sent.count { it.second == "ATCRA758" } - candidates.of(realCatalog.requests.first { "$it" == "750/2A 2116" }).tries)
+        val others = realCatalog.requests.filter { "$it".startsWith("750/2A") && it != tires }.sumOf { candidates.of(it).tries }
+        assertEquals(1, elm.sent.count { it.second == "ATCRA758" } - others)
         assertEquals(listOf(false, true), live)
         assertEquals("nothing left behind", "", elm.filter)
     }

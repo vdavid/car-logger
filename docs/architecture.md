@@ -19,12 +19,27 @@ The Android foreground service is the core. It works with the screen off, with n
   sends nothing. Bit offsets count from the frame's first data byte.
 - `tier`: `fast` (about 1 s), `medium` (10 s), `slow` (60 s), `once` (at connect, then every 5 minutes and just before a clean stop).
 - `status`: `standard` (service 01, defined by SAE), `verified` (value compared with this car), `tried` (this car answered it, and the value is
-  plausible but not compared), `candidate` (from another Prius, never answered here). All may run while driving. Candidates get a slot of their
-  own every two seconds, and the phone remembers how each did (android/CLAUDE.md).
+  plausible but not compared), `candidate` (from another Prius or the standard, never answered here). All may run while driving, see "Pace". The phone
+  remembers how each candidate did (android/CLAUDE.md).
 - `Signal`: `key` (snake_case with its unit, `odometer_km`), `name`, `unit`, `bit_offset`, `bit_length`, `signed`, `mul`, `div`, `add`,
   optional `min`/`max` (outside them the sample is dropped and logged), optional `map` (raw number to text), optional `null_raw`.
 - A `Signal` with `"raw": true` has only `key` and `name` besides: the whole answer as hex text (`A5A3A6A700`), for one we can't surely read yet.
+  At most 500 bytes, and longer ones are dropped. They're stored and uploaded, and never reach the page.
+- `record` (`"0B24"`) is for service 06, and required there: which of the answer's records to read, by test and unit ID. Bit offsets then count from the record's value.
 - Bit offsets count from the first data byte after the service and PID echo. Big-endian. Value = raw * mul / div + add.
+
+### Pace
+
+The adapter answers about four questions a second, and speed, rpm, and battery current take most of that. So the tiers are wishes, and the order decides:
+
+1. Speed, whenever it's due.
+2. A careful slot, about every two seconds, right after a good speed answer. Candidates that never answered go first, then the proven ones this drive didn't ask yet.
+3. Everything that isn't a candidate, the longest waiting first.
+4. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
+
+On a simulated copy of David's adapter (`PaceTest`), with all 176 candidates answering: the first try of all takes 8 minutes of driving. After that `medium` ones get a turn every
+26 s, `slow` ones every 3 minutes, and `once` ones every 15. Speed goes out every 1.1 s, rpm and current every 1.25 s. A candidate that proves useful becomes `tried` or
+`standard`, which gives it its full pace, and takes that from the others.
 
 `odometer_km` is the one signal that must never be wrong: it can't go down, and it can't jump by more than 700 km in a day.
 A reading that breaks either is kept as `odometer_km_rejected`.
@@ -36,6 +51,8 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 - `seq` rises by one per install and never repeats. `device` in the upload is a UUID made at install, since a reinstall starts `seq` over. `ts` is Unix milliseconds. Exactly one of `num` and `text`.
 - A trip starts at the first answer from the car and ends after five minutes without one.
 - The phone stores a value when it changes, and at least once a minute while it keeps arriving.
+- An hour of driving is about 12,500 samples (speed, rpm, and current are two thirds, raw answers one twentieth): 1.1 MB on the phone until the second upload,
+  1.4 MB of JSON per upload before gzip, 0.9 MB on the server.
 
 ## Server API
 
@@ -99,7 +116,7 @@ interface CarState {
 
 `adapter-only` means the adapter answers and the car doesn't (ignition off).
 After an app start, `odometer_km` holds the last accepted reading from earlier runs, with its real `ts`, so it shows as old. So do the charge, the fuel, and what
-Service checks (`LAST_VALUES` in `Store.kt`). No other signal does.
+Service checks (`LAST_VALUES` in `Store.kt`). No other signal does. Raw signals are left out of the state.
 
 **The parking spot never leaves the phone.** It's in the page's state only: the debug server's `STATE` has `parked` without it, and it's never a sample, a log line,
 or a capture. Two things tell others roughly where it is, both because David looks: the map's tiles come from OpenStreetMap, and directions open in a map app.

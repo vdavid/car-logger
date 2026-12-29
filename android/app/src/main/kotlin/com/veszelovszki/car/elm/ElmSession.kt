@@ -56,6 +56,12 @@ class ElmSession(
     /** Hex is refused until the adapter confirms `ATCAF1`. [CommandGate] says why. */
     private var formattingConfirmed = false
 
+    /**
+     * The header the adapter confirmed last, so asking the same ECU again needn't set it again. Null whenever that's in any doubt:
+     * after a reset, a setup by hand, a time-out, or a request that its ECU didn't answer.
+     */
+    private var header: String? = null
+
     /** Counts settings changed by hand since [initialize]. Not zero: the adapter isn't in its known state. */
     @Volatile var manualSetups = 0
         private set
@@ -84,18 +90,20 @@ class ElmSession(
     fun send(raw: String): ElmReply {
         val command = gate(raw)
         return lock.withLock {
-            if (command.startsWith("AT") && command !in questions) manualSetups++
-            exchange(command)
+            val isSetup = command.startsWith("AT") && command !in questions
+            if (isSetup) manualSetups++
+            exchange(command).also { if (isSetup) header = null }
         }
     }
 
-    /** Sets the header, then sends, with no other caller in between. The header stays set afterwards. */
+    /** Sets the header, unless it's set already, then sends, with no other caller in between. The header stays set afterwards. */
     fun request(header: String, hex: String): ElmReply {
         val setHeader = gate("ATSH$header")
         val command = gate(hex)
         return lock.withLock {
-            setUp(setHeader)
-            exchange(command)
+            if (setHeader != "ATSH${this.header}") setUp(setHeader)
+            // Only an answer from the right ECU proves that the header is still there: the adapter may have restarted by itself.
+            exchange(command).also { reply -> if (reply.lines.none { it.startsWith(answerId(header)) }) this.header = null }
         }
     }
 
@@ -110,7 +118,10 @@ class ElmSession(
         return lock.withLock { undoing(listOf(restore)) { setups.forEach(::setUp); exchange(command) } }
     }
 
-    private fun receiveFilter(header: String) = "ATCRA%03X".format(header.toInt(16) + 8)
+    private fun receiveFilter(header: String) = "ATCRA" + answerId(header)
+
+    /** A header of six digits has no such ID, so it never counts as known. */
+    private fun answerId(header: String) = "%03X".format(header.toInt(16) + 8)
 
     private fun setUp(command: String) {
         val reply = exchange(command)
@@ -273,6 +284,8 @@ class ElmSession(
         val isAt = command.startsWith("AT")
         if (!isAt && !formattingConfirmed) refuse(command, "send ATCAF1 first, the adapter was reset")
         if (command in resets) formattingConfirmed = false
+        val known = header
+        header = null // Until the reply is here and makes sense, whatever happens.
 
         received.clear()
         onEvent(ElmEvent.Request(command))
@@ -292,6 +305,11 @@ class ElmSession(
         onEvent(ElmEvent.Response(reply))
 
         if (command == "ATCAF1" && reply.isOk) formattingConfirmed = true
+        header = when {
+            !complete || command in resets -> null
+            command.startsWith("ATSH") -> command.drop(4).takeIf { reply.isOk }
+            else -> known.takeIf { !isAt || reply.isOk }
+        }
         if (!complete) resync()
         return reply
     }
