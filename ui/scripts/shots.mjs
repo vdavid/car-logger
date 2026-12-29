@@ -1,6 +1,6 @@
 // Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [shot ...]`.
 // A shot is `scene@screen+action`: without `@screen` the app picks it. Actions: `settings` opens them, `software` opens their Software page, `tap` taps the car
-// (Energy's close-up), `first` opens the newest trip that ended, `fuel` switches Trips to Fuel, `rest` unfolds Service's other maintenance, `log` shows the
+// (Energy's close-up), `first` opens the newest trip that ended, `fuel` switches Trips to Fuel, `costs` opens its cost per km (`costtires`, `costparking`: with that part unfolded, `costyears`: at the end), `rest` unfolds Service's other maintenance, `log` shows the
 // whole service log, `inside` switches Car to its inside, and `readings` opens All readings, `row` with one row and one group's raw answers unfolded, `find` with a search.
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -25,7 +25,7 @@ const all = [
 	'energy-standing@energy energy-electric@energy energy-engine@energy energy-engine-charging@energy energy-both@energy',
 	'energy-braking@energy energy-coasting@energy energy-warming-up@energy energy-standing-charging@energy energy-stale@energy',
 	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-driving+settings settings-trouble+settings',
-	'crm-due@service crm-due@service+rest crm-fine@service crm-long@service+log crm-quiet@service+log crm-old@service crm-old@trips+fuel crm-due@trips crm-due@trips+fuel',
+	'crm-due@service crm-due@service+rest crm-fine@service crm-long@service+log crm-quiet@service+log crm-old@service crm-old@trips+fuel crm-due@trips crm-due@trips+fuel crm-due@trips+costs crm-due@trips+costtires crm-due@trips+costparking crm-due@trips+costyears',
 	'living-parked living-parked+inside living-open living-open+inside living-window living-old-tires living-parked@energy road-left road-lamps road-belt road-belts',
 	'sign-limit sign-over sign-all sign-no-overtaking',
 	'living-parked@service living-parked@service+readings living-parked@service+row living-parked@service+find',
@@ -69,6 +69,14 @@ for (const [shape, width, height] of [
 		if (action === 'software') await page.getByRole('button', { name: 'Software' }).click();
 		if (action === 'first') await page.locator('.trip').first().click();
 		if (action === 'fuel') await page.getByRole('button', { name: 'Fuel', exact: true }).click();
+		if (action?.startsWith('cost')) {
+			await page.getByRole('button', { name: 'Fuel', exact: true }).click();
+			await page.getByRole('button', { name: 'Cost per km' }).click();
+			if (action === 'costtires') await page.getByRole('button', { name: 'Tires' }).click();
+			if (action === 'costparking') await page.getByRole('button', { name: 'Parking' }).click();
+			if (action === 'costyears')
+				await page.locator('dialog').evaluate((dialog) => dialog.scrollTo(0, 9999));
+		}
 		if (action === 'rest') await page.getByRole('button', { name: 'Everything else' }).click();
 		if (action === 'log') {
 			await page.getByRole('button', { name: 'Show all' }).click();

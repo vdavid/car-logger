@@ -7,6 +7,7 @@
 		money,
 		type CrmCar
 	} from '../logic/crm';
+	import { breakdownOf } from '../logic/costs';
 	import { number } from '../logic/format';
 	import { consumptionPoints, priceScale, scaleColor, scaleOf } from '../logic/fuel';
 	import FuelChart from './FuelChart.svelte';
@@ -14,7 +15,12 @@
 	import More from './More.svelte';
 	import Row from './Row.svelte';
 
-	let { car, age }: { car: CrmCar; age?: string } = $props();
+	interface Props {
+		car: CrmCar;
+		age?: string;
+		oncosts: (currency: string) => void;
+	}
+	let { car, age, oncosts }: Props = $props();
 	const first = 5;
 	let all = $state(false);
 	const shown = $derived(all ? car.fuelings : car.fuelings.slice(0, first));
@@ -38,17 +44,24 @@
 			<h1>{number(car.consumption, 1)}<span>l/100 km</span></h1>
 			<p class="quiet">on average, from the fuel log</p>
 		{/if}
-		<dl>
-			{#each car.perKm as cost (cost.currency)}
-				<Row
-					label="Cost per km"
-					value={money(cost.total, cost.currency, 2)}
-					note={cost.fuel === undefined
-						? undefined
-						: `${money(cost.fuel, cost.currency, 2)} of it for fuel`}
-				/>
-			{/each}
-		</dl>
+		{#each car.perKm as cost (cost.currency)}
+			{const value = $derived(money(cost.total, cost.currency, 2))}
+			{const note = $derived(
+				cost.fuel === undefined ? undefined : `${money(cost.fuel, cost.currency, 2)} of it for fuel`
+			)}
+			{#if breakdownOf(car, cost.currency)}
+				<button class="cost" onclick={() => oncosts(cost.currency)}>
+					<span>Cost per km</span>
+					<b>{value}</b>
+					<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+						<path d="M9 5l7 7-7 7" />
+					</svg>
+					{#if note}<small>{note}</small>{/if}
+				</button>
+			{:else}
+				<dl><Row label="Cost per km" {value} {note} /></dl>
+			{/if}
+		{/each}
 		{#if points.length > 2}
 			<Heading text="Consumption over time" />
 			<FuelChart {points} {scale} />
@@ -140,6 +153,40 @@
 		padding-bottom: 18px;
 		color: var(--quiet);
 		font-size: 19px;
+	}
+	.cost {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto 22px;
+		align-items: center;
+		gap: 0 10px;
+		width: 100%;
+		min-height: 64px;
+		padding: 12px 0;
+		border-top: 1px solid var(--line);
+		border-radius: 0;
+		background: none;
+		color: var(--ink);
+		font-weight: 400;
+		text-align: left;
+	}
+	.cost span,
+	.cost small {
+		color: var(--quiet);
+	}
+	.cost b {
+		grid-column: 2;
+		font-size: 19px;
+	}
+	.cost small {
+		grid-column: 1 / 3;
+		font-size: 15px;
+	}
+	.cost svg {
+		fill: none;
+		stroke: var(--quiet);
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 	.age {
 		padding-bottom: 8px;

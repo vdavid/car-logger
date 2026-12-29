@@ -67,7 +67,8 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 		km_estimated: i % 4 === 2,
 		category: i === 1 ? 'legal/inspection' : `service/${kinds[i % kinds.length]}`,
 		comment: comments ? words[i % words.length] : undefined,
-		cost: i === 2 ? 0 : i % 5 === 4 ? undefined : 180.5 + ((i * 737) % 4100),
+		// A former owner's have none.
+		cost: i === 2 ? 0 : i % 5 === 4 || i > 13 ? undefined : 180.5 + ((i * 737) % 4100),
 		currency: 'SEK'
 	}));
 	const fuelings = Array.from({ length: 70 }, (_, i) => {
@@ -87,6 +88,28 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 		};
 	});
 	const year = new Date(now).getFullYear();
+	/** Paid once a year, or over the year, and only as sums on the phone. */
+	const others = [0, 1, 2].flatMap((ago) =>
+		[
+			['legal/insurance', 2900 + ago * 160],
+			['legal/vehicle tax', 420],
+			['usage/parking', 2100 - ago * 300],
+			['usage/parking penalty', ago === 1 ? 900 : 0],
+			['usage/toll', 380 + ago * 25],
+			['cleaning/car wash', 1150]
+		].map(([category, amount]) => ({ on: `${year - ago}-01-01`, category, amount }))
+	) as { on: string; category: string; amount: number }[];
+	const paid = [
+		...others,
+		...service.map(({ on, category, cost }) => ({ on, category, amount: cost ?? 0 })),
+		...fuelings.map(({ on, total }) => ({ on, category: 'fuel', amount: total ?? 0 }))
+	].filter(({ amount }) => amount);
+	const sum = (from: typeof paid) =>
+		Math.round(from.reduce((all, { amount }) => all + amount, 0) * 100) / 100;
+	const fuelOf = (from: typeof paid) => sum(from.filter(({ category }) => category === 'fuel'));
+	const km = [14_800, 16_100, 9200];
+	const driven = km.reduce((all, one) => all + one);
+	const perKm = (amount: number) => Math.round((amount / driven) * 1000) / 1000;
 	return {
 		generated_at: new Date(now).toISOString(),
 		odometer: { km: 380_123, estimated: true, read_on: on(-1) },
@@ -95,38 +118,24 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 		fuelings,
 		summary: {
 			consumption: 5.4,
-			per_km: [{ currency: 'SEK', total: 2.1, fuel: 0.97 }],
-			categories: [
-				['fuel', 41_000],
-				['insurance', 11_200],
-				['service/tires', 8400],
-				['tax', 3600],
-				['service/oil change', 2950.5],
-				['parking', 840]
-			].map(([category, amount]) => ({ category, amount, currency: 'SEK' })),
-			years: [
-				{
-					year: `${year - 2}`,
-					km: 9200,
-					liters: 505,
-					consumption: 5.5,
-					costs: [{ currency: 'SEK', total: 21_300, fuel: 9100 }]
-				},
-				{
-					year: `${year - 1}`,
-					km: 16_100,
-					liters: 870,
-					consumption: 5.4,
-					costs: [{ currency: 'SEK', total: 33_400, fuel: 15_600 }]
-				},
-				{
-					year: `${year}`,
-					km: 14_800,
-					liters: 785,
-					consumption: 5.3,
-					costs: [{ currency: 'SEK', total: 29_800, fuel: 14_100 }]
-				}
-			]
+			per_km: [{ currency: 'SEK', total: perKm(sum(paid)), fuel: perKm(fuelOf(paid)) }],
+			categories: [...new Set(paid.map(({ category }) => category))]
+				.map((category) => ({
+					category,
+					amount: sum(paid.filter((it) => it.category === category)),
+					currency: 'SEK'
+				}))
+				.sort((a, b) => b.amount - a.amount),
+			years: [2, 1, 0].map((ago) => {
+				const from = paid.filter(({ on }) => on.startsWith(`${year - ago}`));
+				return {
+					year: `${year - ago}`,
+					km: km[ago],
+					liters: km[ago] * 0.054,
+					consumption: 5.3 + ago * 0.1,
+					costs: [{ currency: 'SEK', total: sum(from), fuel: fuelOf(from) }]
+				};
+			})
 		}
 	};
 }

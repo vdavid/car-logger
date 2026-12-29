@@ -244,6 +244,36 @@ if (!(await page.locator('nav [aria-current]').innerText()).includes('Service'))
 	problems.push('The notification doesn’t lead to Service');
 await send('live', driving);
 
+// The cost per km opens a page with its parts, and Back closes it.
+await send('adapter-only');
+await page.evaluate(() =>
+	window.car.receiveCrm({
+		fetchedAt: Date.now(),
+		car: {
+			service: [{ on: '2026-01-02', category: 'service/tires', cost: 400, currency: 'SEK' }],
+			fuelings: [{ on: '2026-01-02', liters: 30, total: 600, currency: 'SEK' }],
+			summary: {
+				per_km: [{ currency: 'SEK', total: 2, fuel: 1.2 }],
+				categories: [
+					{ category: 'fuel', amount: 600, currency: 'SEK' },
+					{ category: 'service/tires', amount: 400, currency: 'SEK' }
+				],
+				years: [{ year: '2026', km: 500, costs: [{ currency: 'SEK', total: 1000, fuel: 600 }] }]
+			}
+		}
+	})
+);
+await page.locator('nav').getByRole('button', { name: 'Trips' }).click();
+await page.getByRole('button', { name: 'Fuel', exact: true }).click();
+await page.getByRole('button', { name: 'Cost per km' }).click();
+await page.getByRole('button', { name: 'Tires' }).click();
+if (!(await has('0.80 kr')) || !(await has('since 2026')))
+	problems.push('The cost per km has no parts');
+await page.evaluate(() => window.car.back());
+await page.waitForTimeout(100);
+if (await page.locator('dialog').count()) problems.push('Back leaves the cost per km open');
+await send('live', driving);
+
 // All readings: only once the phone said what the signals are, only while parked, and Back closes it.
 const all = page.getByRole('button', { name: 'All readings' });
 await page.evaluate(() =>

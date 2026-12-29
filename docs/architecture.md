@@ -264,4 +264,4 @@ More optional keys, none of them confirmed on the car yet:
 - `wiper_front`, `wiper_rear`: `on`, `off`.
 - `set_c`, `seat_heat_fl_c`, `seat_heat_fr_c`.
 
-An open trip and All readings also send `settingsOpen(true)`, so Android's Back closes them. The Software page sends nothing: the settings under it are still open.
+An open trip, the cost per km, and All readings also send `settingsOpen(true)`, so Android's Back closes them. The Software page sends nothing: the settings under it are still open.
