@@ -8,6 +8,7 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
 - `server/`: the Go backend with SQLite, on the NAS. Takes uploads, answers reads.
 - `scripts/car.sh`: asks the running app things, for trying requests on the real car.
 - `catalog/signals.json`: every signal: how to ask for it, how to decode it, and whether it's verified on this car.
+- [docs/specs/living-car.md](docs/specs/living-car.md): the design for showing every sensor on the 3D model, and the screens around it.
 - [docs/architecture.md](docs/architecture.md): the contracts between the pieces. **Read it before changing any of them.**
 
 ## Rules
