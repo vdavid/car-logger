@@ -20,14 +20,25 @@ sealed interface GateResult {
  *   tire pressure and body ECUs behind header 750. Neither is a valid length byte of a single frame, so any other ECU ignores
  *   the frame. Only [ElmSession.requestBehind750] may use it.
  * - `ATWM`, `ATPP`, and protocols A–C also reach raw or reformatted sending. They stay out.
+ *
+ * Service 06 reads the stored results of the car's self-tests. It starts none: services 05 and 08 would, and they're out. It can't turn
+ * into something else in any state that the list above leaves reachable:
+ * - With `ATCAF1`, the adapter puts the length in front, so 06 is always the service. Only `ATCAF0` would make it a length, with
+ *   the self-test's number as the service: `0604` would clear fault codes, exactly as `0104` would.
+ * - With `ATCEA2A` or `ATCEA40`, the frame is `2A 02 06 ..` or `40 02 06 ..`. An ECU that doesn't expect the extra byte sees a stray
+ *   consecutive frame or an unknown frame type, and drops it, whatever follows.
+ * - An adapter that swallows the first character would get `601`, which asks for nothing. Swallowing two would leave the number alone.
+ *   [ElmSession] never sends to a busy adapter, which is what prevents both. As a second lock, 06 takes exactly one self-test,
+ *   and never number 04, whose digits are a whole command that clears fault codes, or 08, the service that runs tests.
  */
 object CommandGate {
-    private val readOnlyServices = setOf("01", "02", "03", "07", "09", "0A", "21", "22")
+    private val readOnlyServices = setOf("01", "02", "03", "06", "07", "09", "0A", "21", "22")
 
     /** A single CAN frame carries at most seven payload bytes. */
     private const val MAX_HEX_DIGITS = 14
 
     private val hex = Regex("[0-9A-F]+")
+    private val selfTest = Regex("06(?!04|08)[0-9A-F]{2}")
 
     private val atCommands = listOf(
         // Init, identify, and voltage
@@ -67,6 +78,7 @@ object CommandGate {
             command.length % 2 != 0 -> GateResult.Refused("odd number of hex digits")
             command.take(2) !in readOnlyServices ->
                 GateResult.Refused("service ${command.take(2)} is not read-only")
+            command.startsWith("06") && !selfTest.matches(command) -> GateResult.Refused("06 takes one self-test, and not 04 or 08")
             command.length > MAX_HEX_DIGITS -> GateResult.Refused("longer than seven bytes")
             else -> GateResult.Allowed(command)
         }

@@ -160,7 +160,7 @@ class FakeElm(
                 say("OK\r\r>")
             }
             else -> {
-                check(command.take(2) in setOf("01", "02", "03", "07", "09", "0A", "21", "22")) { "not read-only: $command" }
+                check(command.take(2) in setOf("01", "02", "03", "06", "07", "09", "0A", "21", "22")) { "not read-only: $command" }
                 val isFalse = davids?.isFalseNoData() == true
                 val ecu = if (subAddress.isEmpty()) header else "$header/$subAddress"
                 val lines = if (isFalse) null else car(ecu, command)?.let { frames(header, it, subAddress) }

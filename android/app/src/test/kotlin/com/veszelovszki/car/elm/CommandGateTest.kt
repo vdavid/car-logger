@@ -12,16 +12,21 @@ class CommandGateTest {
         assertTrue("should refuse '$raw'", CommandGate.check(raw) is GateResult.Refused)
 
     @Test fun `allows read-only services`() =
-        listOf("0100", "020C00", "03", "07", "0902", "0A", "2101", "22F190").forEach { allowed(it) }
+        listOf("0100", "020C00", "03", "0600", "06A2", "07", "0902", "0A", "2101", "22F190").forEach { allowed(it) }
 
     @Test fun `refuses every other service, with and without data`() {
-        val readOnly = setOf(0x01, 0x02, 0x03, 0x07, 0x09, 0x0A, 0x21, 0x22)
+        val readOnly = setOf(0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0A, 0x21, 0x22)
         for (service in (0..0xFF) - readOnly) {
             val hex = "%02X".format(service)
             refused(hex)
             refused(hex + "01")
             refused(hex.lowercase())
         }
+    }
+
+    @Test fun `service 06 reads one self-test at a time, and none that looks like a service that changes something`() {
+        for (test in (0..0xFF) - setOf(0x04, 0x08)) allowed("06%02X".format(test))
+        listOf("06", "0604", "0608", "06 04", "060100", "0601A2", "06A2040000").forEach(::refused)
     }
 
     @Test fun `normalizes spacing and case`() {
