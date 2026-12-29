@@ -99,7 +99,7 @@ const real: Values = {
 	fuel_trim_long_pct: 3.1,
 	outside_c: 4,
 	battery_12v: 14.65,
-	odometer_km: 380_123,
+	odometer_km: 123_123,
 	hv_soc_pct: 45,
 	hv_current_a: 2.1,
 	hv_block_min_v: 25.57,
@@ -111,7 +111,7 @@ const real: Values = {
 };
 /** The same with everything the contract knows, as if we'd found it all. */
 const ready: Values = { ...real, gear: 'P', fuel_pct: 64 };
-const kmOnly: Values = { odometer_km: 380_123 };
+const kmOnly: Values = { odometer_km: 123_123 };
 /** What we may learn to read one day. */
 const everything: Values = {
 	...ready,
@@ -141,7 +141,7 @@ const closed: Values = Object.fromEntries(openings.map(({ key }) => [key, 'close
 const trip = (now: number, t: number, km: number) => ({
 	id: 'sim',
 	startedAt: now - 12 * minute - t * 1000,
-	startKm: 380_123 - km
+	startKm: 123_123 - km
 });
 
 /** One city block, over and over: pull away on the battery, engine joins, cruise, brake, red light. */
@@ -225,7 +225,7 @@ export function simTrips(now: number, running: boolean): TripSummary[] {
 		[218, 16, 8, 0.66],
 		[290, 25, 14, 0.52]
 	];
-	let endKm = 380_123 - 6;
+	let endKm = 123_123 - 6;
 	const trips = past.map(([hours, minutes, km, electric], i): TripSummary => {
 		const startedAt = now - hours * hour;
 		const movingMs = minutes * minute * 0.82;
@@ -249,8 +249,8 @@ export function simTrips(now: number, running: boolean): TripSummary[] {
 		{
 			id: 'sim',
 			startedAt: now - 12 * minute,
-			startKm: 380_117,
-			endKm: 380_123,
+			startKm: 123_117,
+			endKm: 123_123,
 			maxKmh: 58,
 			movingMs: 9 * minute,
 			electricMs: 6 * minute,
@@ -347,7 +347,7 @@ export const scenes: Record<string, SceneMaker> = {
 				hv_current_a: t < 3 ? 6 : -18,
 				hv_soc_pct: 47
 			},
-			{ trip: { id: 'sim', startedAt: now - t * 1000, startKm: 380_123 } }
+			{ trip: { id: 'sim', startedAt: now - t * 1000, startKm: 123_123 } }
 		),
 	...Object.fromEntries(
 		Object.entries(energies).map(([state, values]): [string, SceneMaker] => [
@@ -552,7 +552,7 @@ export const scenes: Record<string, SceneMaker> = {
 				rpm: 2350 + 80 * Math.sin(t / 5),
 				hv_current_a: 24 * Math.sin(t / 9),
 				coolant_c: 88,
-				odometer_km: 380_123 + Math.floor(t / 32)
+				odometer_km: 123_123 + Math.floor(t / 32)
 			},
 			{ trip: trip(now, t, 41) }
 		),

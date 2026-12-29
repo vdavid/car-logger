@@ -19,14 +19,14 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 	const fine = [
 		item('brake fluid', 'ok', 'calm', {
 			action: 'replace',
-			last: { on: on(-300), km: 366_000 },
+			last: { on: on(-300), km: 109_000 },
 			next: { on: on(430), days_left: 430 },
 			cost_estimate: 900
 		}),
 		item('engine air filter', 'ok', 'calm', {
 			action: 'replace',
-			last: { on: on(-200), km: 370_000, km_estimated: true },
-			next: { on: on(500), on_estimated: true, km: 400_000, days_left: 500, km_left: 19_877 },
+			last: { on: on(-200), km: 113_000, km_estimated: true },
+			next: { on: on(500), on_estimated: true, km: 143_000, days_left: 500, km_left: 19_877 },
 			cost_estimate: 250
 		}),
 		item('spark plugs', 'no_record', 'calm', { action: 'replace', cost_estimate: 2000 }),
@@ -34,20 +34,20 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 	];
 	const urgent = [
 		item('inspection', 'overdue', 'bad', {
-			last: { on: on(-436), km: 361_000 },
+			last: { on: on(-436), km: 104_000 },
 			next: { on: on(-12), days_left: -12 },
 			cost_estimate: 600
 		}),
 		item('oil change', 'soon', 'warn', {
 			action: 'replace',
-			last: { on: on(-340), km: 365_700 },
-			next: { on: on(20), on_estimated: true, km: 380_700, days_left: 20, km_left: 577 },
+			last: { on: on(-340), km: 108_700 },
+			next: { on: on(20), on_estimated: true, km: 123_700, days_left: 20, km_left: 577 },
 			cost_estimate: 1500
 		}),
 		item('hybrid battery fan filter', 'soon', 'warn', {
 			action: 'check',
-			last: { on: on(-355), km: 365_000, km_estimated: true },
-			next: { on: on(10), days_left: 10, km: 390_000, km_left: 9877 },
+			last: { on: on(-355), km: 108_000, km_estimated: true },
+			next: { on: on(10), days_left: 10, km: 133_000, km_left: 9877 },
 			cost_estimate: 0
 		})
 	];
@@ -63,7 +63,7 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 	const kinds = ['oil change', 'tires', 'brakes', 'wipers', 'cabin filter', 'wheel alignment'];
 	const service = Array.from({ length: long ? 170 : 14 }, (_, i) => ({
 		on: on(-20 - i * 47),
-		km: i === 3 ? undefined : 379_000 - i * 1900,
+		km: i === 3 ? undefined : 122_000 - i * 700,
 		km_estimated: i % 4 === 2,
 		category: i === 1 ? 'legal/inspection' : `service/${kinds[i % kinds.length]}`,
 		comment: comments ? words[i % words.length] : undefined,
@@ -78,7 +78,7 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 		const cold = Math.cos((month / 12) * 2 * Math.PI);
 		return {
 			on: on(-6 - i * 13),
-			km: 379_800 - i * 610,
+			km: 122_800 - i * 610,
 			km_estimated: i % 6 === 5,
 			liters,
 			price_per_liter: i === 4 ? undefined : price,
@@ -112,7 +112,7 @@ function answer(now: number, { due = true, long = false, comments = true } = {})
 	const perKm = (amount: number) => Math.round((amount / driven) * 1000) / 1000;
 	return {
 		generated_at: new Date(now).toISOString(),
-		odometer: { km: 380_123, estimated: true, read_on: on(-1) },
+		odometer: { km: 123_123, estimated: true, read_on: on(-1) },
 		maintenance: due ? [...urgent, ...fine] : fine,
 		service,
 		fuelings,
