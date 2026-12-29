@@ -1,6 +1,6 @@
 # Credits
 
-Licenses checked at their source on 2026-12-28.
+Licenses checked at their source on 2026-12-28, and the icons' and the shipped libraries' on 2026-12-29. The app shows the main ones under Settings > Acknowledgements.
 
 ## What's licensed how
 
@@ -23,7 +23,14 @@ Changes:
 - Doors, tailgate, and hood cut free, so they open
 - The parts of the hybrid system you see inside the glass car aren't from the model. Our own code draws them.
 
-The app shows this credit in its settings. If you reuse the model, show it too.
+The app shows this credit under Settings > Acknowledgements. If you reuse the model, show it too.
+
+## The icons
+
+Only the ones the app uses are here, as path data in `ui/src/icons.json`. `ui/scripts/icons.mjs` lists them and fetches them.
+
+- **[Tabler Icons](https://github.com/tabler/tabler-icons)** 3.62.0 by Paweł Kuna, [MIT](ui/src/licenses/tabler-icons.txt). Most of the icons. The app draws them with a slightly thinner line.
+- **[Material Design Icons](https://pictogrammers.com/library/mdi/)** 7.4.47 by [Pictogrammers](https://pictogrammers.com), [Apache 2.0](ui/src/licenses/pictogrammers.txt) ([full text](ui/src/licenses/apache-2.0.txt)). Dashboard symbols, and a few more that only cars have. The app mirrors the fog light for the rear one.
 
 ## The font and the road signs
 
@@ -55,4 +62,4 @@ If you share your own copy of the app, change its User-Agent in `MapTiles.kt` to
 
 ## Built with
 
-[three.js](https://threejs.org), [Svelte](https://svelte.dev), [Vite](https://vite.dev), [glTF Transform](https://gltf-transform.dev), [meshoptimizer](https://github.com/zeux/meshoptimizer), AndroidX, Google Play services, and SQLite. They're fetched at build time, each under its own license. `android/gradlew` and its wrapper are Gradle's (Apache 2.0).
+[three.js](https://threejs.org), [Svelte](https://svelte.dev), [Vite](https://vite.dev), [glTF Transform](https://gltf-transform.dev), [meshoptimizer](https://github.com/zeux/meshoptimizer), AndroidX, Kotlin and its coroutines, Google Play services, and SQLite. They're fetched at build time, each under its own license. What ships in the app is in its acknowledgements, with the license texts in `ui/src/licenses/`. `android/gradlew` and its wrapper are Gradle's (Apache 2.0).

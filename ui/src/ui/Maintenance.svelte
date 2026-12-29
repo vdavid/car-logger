@@ -11,6 +11,8 @@
 		type Item
 	} from '../logic/crm';
 	import { number } from '../logic/format';
+	import { maintenanceIcon } from '../logic/icons';
+	import Icon from './Icon.svelte';
 	import Heading from './Heading.svelte';
 	import More from './More.svelte';
 
@@ -38,7 +40,8 @@
 {/snippet}
 
 {#snippet row(item: Item, isDue = false)}
-	<li>
+	<li class="marked">
+		<Icon name={maintenanceIcon(item.name)} />
 		<b class={{ dot: attention.dots.includes(item.id) }}>{itemName(item)}</b>
 		<!-- The CRM decides what's worth a color. -->
 		<span class={item.tone}>{itemText(item, car, now)}</span>
@@ -52,7 +55,8 @@
 {/snippet}
 
 {#snippet asleep(item: Item)}
-	<li>
+	<li class="marked">
+		<Icon name={maintenanceIcon(item.name)} />
 		<b class="calm">{itemName(item)}</b>
 		<span class="calm">{itemText(item, car, now)}</span>
 		<div class="more">

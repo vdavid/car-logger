@@ -5,6 +5,7 @@
 	import { clockTime, dayName } from '../logic/trips';
 	import { lowVolts, normalTrim, spreadOf, trimText, wideSpread } from '../logic/troubles';
 	import { copyAge } from '../logic/crm';
+	import Icon from '../ui/Icon.svelte';
 	import Maintenance from '../ui/Maintenance.svelte';
 	import Row from '../ui/Row.svelte';
 	import ServiceLog from '../ui/ServiceLog.svelte';
@@ -75,6 +76,7 @@
 			{#if bad || clean}
 				<Row
 					label="Fault codes"
+					icon="engine"
 					value={summary.bad ? summary.text : named.length ? String(named.length) : 'None'}
 					warn={bad}
 					old={!bad && checkedAt !== undefined}
@@ -88,11 +90,12 @@
 						.join('. ')}
 				/>
 			{:else if cleared.kind !== 'missing'}
-				<Row label="Fault codes cleared" value="{numberOr(cleared)} km ago" />
+				<Row label="Fault codes cleared" icon="engine" value="{numberOr(cleared)} km ago" />
 			{/if}
 			{#if spread}
 				<Row
 					label="Battery blocks"
+					icon="battery-3"
 					value="{number(spread.volts, 2)} V apart"
 					warn={spread.wide && !spread.age}
 					old={!!spread.age}
@@ -112,6 +115,7 @@
 			{#if volts.kind !== 'missing'}
 				<Row
 					label="12 V battery"
+					icon="battery-automotive"
 					value="{numberOr(volts, 1)} V"
 					warn={weak}
 					old={volts.kind === 'old'}
@@ -122,6 +126,7 @@
 				<!-- No warning color until this car's normal is known. -->
 				<Row
 					label="Fuel mixture"
+					icon="droplet-half"
 					value={trimText(trim.num ?? 0)}
 					old={trim.kind === 'old'}
 					note={[
@@ -136,6 +141,7 @@
 			{/if}
 			<Row
 				label="Connection"
+				icon="bluetooth"
 				value={live.words.status}
 				note={live.car?.link.detail ??
 					(live.car ? lasting(live.now - live.car.link.since) : undefined)}
@@ -143,6 +149,7 @@
 			{#if sent}
 				<Row
 					label="Upload"
+					icon="cloud-up"
 					value={live.car?.upload.sending ? 'Sending now' : sent.main}
 					note={live.car?.upload.error ?? (sent.note ? capital(sent.note) : undefined)}
 				/>
@@ -156,14 +163,13 @@
 			/>
 		{/if}
 		{#if live.info && !live.driving}
-			<button class="all" onclick={onreadings}>
+			<button class="all marked" onclick={onreadings}>
+				<Icon name="list-search" />
 				All readings
-				<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-					<path d="M9 5l7 7-7 7" />
-				</svg>
+				<Icon name="chevron-right" />
 			</button>
 		{:else if live.info}
-			<p class="all">All readings</p>
+			<p class="all marked"><Icon name="list-search" />All readings</p>
 		{/if}
 	</div>
 </div>
@@ -190,6 +196,7 @@
 		font-size: 17px;
 	}
 	.all {
+		--icon-top: calc(50% - 11px);
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -204,13 +211,6 @@
 	}
 	p.all {
 		color: var(--quiet);
-	}
-	.all svg {
-		fill: none;
-		stroke: var(--quiet);
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 	.scale {
 		position: relative;

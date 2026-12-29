@@ -52,16 +52,7 @@ import { createPlates } from './plate';
 import modelUrl from '../../model/prius-plus.glb?url';
 
 /** What the model file says about its author. The license wants it shown. */
-export interface ModelCredit {
-	title?: string;
-	author?: string;
-	source?: string;
-	license?: string;
-	changes?: string;
-}
-
 export interface CarScene {
-	readonly credit: ModelCredit | null;
 	/** `same` keeps the car as big as it was, for a flight that starts from there. */
 	setSize(width: number, height: number, same?: boolean): void;
 	/** Hidden, nothing is drawn; coming back draws the current state once. */
@@ -425,7 +416,6 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		setSize(size.width, size.height);
 
 		return {
-			credit: (gltf.asset.extras as ModelCredit | undefined) ?? null,
 			setSize,
 			setVisible(next) {
 				visible = next;

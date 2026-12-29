@@ -10,6 +10,8 @@
 	import { breakdownOf } from '../logic/costs';
 	import { number } from '../logic/format';
 	import { consumptionPoints, priceScale, scaleColor, scaleOf } from '../logic/fuel';
+	import { kindIcon } from '../logic/icons';
+	import Icon from './Icon.svelte';
 	import FuelChart from './FuelChart.svelte';
 	import Heading from './Heading.svelte';
 	import More from './More.svelte';
@@ -53,9 +55,7 @@
 				<button class="cost" onclick={() => oncosts(cost.currency)}>
 					<span>Cost per km</span>
 					<b>{value}</b>
-					<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-						<path d="M9 5l7 7-7 7" />
-					</svg>
+					<i><Icon name="chevron-right" /></i>
 					{#if note}<small>{note}</small>{/if}
 				</button>
 			{:else}
@@ -73,7 +73,8 @@
 			<Heading text="Fuelings" />
 			<ul>
 				{#each shown as fueling, i (i)}
-					<li>
+					<li class="marked">
+						<Icon name="gas-station" />
 						<b>{number(fueling.liters, 1)} l</b>
 						{#if fueling.total !== undefined}
 							<b class="total">{money(fueling.total, fueling.currency)}</b>
@@ -125,7 +126,11 @@
 			<Heading text="Per category, so far" />
 			<dl>
 				{#each car.categories as { category, amount, currency }, i (i)}
-					<Row label={categoryName(category)} value={money(amount, currency)} />
+					<Row
+						label={categoryName(category)}
+						icon={kindIcon(category)}
+						value={money(amount, currency)}
+					/>
 				{/each}
 			</dl>
 		{/if}
@@ -170,6 +175,7 @@
 		text-align: left;
 	}
 	.cost span,
+	.cost i,
 	.cost small {
 		color: var(--quiet);
 	}
@@ -180,13 +186,6 @@
 	.cost small {
 		grid-column: 1 / 3;
 		font-size: 15px;
-	}
-	.cost svg {
-		fill: none;
-		stroke: var(--quiet);
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 	.age {
 		padding-bottom: 8px;
@@ -201,6 +200,7 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		align-items: baseline;
+		--icon-top: 17px;
 		gap: 2px 16px;
 		padding: 14px 0;
 		border-top: 1px solid var(--line);

@@ -80,6 +80,7 @@ export function install() {
 		fixLocation: log('fixLocation'),
 		openDirections: log('openDirections'),
 		openMapCredit: log('openMapCredit'),
+		openLink: (address) => console.info(`CarNative.openLink(${address})`),
 		openLog: log('openLog')
 	};
 	if (held !== undefined) return;

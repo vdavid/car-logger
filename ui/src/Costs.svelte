@@ -3,7 +3,9 @@
 	import { commentText, copyAge, money, type CrmCar } from './logic/crm';
 	import type { Crm } from './bridge';
 	import { number, plural } from './logic/format';
+	import { kindIcon } from './logic/icons';
 	import Heading from './ui/Heading.svelte';
+	import Icon from './ui/Icon.svelte';
 	import More from './ui/More.svelte';
 	import Row from './ui/Row.svelte';
 	import Sheet from './ui/Sheet.svelte';
@@ -32,9 +34,9 @@
 		amount > 0 && amount < 0.005 ? `Under ${money(0.01, currency, 2)}` : money(amount, currency, 2);
 	const percent = (share: number) =>
 		share > 0 && share < 0.005 ? 'under 1%' : `${number(share * 100)}%`;
-	/** From light to dark, by size. The rows have the same order and the same marks. */
+	/** From light to dark, by size. The rows have the same order and the same marks, so the darkest still has to read well as an icon. */
 	const shade = (i: number, count: number) =>
-		`color-mix(in oklab, #59656f ${count > 1 ? Math.round((i / (count - 1)) * 100) : 0}%, #e6edf2)`;
+		`color-mix(in oklab, #7d8a95 ${count > 1 ? Math.round((i / (count - 1)) * 100) : 0}%, #e6edf2)`;
 </script>
 
 {#snippet inside(part: CostPart)}
@@ -91,18 +93,12 @@
 						aria-expanded={opened === part.name}
 						onclick={() => toggle(part.name)}
 					>
-						<i style:background={shade(i, costs.parts.length)}></i>
+						<i style:color={shade(i, costs.parts.length)}>
+							<Icon name={kindIcon(part.name)} size={24} />
+						</i>
 						<span class="name">{part.name}</span>
 						<span class="value">{perKm(part.perKm)}</span>
-						<svg
-							class={{ open: opened === part.name }}
-							viewBox="0 0 24 24"
-							width="22"
-							height="22"
-							aria-hidden="true"
-						>
-							<path d="M5 9l7 7 7-7" />
-						</svg>
+						<b class={['more', { open: opened === part.name }]}><Icon name="chevron-down" /></b>
 						<span class="note">{sum(part.amount)}, {percent(part.share)}</span>
 					</button>
 					{#if opened === part.name}{@render inside(part)}{/if}
@@ -191,7 +187,7 @@
 	}
 	.part {
 		display: grid;
-		grid-template-columns: 14px minmax(0, 1fr) auto 22px;
+		grid-template-columns: 24px minmax(0, 1fr) auto 22px;
 		align-items: center;
 		align-content: center;
 		gap: 0 12px;
@@ -204,11 +200,6 @@
 		color: var(--ink);
 		font-weight: 400;
 		text-align: left;
-	}
-	.part i {
-		width: 14px;
-		height: 14px;
-		border-radius: 4px;
 	}
 	.name {
 		font-size: 19px;
@@ -223,12 +214,8 @@
 		color: var(--quiet);
 		font-size: 15px;
 	}
-	svg {
-		fill: none;
-		stroke: var(--quiet);
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
+	.more {
+		color: var(--quiet);
 	}
 	.open {
 		rotate: 180deg;

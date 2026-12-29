@@ -60,8 +60,8 @@
 		<div class="switch">
 			<Segments
 				options={[
-					{ value: 'trips', label: 'Trips' },
-					{ value: 'fuel', label: 'Fuel' }
+					{ value: 'trips', label: 'Trips', icon: 'route' },
+					{ value: 'fuel', label: 'Fuel', icon: 'gas-station' }
 				]}
 				chosen={view}
 				onchoose={show}
@@ -116,7 +116,9 @@
 			{#if trip}
 				{const electric = $derived(electricShare(trip))}
 				<article>
-					<button class="back" onclick={() => (opened = null)}><Icon name="back" />Trips</button>
+					<button class="back" onclick={() => (opened = null)}>
+						<Icon name="chevron-left" size={26} />Trips
+					</button>
 					<p class="day">{dayName(trip.startedAt, live.now)}, {clockSpan(trip).toLowerCase()}</p>
 					<h1>{lengthOf(trip) ?? timeOf(trip) ?? 'Trip'}</h1>
 					{#if electric !== undefined}
@@ -126,21 +128,35 @@
 						</div>
 					{/if}
 					<dl>
-						{#if timeOf(trip)}<Row label="Duration" value={timeOf(trip)!} />{/if}
-						{#if trip.movingMs > 0}<Row label="Moving" value={duration(trip.movingMs)} />{/if}
-						{#if trip.maxKmh}<Row label="Top speed" value="{number(trip.maxKmh)} km/h" />{/if}
+						{#if timeOf(trip)}<Row label="Duration" icon="clock" value={timeOf(trip)!} />{/if}
+						{#if trip.movingMs > 0}<Row
+								label="Moving"
+								icon="steering-wheel"
+								value={duration(trip.movingMs)}
+							/>{/if}
+						{#if trip.maxKmh}<Row
+								label="Top speed"
+								icon="gauge"
+								value="{number(trip.maxKmh)} km/h"
+							/>{/if}
 						{#if trip.fuelL !== undefined}<Row
 								label="Fuel"
+								icon="gas-station"
 								value="{number(trip.fuelL, 1)} l"
 							/>{/if}
 						{#if trip.socStart !== undefined && trip.socEnd !== undefined}
 							<Row
 								label={trip.running ? 'Battery so far' : 'Battery'}
+								icon="battery-3"
 								value="{number(trip.socStart)}% to {number(trip.socEnd)}%"
 							/>
 						{/if}
 						{#if trip.startKm !== undefined}
-							<Row label="Total at the start" value="{number(Math.floor(trip.startKm))} km" />
+							<Row
+								label="Total at the start"
+								icon="road"
+								value="{number(Math.floor(trip.startKm))} km"
+							/>
 						{/if}
 					</dl>
 				</article>

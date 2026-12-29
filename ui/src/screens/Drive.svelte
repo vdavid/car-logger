@@ -3,6 +3,7 @@
 	import type { Live } from '../live.svelte';
 	import { kilowatts } from '../logic/energy';
 	import { ageOf, numberOr } from '../logic/format';
+	import Icon from '../ui/Icon.svelte';
 	import Gears from '../ui/Gears.svelte';
 	import Notice from '../ui/Notice.svelte';
 	import PowerBar from '../ui/PowerBar.svelte';
@@ -42,10 +43,7 @@
 		<div class="troubles">
 			{#if live.belts}
 				<p class="belt">
-					<svg viewBox="0 0 40 40" aria-hidden="true">
-						<path d="M12 3h9v6h-9zM9 12h15l2 15H7zM5 27h23v8H5z" />
-						<path d="M35 4v17M32.5 21h5v6h-5z" />
-					</svg>
+					<Icon name="seatbelt" size={40} />
 					{live.belts}
 				</p>
 			{/if}
@@ -135,16 +133,6 @@
 		font-size: 24px;
 		font-weight: 600;
 		line-height: 1.15;
-	}
-	.belt svg {
-		flex: none;
-		width: 44px;
-		height: 44px;
-		fill: none;
-		stroke: currentcolor;
-		stroke-width: 2.4;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 	li {
 		padding: 10px 16px;

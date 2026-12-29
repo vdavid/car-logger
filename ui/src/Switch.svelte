@@ -1,14 +1,19 @@
 <script lang="ts">
+	import type { IconName } from './logic/icons';
+	import Icon from './ui/Icon.svelte';
+
 	interface Props {
 		label: string;
+		icon: IconName;
 		note: string;
 		on: boolean;
 		onchange: (on: boolean) => void;
 	}
-	let { label, note, on, onchange }: Props = $props();
+	let { label, icon, note, on, onchange }: Props = $props();
 </script>
 
-<label>
+<label class="marked">
+	<Icon name={icon} />
 	<span class="words">{label}<small>{note}</small></span>
 	<input
 		type="checkbox"
@@ -22,6 +27,7 @@
 	label {
 		display: flex;
 		align-items: center;
+		--icon-top: calc(50% - 11px);
 		gap: 20px;
 		min-height: 64px;
 		padding: 12px 0;

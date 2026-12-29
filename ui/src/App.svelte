@@ -1,14 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import Acknowledgements from './Acknowledgements.svelte';
 	import CarView from './car/CarView.svelte';
 	import type { Anchor } from './car/labels';
-	import type { ModelCredit } from './car/scene';
 	import { Live } from './live.svelte';
 	import { openness } from './logic/doors';
 	import { pictureOf } from './logic/energy';
 	import { hasInside } from './logic/inside';
 	import { choose, screenNames, type ScreenName } from './logic/navigate';
 	import { partNotes } from './logic/parts';
+	import type { IconName } from './logic/icons';
 	import Readings from './Readings.svelte';
 	import Car from './screens/Car.svelte';
 	import Drive from './screens/Drive.svelte';
@@ -21,9 +22,8 @@
 	import Icon from './ui/Icon.svelte';
 
 	const live = new Live();
-	let credit = $state.raw<ModelCredit | null>(null);
-	/** The Software page lies over the settings, so closing it shows them again. */
-	let settings = $state<'closed' | 'open' | 'software'>('closed');
+	/** The Software page and the acknowledgements lie over the settings, so closing them shows those again. */
+	let settings = $state<'closed' | 'open' | 'software' | 'acknowledgements'>('closed');
 	/** The trip whose details are open. */
 	let trip = $state<string | null>(null);
 	/** All readings lies over Service. */
@@ -48,8 +48,8 @@
 			},
 			receiveSignalInfo: (info) => (live.info = info),
 			back() {
-				if (settings === 'software') settings = 'open';
-				else if (settings === 'open') settings = 'closed';
+				if (settings === 'open') settings = 'closed';
+				else if (settings !== 'closed') settings = 'open';
 				else if (readings) readings = false;
 				else if (costs !== null) costs = null;
 				else trip = null;
@@ -93,6 +93,13 @@
 		trips: 'Trips',
 		service: 'Service'
 	};
+	const icons: Record<ScreenName, IconName> = {
+		drive: 'steering-wheel',
+		car: 'car',
+		energy: 'bolt',
+		trips: 'route',
+		service: 'tool'
+	};
 	function open(name: ScreenName) {
 		trip = null;
 		live.choose(name);
@@ -127,9 +134,9 @@
 	let places = $state.raw<Anchor[]>([]);
 </script>
 
+<!-- The credit of its model is in the acknowledgements. -->
 <CarView
 	bind:this={view}
-	bind:credit
 	{pose}
 	state={live.life}
 	road={live.road}
@@ -146,7 +153,7 @@
 	<header>
 		<p class={['status', { live: live.phase === 'live' }]}>{live.words.status}</p>
 		<button class="cog" aria-label="Settings" onclick={() => (settings = 'open')}>
-			<Icon name="cog" />
+			<Icon name="settings" size={26} />
 		</button>
 	</header>
 
@@ -167,7 +174,7 @@
 	<nav>
 		{#each screenNames as name (name)}
 			<button aria-current={screen === name ? 'page' : undefined} onclick={() => open(name)}>
-				<Icon {name} />
+				<Icon name={icons[name]} size={26} />
 				{names[name]}
 				{#if name === 'service' && (live.troubles.length || live.attention.dots.length)}<i></i>{/if}
 			</button>
@@ -191,13 +198,16 @@
 		crm={live.crm}
 		now={live.now}
 		driving={live.driving}
-		{credit}
 		onsoftware={() => (settings = 'software')}
+		onacknowledgements={() => (settings = 'acknowledgements')}
 		onclose={() => (settings = 'closed')}
 	/>
 {/if}
 {#if settings === 'software' && live.car}
 	<Software app={live.car.app} onclose={() => (settings = 'open')} />
+{/if}
+{#if settings === 'acknowledgements'}
+	<Acknowledgements onclose={() => (settings = 'open')} />
 {/if}
 
 <style>

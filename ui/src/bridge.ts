@@ -123,6 +123,8 @@ export interface CarNative {
 	openDirections(): void;
 	/** OpenStreetMap's copyright page. */
 	openMapCredit(): void;
+	/** One of the acknowledgements' links, in the browser. The phone opens no others. */
+	openLink(address: string): void;
 	openLog(): void;
 }
 

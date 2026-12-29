@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Icon from './Icon.svelte';
+
 	interface Props {
 		label: string;
 		/** On the right. */
@@ -14,9 +16,7 @@
 <button aria-expanded={open} {onclick}>
 	{label}
 	<span>{note}</span>
-	<svg class={{ open }} viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-		<path d="M5 9l7 7 7-7" />
-	</svg>
+	<i class={{ open }}><Icon name="chevron-down" /></i>
 </button>
 
 <style>
@@ -38,13 +38,8 @@
 		margin-left: auto;
 		color: var(--quiet);
 	}
-	svg {
-		flex: none;
-		fill: none;
-		stroke: var(--quiet);
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
+	i {
+		color: var(--quiet);
 	}
 	.open {
 		rotate: 180deg;

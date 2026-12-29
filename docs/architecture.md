@@ -94,6 +94,7 @@ app is on the screen. Otherwise it's a 404.
   notification settings.
 - From All readings: `.readingsOpen(bool)`. While it's open, the state has more in it, see "All readings".
 - From the map: `.openDirections()` (walking, to `parked.spot`) and `.openMapCredit()`. The page passes no address, so it can't choose one.
+- From the acknowledgements: `.openLink(address)`, in the browser. It opens only what's in the list in `Links.kt`, which is exactly that page's links.
 
 ```ts
 interface CarState {

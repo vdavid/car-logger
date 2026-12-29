@@ -7,7 +7,7 @@
 	import { cabinView, drivingView, energyView, roadView, viewOf } from './camera';
 	import type { EnergyPicture } from './hybrid';
 	import { headerOverlap, placeLabels, type Anchor } from './labels';
-	import type { CarScene, ModelCredit } from './scene';
+	import type { CarScene } from './scene';
 
 	export type Pose = 'drive' | 'car' | 'cabin' | 'energy';
 
@@ -25,7 +25,6 @@
 		energy: EnergyPicture;
 		/** The light on the floor. */
 		floor?: string;
-		credit: ModelCredit | null;
 		/** Behind the names of Energy's parts, which then show unlit too: `{ Motor: '52 °C' }`. */
 		notes: Record<string, string>;
 		/** Where things are in the picture, whenever that changes. On Energy, it's the parts whose names show. */
@@ -40,7 +39,6 @@
 		far,
 		energy,
 		floor,
-		credit = $bindable(),
 		notes,
 		onplaces
 	}: Props = $props();
@@ -209,7 +207,6 @@
 					hold: held === null ? undefined : Number(held)
 				});
 				if (abort.signal.aborted) return made.dispose();
-				credit = made.credit;
 				scene = made;
 				measure();
 				show();

@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -268,13 +267,10 @@ class MainActivity : Activity() {
             AppState.parking?.parked?.spot?.let { Directions.open(this@MainActivity, it) }
         }
 
-        @JavascriptInterface fun openMapCredit() = runOnUiThread {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MAP_CREDIT)))
-            } catch (_: ActivityNotFoundException) {
-                AppState.log("No browser for $MAP_CREDIT")
-            }
-        }
+        @JavascriptInterface fun openMapCredit() = runOnUiThread { Links.open(this@MainActivity, Links.MAP_CREDIT) }
+
+        /** Only what's on the list in [Links]. */
+        @JavascriptInterface fun openLink(address: String) = runOnUiThread { Links.open(this@MainActivity, address) }
 
         @JavascriptInterface fun openLog() = runOnUiThread {
             startActivity(Intent(this@MainActivity, LogActivity::class.java))
@@ -481,7 +477,6 @@ class MainActivity : Activity() {
         private const val NOBODY_ASKED_MS = 400L
         private val PLACE = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         private const val ASKED_LOCATION = "asked_about_location"
-        private const val MAP_CREDIT = "https://www.openstreetmap.org/copyright"
         private const val ASKED_ACTIVITY = "asked_about_vehicles"
         private const val ASK_AFTER_MS = 15_000L
         private const val PUSH_EVERY_MS = 200L

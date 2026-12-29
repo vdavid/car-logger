@@ -22,8 +22,8 @@
 	const line = $derived(drive && driveLine(drive, live.now));
 	const values = $derived(
 		[
-			{ label: 'Hybrid battery', reading: live.last('hv_soc_pct') },
-			{ label: 'Fuel', reading: live.last('fuel_pct') }
+			{ label: 'Hybrid battery', icon: 'battery-3' as const, reading: live.last('hv_soc_pct') },
+			{ label: 'Fuel', icon: 'gas-station' as const, reading: live.last('fuel_pct') }
 		].filter(({ reading }) => reading.kind !== 'missing')
 	);
 </script>
@@ -44,11 +44,16 @@
 {#if map && spot}<div class={['map', { low: needsHim(live.phase) }]}><SpotMap {spot} /></div>{/if}
 {#if values.length}
 	<dl class="values">
-		{#each values as { label, reading } (label)}<Tile {label} {reading} unit="%" />{/each}
+		{#each values as { label, icon, reading } (label)}<Tile
+				{label}
+				{icon}
+				{reading}
+				unit="%"
+			/>{/each}
 	</dl>
 {/if}
 {#if line}
-	<dl><Row label="Last trip" value={line.value} note={line.note} /></dl>
+	<dl><Row label="Last trip" icon="route" value={line.value} note={line.note} /></dl>
 {/if}
 
 <style>
