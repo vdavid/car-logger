@@ -24,12 +24,13 @@ object AdapterLink {
     /** Shows the system's question if it's still unanswered, at most once per process. Returns whether it did. */
     fun askOnce(activity: Activity): Boolean {
         val manager = activity.getSystemService(CompanionDeviceManager::class.java) ?: return false
-        if (manager.myAssociations.isNotEmpty()) {
+        val adapter = activity.getSystemService(BluetoothManager::class.java)?.adapter ?: return false
+        val device = adapter.bondedDevices.orEmpty().firstOrNull { AdapterConnector.isAdapter(it.name) } ?: return false
+        // An earlier adapter may still be linked, and that doesn't count for this one.
+        if (manager.myAssociations.any { it.deviceMacAddress?.toString().equals(device.address, ignoreCase = true) }) {
             observe(activity)
             return false
         }
-        val adapter = activity.getSystemService(BluetoothManager::class.java)?.adapter ?: return false
-        val device = adapter.bondedDevices.orEmpty().firstOrNull { it.name == AdapterConnector.DEVICE_NAME } ?: return false
         if (asked) return false
         asked = true
 

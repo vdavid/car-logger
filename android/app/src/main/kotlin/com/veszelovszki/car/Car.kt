@@ -34,7 +34,7 @@ class Car private constructor(context: Context) {
         },
     )
     val candidates = Candidates(store.trials(), AppState::log, store::save)
-    val tuner = File(context.filesDir, "adapter.json").let { file ->
+    val tuner = File(context.filesDir, "adapter-vlink.json").let { file ->
         Tuner(
             try { file.readText() } catch (_: IOException) { null },
             AppState::log,

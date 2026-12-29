@@ -22,7 +22,7 @@ class StartReceiver : BroadcastReceiver() {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
                 val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
                 // The service's own attempts end up here too. Counting them would keep it trying forever.
-                if (device.name != AdapterConnector.DEVICE_NAME || CarService.isRunning) return
+                if (!AdapterConnector.isAdapter(device.name) || CarService.isRunning) return
                 CarService.start(context, "the adapter connected")
             }
         }

@@ -27,7 +27,7 @@ class AdapterConnector(private val context: Context) {
             ?: throw LinkFailure(Phase.BLUETOOTH_OFF, "This phone has no Bluetooth")
         if (!bluetooth.isEnabled) throw LinkFailure(Phase.BLUETOOTH_OFF, "Bluetooth is off")
 
-        val named = bluetooth.bondedDevices.orEmpty().filter { it.name == DEVICE_NAME }
+        val named = bluetooth.bondedDevices.orEmpty().filter { isAdapter(it.name) }
         if (named.isEmpty()) {
             throw LinkFailure(Phase.NOT_PAIRED, "\"$DEVICE_NAME\" isn't paired. Pair it in Settings > Bluetooth, PIN 1234")
         }
@@ -51,7 +51,7 @@ class AdapterConnector(private val context: Context) {
                 current = socket
                 if (closes.get() != before) throw IOException("cut short")
                 socket.connect()
-                AppState.log("Connected over $label")
+                AppState.log("Connected over $label to ${device.name}")
                 return socket
             } catch (e: Exception) { // Reflection adds its own exception types to IOException.
                 failure = "$label: ${e.message ?: e.javaClass.simpleName}"
@@ -74,7 +74,11 @@ class AdapterConnector(private val context: Context) {
     }
 
     companion object {
-        const val DEVICE_NAME = "OBDII"
+        const val DEVICE_NAME = "VLINK"
+
+        /** Such adapters also call themselves `V-LINK` or `Android-Vlink`, and the log shows which one it is. */
+        fun isAdapter(name: String?) = name != null && DEVICE_NAME in name.uppercase().filter { it.isLetterOrDigit() }
+
         private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }
 }

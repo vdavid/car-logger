@@ -35,7 +35,7 @@ const screens: Record<Phase, Screen> = {
 		status: 'Not paired',
 		message: {
 			title: 'The adapter isn’t paired yet',
-			body: 'Pair the phone with “OBDII” in the Bluetooth settings. If it asks for a PIN, it’s 1234.',
+			body: 'Pair the phone with “VLINK” in the Bluetooth settings. If it asks for a PIN, it’s 1234.',
 			action: { label: 'Open Bluetooth settings', call: 'openBluetoothSettings' }
 		}
 	},

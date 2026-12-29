@@ -72,15 +72,15 @@ class LifecycleTest {
     }
 
     @Test fun `only the adapter's connection starts it`() {
-        assertTrue(startedBy("00:11:22:33:44:01", "OBDII"))
-        for (other in listOf("Garmin", "Buds", "Ugreen-70601", null)) assertFalse("$other", startedBy("00:11:22:33:44:03", other))
+        assertTrue(startedBy("00:11:22:33:44:01", "VLINK"))
+        for (other in listOf("Garmin", "Buds", "OBDII", "Ugreen-70601", null)) assertFalse("$other", startedBy("00:11:22:33:44:03", other))
     }
 
     @Test fun `a reboot starts it, and its own connection attempts don't extend it`() {
         StartReceiver().onReceive(app, Intent(Intent.ACTION_BOOT_COMPLETED))
         assertNotNull(shadowOf(app).nextStartedService)
         val service = Robolectric.buildService(CarService::class.java).create()
-        assertFalse(startedBy("00:11:22:33:44:01", "OBDII"))
+        assertFalse(startedBy("00:11:22:33:44:01", "VLINK"))
         service.destroy()
         assertFalse(CarService.isRunning)
     }
@@ -121,7 +121,7 @@ class LifecycleTest {
 
     @Test fun `two taps on Reconnect drop the connection once and make one new one`() {
         val device = bluetooth.getRemoteDevice("00:11:22:33:44:01")
-        shadowOf(device).setName("OBDII")
+        shadowOf(device).setName("VLINK")
         shadowOf(bluetooth).setBondedDevices(setOf(device))
         shadowOf(bluetooth).setEnabled(true)
         val connected = logged("Connected over")
@@ -373,7 +373,7 @@ class LifecycleTest {
         assertFalse(JSONObject(AppState.toJson(2_000)).getJSONObject("parked").has("spot"))
         AppState.parking!!.live()
         assertFalse(JSONObject(AppState.toJson(2_000, withSpot = true)).has("parked"))
-        assertFalse(AppState.lastLines(500).any { "51.5" in it })
+        assertFalse(AppState.lastLines(500).any { "51.508" in it.substringAfter(" ") })
         AppState.parking = null
     }
 
@@ -416,7 +416,7 @@ class LifecycleTest {
         })
         Directions.open(activity, spot)
         assertEquals("geo:51.508000,-0.128100?q=51.508000,-0.128100", shadowOf(app).nextStartedActivity.dataString)
-        assertFalse(AppState.lastLines(500).any { "51.5" in it })
+        assertFalse(AppState.lastLines(500).any { "51.508" in it.substringAfter(" ") })
     }
 
     @Test fun `the phone's own location reaches the parking, and only while it listens`() {

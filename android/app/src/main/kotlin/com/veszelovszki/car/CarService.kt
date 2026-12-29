@@ -69,8 +69,9 @@ class CarService : Service() {
             val relevant = when (intent.action) {
                 BluetoothAdapter.ACTION_STATE_CHANGED ->
                     (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_ON).also { if (it) hope() }
-                else -> intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    ?.name == AdapterConnector.DEVICE_NAME
+                else -> AdapterConnector.isAdapter(
+                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)?.name,
+                )
             }
             if (relevant) retryNow.release()
         }
