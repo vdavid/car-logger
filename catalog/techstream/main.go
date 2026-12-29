@@ -21,6 +21,7 @@ type request struct {
 	Tier       string   `json:"tier"`
 	Status     string   `json:"status"`
 	Source     string   `json:"source"`
+	Personal   bool     `json:"personal,omitempty"`
 	Signals    []signal `json:"signals"`
 }
 
@@ -58,8 +59,10 @@ var (
 	// What the app may ask behind 750. The validator and the app's gate check it again, and the gate says why.
 	subAddress = regexp.MustCompile(`^(2A|[4-9A-F][0-9A-F])$`)
 
-	// Anything that could identify the car or help to steal it.
-	personal = regexp.MustCompile(`(?i)\bVIN\b|\bvehicle.?id\b|\bserial|calibrat|\bCVN\b|password|immobili[sz]er.*\b(code|id)|\bkey.?codes?\b|(?-i:[a-z]ID)`)
+	// Anything that could identify the car or its keys. Better one too many: it only keeps the answer out of the phone's logs.
+	personal = regexp.MustCompile(`(?i)\bVIN\b|\bIDs?\b|(?-i:[a-z]ID)|serial|calibrat|\bCVN\b|\bcodes?\b|regist|certif|password|identi|immobili[sz]er|transmitter`)
+	// How many fault codes there are says nothing about whose car it is.
+	faultCodes = regexp.MustCompile(`(?i)trouble codes?`)
 )
 
 // read adds one list to the entries, which stay in the order of the lists.
@@ -68,7 +71,20 @@ func read(text string, entries []*entry) ([]*entry, error) {
 	for _, e := range entries {
 		known[e.id()] = e
 	}
-	vehicle, address, ecu, lengths := "", "", "", map[string]string{}
+	vehicle, address, ecu := "", "", ""
+	entryOf := func(command string) *entry {
+		id := address + " " + command
+		e := known[id]
+		if e == nil {
+			e = &entry{address: address, command: command, ecu: ecu, seenIn: map[parameter][]string{}}
+			known[id] = e
+			entries = append(entries, e)
+		}
+		if !slices.Contains(e.vehicles, vehicle) {
+			e.vehicles = append(e.vehicles, vehicle)
+		}
+		return e
+	}
 	for i, line := range strings.Split(strings.TrimRight(text, "\r\n"), "\n") {
 		f := strings.Split(strings.TrimRight(line, "\r"), "|")
 		if i == 0 {
@@ -83,32 +99,23 @@ func read(text string, entries []*entry) ([]*entry, error) {
 			if len(f) < 6 {
 				return nil, fmt.Errorf("line %d: a B line has six fields", i+1)
 			}
-			ecu, address, lengths = f[2], f[3], map[string]string{}
+			ecu, address = f[2], f[3]
 		case "L":
 			if len(f) < 3 {
 				return nil, fmt.Errorf("line %d: an L line has three fields", i+1)
 			}
-			lengths["21"+f[1]] = f[2]
+			entryOf("21" + f[1]).length = f[2]
 		case "P":
 			if len(f) < 14 {
 				return nil, fmt.Errorf("line %d: a P line has 14 fields", i+1)
 			}
-			id := address + " " + f[4]
-			e := known[id]
-			if e == nil {
-				e = &entry{address: address, command: f[4], ecu: ecu, length: lengths[f[4]], seenIn: map[parameter][]string{}}
-				known[id] = e
-				entries = append(entries, e)
-			}
+			e := entryOf(f[4])
 			p := parameter{f[2], describe(f)}
 			if e.seenIn[p] == nil {
 				e.parameters = append(e.parameters, p)
 			}
 			if !slices.Contains(e.seenIn[p], vehicle) {
 				e.seenIn[p] = append(e.seenIn[p], vehicle)
-			}
-			if !slices.Contains(e.vehicles, vehicle) {
-				e.vehicles = append(e.vehicles, vehicle)
 			}
 		}
 	}
@@ -169,20 +176,23 @@ func leaveOut(e *entry) string {
 	switch {
 	case header == "":
 		return "no address"
-	case header == "780":
-		return "the airbag computer"
 	case behind && !subAddress.MatchString(sub):
 		return "a computer behind 750 that the app may not ask"
-	}
-	for _, p := range e.parameters {
-		if personal.MatchString(p.name) {
-			return "says " + p.name
-		}
 	}
 	return ""
 }
 
-// build puts the picks first, in their order, and then everything else as `once`, in the order of the lists.
+// isPersonal is also true for a request that the lists don't name: nobody knows what's in it.
+func (e *entry) isPersonal() bool {
+	for _, p := range e.parameters {
+		if personal.MatchString(faultCodes.ReplaceAllString(p.name, "")) {
+			return true
+		}
+	}
+	return len(e.parameters) == 0
+}
+
+// build puts the picks first, in their order, and then everything else as `once`, in the order of the lists, those without a name last.
 func build(entries []*entry, public catalog, picks []pick) (catalog, map[string]string, error) {
 	published := map[string]bool{}
 	for _, r := range public.Requests {
@@ -216,9 +226,11 @@ func build(entries []*entry, public catalog, picks []pick) (catalog, map[string]
 		}
 		add(e, p.tier)
 	}
-	for _, e := range entries {
-		if usable[e.id()] != nil {
-			add(e, "once")
+	for _, isNamed := range []bool{true, false} {
+		for _, e := range entries {
+			if usable[e.id()] != nil && isNamed == (len(e.parameters) > 0) {
+				add(e, "once")
+			}
 		}
 	}
 	return result, left, nil
@@ -237,6 +249,10 @@ func (e *entry) request(tier string) request {
 		}
 		texts = append(texts, text)
 	}
+	meaning := " Name [bits]: " + strings.Join(texts, "; ")
+	if len(names) == 0 {
+		names, meaning = []string{"without a name in the lists"}, " No names."
+	}
 	name := e.ecu + ": " + strings.Join(names, ", ")
 	if runes := []rune(name); len(runes) > maxNameLength {
 		name = string(runes[:maxNameLength-1]) + "…"
@@ -247,7 +263,7 @@ func (e *entry) request(tier string) request {
 	}
 	return request{
 		Header: header, SubAddress: sub, Command: e.command, Tier: tier, Status: "candidate",
-		Source:  "Techstream's list for " + strings.Join(e.vehicles, ", ") + length + ". Name [bits]: " + strings.Join(texts, "; "),
+		Source: "Techstream's list for " + strings.Join(e.vehicles, ", ") + length + "." + meaning, Personal: e.isPersonal(),
 		Signals: []signal{{Key: strings.ToLower("raw_" + strings.ReplaceAll(e.address, "/", "_") + "_" + e.command), Name: name, Raw: true}},
 	}
 }
@@ -304,7 +320,13 @@ func run(publicPath, picksPath, outPath string, lists []string) error {
 			fmt.Printf("left out %s (%s): %s\n", e.id(), e.ecu, why)
 		}
 	}
-	fmt.Printf("%s: %d requests, %d left out\n", outPath, len(result.Requests), len(left))
+	kept := 0
+	for _, r := range result.Requests {
+		if r.Personal {
+			kept++
+		}
+	}
+	fmt.Printf("%s: %d requests, %d of them kept out of the logs, %d left out\n", outPath, len(result.Requests), kept, len(left))
 	return nil
 }
 

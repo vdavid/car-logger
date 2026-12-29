@@ -17,6 +17,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
   could clear fault codes. Header 750 without a sub-address is refused everywhere, for the same reason.
 - A prompt counts only after a line end, and four spaces go ahead of every hex request (`ElmSession.resync` says why). `initialize` checks that the adapter takes them, and does without if not.
 - An ECU outside 7E0–7E7 needs `ElmSession.requestFiltered`: by itself, an ELM327 may only hear 7E8–7EF. `REQ` doesn't set the filter, which makes it good for comparing.
+- A `personal` request's answer goes to the store and nowhere else: `ElmReply.shownLines` is what logs, books, and the debug server get. `SHOW REQ …` prints it anyway.
 - `RAW` hex goes to the last `RAW ATSH` header, or 7DF. Any other `RAW AT` setup keeps the poller to the speed alone for a minute, then the adapter gets reset.
 
 ## Candidates, fault codes, and trips

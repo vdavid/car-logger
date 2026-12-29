@@ -14,6 +14,7 @@ const toaster = `#catalog|2|vehicle=AAAA|region=XX|model=TOASTER
 B|TOAST|Toaster|7D9|21F0|KWP
 L|F0|3
 L|F1|1
+L|F7|2
 P||Bread level||21F0|0|7|0|5|2|-40|1|mm|
 P||Crumb tray||21F0|8|8|0|1|1|0|0||0=out;1=in
 P||Heat||21F1|0|0|1|1|1|0|0||
@@ -69,8 +70,17 @@ func TestRun(t *testing.T) {
 	for _, r := range c.Requests {
 		got = append(got, r.Signals[0].Key+" "+r.Tier)
 	}
-	if want := "raw_750_40_21f0 medium, raw_7d9_21f6 slow, raw_7d9_21f0 once, raw_7d9_21f1 once, raw_7d9_21f5 once"; strings.Join(got, ", ") != want {
+	if want := "raw_750_40_21f0 medium, raw_7d9_21f6 slow, raw_7d9_21f0 once, raw_7d9_21f1 once, raw_7d9_21f3 once, raw_7d9_21f4 once, " +
+		"raw_7d9_21f5 once, raw_780_21f0 once, raw_7d9_21f7 once"; strings.Join(got, ", ") != want {
 		t.Errorf("got %s\nwant %s", strings.Join(got, ", "), want)
+	}
+	for i, want := range []bool{false, false, false, false, true, true, false, false, true} {
+		if r := c.Requests[i]; r.Personal != want {
+			t.Errorf("%s: personal is %v", r.Signals[0].Key, r.Personal)
+		}
+	}
+	if last := c.Requests[8]; last.Source != "Techstream's list for AAAA, 2 bytes when whole. No names." || last.Signals[0].Name != "Toaster: without a name in the lists" {
+		t.Errorf("got %+v", last)
 	}
 	bread := c.Requests[2]
 	if want := "Techstream's list for AAAA, BBBB, 3 bytes when whole. Name [bits]: Bread level [0-7] *5/2-40 /10^1 mm; " +
@@ -86,7 +96,7 @@ func TestRun(t *testing.T) {
 		t.Errorf("%v: %s", err, text)
 	}
 
-	for _, bad := range []string{"7D9 21F2 once", "7D9 21F3 once", "7D9 21FF once", "7D9 21F1 once\n7D9 21F1 once", "7D9 21F1 fast", "7D9 21F1"} {
+	for _, bad := range []string{"7D9 21F2 once", "750/1F 21F0 once", "7D9 21FF once", "7D9 21F1 once\n7D9 21F1 once", "7D9 21F1 fast", "7D9 21F1"} {
 		if err := run(filepath.Join(dir, "public.json"), write("bad.txt", bad), out, lists); err == nil {
 			t.Errorf("should refuse the picks %q", bad)
 		}
@@ -99,9 +109,9 @@ func TestRun(t *testing.T) {
 func TestPersonal(t *testing.T) {
 	for name, want := range map[string]bool{
 		"VIN": true, "Current VIN Status": true, "Serial Number 1": true, "Calibration ID": true, "Immobiliser Code": true, "LidID3": true,
-		"Key Codes": true, "Immobilizer state": false, "Keep idle": false, "Monkey idol": false, "Driving": false, "Code count": false,
+		"Key Codes": true, "Transmitter 1": true, "Keep idle": false, "Monkey idol": false, "Driving": false, "Trouble codes": false,
 	} {
-		if personal.MatchString(name) != want {
+		if e := (&entry{parameters: []parameter{{name: name}}}); e.isPersonal() != want {
 			t.Errorf("%s: personal is %v", name, !want)
 		}
 	}

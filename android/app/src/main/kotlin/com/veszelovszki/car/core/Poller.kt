@@ -214,8 +214,8 @@ class Poller(
      */
     private fun whileStanding(now: Long): Request? {
         fun next(requests: List<Request>) = longestWaiting(requests.filter { fits(it, now) }, now)
-        return next(untried.filter { it.tier == Tier.medium && isProven(it) && mayAsk(it) })
-            ?: carefully(now) ?: next(fast) ?: next(everyday) ?: filler(now)
+        val due = untried.filter { it.tier == Tier.medium && isProven(it) && mayAsk(it) && waited(it, now) >= 1 }
+        return next(due) ?: (if (due.isEmpty()) carefully(now) else null) ?: next(fast) ?: next(everyday) ?: filler(now)
     }
 
     /** Whether it'll be done before the speed is due. */
@@ -245,7 +245,8 @@ class Poller(
 
     /**
      * For those that never answered: the least tried ahead, and among those the medium ones, then the catalog's order. When there's
-     * none, for the proven ones that this drive didn't ask yet, the frequent ones first, and then for the longest waiting.
+     * none, for the proven one that has waited the most intervals. One that this drive didn't ask yet counts from the drive's start, or
+     * hundreds of rare ones would keep the frequent ones from a second turn.
      *
      * One that takes too long to fit between the fast requests can only go here, and makes rpm and current late. So they get
      * the slot only every [LONG_EVERY_MS], by turns: a proven one that's well overdue, then one that never answered.
@@ -258,7 +259,6 @@ class Poller(
         val next = due.firstOrNull { it.onlyStandingStill } // Its chances are rare.
             ?: (if (now - lastLong >= LONG_EVERY_MS) nextLong(long, now) else null)
             ?: leastTried(short)
-            ?: short.filter { schedules.getValue(it).lastRun == null }.minByOrNull { it.tier }
             ?: short.maxByOrNull { waited(it, now) }
         if (next != null) lastCandidate = now
         return next
@@ -402,7 +402,7 @@ class Poller(
 
     private fun answered(request: Request, ask: Ask.Query, reply: ElmReply, ts: Long) {
         val schedule = schedules.getValue(request)
-        val raw = reply.lines.joinToString(" ")
+        val raw = reply.shownLines.joinToString(" ") // For the books and the log, not for the readings.
         if (reply.timedOut) {
             events.log("$request timed out")
             if (request.isSpeed) speedAnswered(false)
@@ -428,7 +428,7 @@ class Poller(
             }
             is Answer.Broken -> {
                 record(request, Outcome.ODD, raw)
-                events.log("$request: ${answer.why}")
+                events.log("$request: ${if (request.isPersonal) "an answer that makes no sense" else answer.why}")
             }
             is Answer.Refused -> {
                 record(request, if (answer.isFinal) Outcome.REFUSED else Outcome.ODD, raw)

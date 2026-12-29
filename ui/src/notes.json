@@ -3,8 +3,8 @@
 		"version": "0.9.0",
 		"notes": [
 			"The app tries many more requests, to find out what else your car can tell. They come from a private list, so only a build that has the list asks them.",
-			"Trying them all takes about 40 minutes of driving in all. The answers are stored, and aren’t on any screen yet.",
-			"Speed, engine speed, and battery current stay fresh meanwhile."
+			"Trying them all takes a bit more than an hour of driving in all. The answers are stored, and aren’t on any screen yet.",
+			"Speed, engine speed, and battery current stay fresh while you drive. When the car stands, the rest gets its turn more often."
 		]
 	},
 	{

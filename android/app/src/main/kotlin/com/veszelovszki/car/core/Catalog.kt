@@ -39,7 +39,8 @@ sealed interface Ask {
     data class Listen(val canId: String) : Ask
 }
 
-data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals: List<Signal>) {
+/** The answer to one that [isPersonal] could identify the car or its keys. It's stored, and stays out of every log. */
+data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals: List<Signal>, val isPersonal: Boolean = false) {
     val isSpeed get() = ask == SPEED
 
     /** Not known to work on this car, so [Candidates] keeps the books on it. */
@@ -57,12 +58,15 @@ data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals
     companion object {
         /** The one request everything else waits for: it says that the adapter and the car are fine. */
         val SPEED = Ask.Query("7E0", "010D")
-        private const val AIRBAGS = "780"
+        const val AIRBAGS = "780"
     }
 }
 
 data class Catalog(val requests: List<Request>) {
     val speed = requests.single { it.isSpeed }
+
+    /** Requests by name, `7E0 2128`, whose answers stay out of every log. */
+    val personal = requests.filter { it.isPersonal }.mapTo(HashSet()) { "$it" }
 
     /** Who the app may ask behind header 750. */
     val subAddresses = requests.mapNotNullTo(HashSet()) { (it.ask as? Ask.Query)?.subAddress }
@@ -110,6 +114,7 @@ data class Catalog(val requests: List<Request>) {
                     require(header.matches(it.header)) { "bad header ${it.header}" }
                     require((it.header == "750") == (subAddress != null)) { "750, and only that, needs a sub-address" }
                     require(subAddress == null || ElmSession.fitsBehind750(subAddress, it.command)) { "$subAddress ${it.command} can't go behind 750" }
+                    require(it.header != Request.AIRBAGS || it.command.startsWith("21")) { "the airbag computer takes only service 21, not ${it.command}" }
                     require(!it.command.startsWith("AT") && CommandGate.check(it.command) == GateResult.Allowed(it.command)) {
                         "the gate refuses ${it.command}"
                     }
@@ -124,7 +129,7 @@ data class Catalog(val requests: List<Request>) {
             val signals = List(array.length()) { signal(array.getJSONObject(it)) }
             val isSelfTest = ask is Ask.Query && ask.command.startsWith("06")
             require(signals.all { it.raw || (it.record != null) == isSelfTest }) { "$ask: service 06, and only that, needs a record" }
-            return Request(ask, Tier.valueOf(json.getString("tier")), status, signals)
+            return Request(ask, Tier.valueOf(json.getString("tier")), status, signals, isPersonal = json.optBoolean("personal"))
         }
 
         private fun signal(json: JSONObject): Signal {

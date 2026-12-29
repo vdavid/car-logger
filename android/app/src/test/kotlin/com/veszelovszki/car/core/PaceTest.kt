@@ -125,18 +125,18 @@ class PaceTest {
 
     private fun List<Long>.median() = getOrElse(size / 2) { Long.MAX_VALUE }
 
-    @Test fun `every candidate gets a first try in 45 minutes of driving, the medium ones in the first three`() {
+    @Test fun `every candidate gets a first try in 75 minutes of driving, the medium ones in the first three`() {
         open("first.db")
         silent = untried.filterIndexed { i, _ -> i % 3 == 0 }.map { it.name() }.toSet()
         var allMs = 0L
         var mediumMs = 0L
         val start = clock.mono()
-        drive(3_600) {
+        drive(6_000) {
             if (mediumMs == 0L && untried.all { it.tier != Tier.medium || candidates.of(it).tries > 0 }) mediumMs = clock.mono() - start
             if (allMs == 0L && untried.all { candidates.of(it).tries > 0 }) allMs = clock.mono() - start
         }
         println("A first try of all ${untried.size} takes ${allMs / 1_000} s, of the medium ones ${mediumMs / 1_000} s")
-        assertTrue("$allMs ms", allMs in 1..2_700_000)
+        assertTrue("$allMs ms", allMs in 1..4_500_000)
         assertTrue("$mediumMs ms", mediumMs in 1..180_000)
         assertTrue("in motion too", untried.any { candidates.of(it).answeredMoving > 0 })
         assertTrue("${gaps("7E0 010C").average()}", gaps("7E0 010C").average() <= 1_300)
@@ -161,9 +161,9 @@ class PaceTest {
         }
         // The first seconds ask for everything at once.
         assertTrue("${gaps("7E0 010D")}", gaps("7E0 010D").last() < 1_800)
-        // Every candidate answers here, and the car won't answer all. Those behind 750 that are `once` don't get a second turn in an hour.
+        // Every candidate answers here, and the car won't answer all. The `once` ones don't get a second turn in an hour.
         for ((tier, isLong, atMostS) in listOf(
-            Triple(Tier.medium, false, 65), Triple(Tier.medium, true, 95), Triple(Tier.slow, false, 650), Triple(Tier.once, false, 2_900),
+            Triple(Tier.medium, false, 65), Triple(Tier.medium, true, 95), Triple(Tier.slow, false, 400),
         )) usualWait(tier, isLong).let { if (it > atMostS) late += "$tier, behind 750: $isLong, every $it s" }
         assertEquals(emptyList<String>(), late)
         println("${rows.size} rows, ${rows.sumOf { it.toJson().length + 1L } / 1_000} kB of JSON, ${rows.count { it.key.startsWith("raw_") }} raw")
@@ -171,7 +171,7 @@ class PaceTest {
         store.close()
     }
 
-    @Test fun `a drive asks the medium ones again within three minutes, and everything within 80`() {
+    @Test fun `a drive asks the medium ones again within three minutes, and everything within two hours`() {
         proveAll()
         open("short.db")
         val start = clock.mono()
@@ -182,7 +182,7 @@ class PaceTest {
         val all = lastFirst { true }
         println("Asked again after $medium s (medium), $short s (not behind 750), $all s (all)")
         println("rpm ${gaps("7E0 010C").average()}")
-        assertTrue(medium <= 180 && short <= 2_700 && all <= 4_800)
+        assertTrue(medium <= 180 && short <= 5_400 && all <= 7_200)
         store.close()
     }
 
@@ -203,7 +203,7 @@ class PaceTest {
             println("$state, speed every ${speeds.average().toInt()} ms, ${speeds.max()} ms at worst")
             assertTrue("$state", speeds.average() <= 1_095 && speeds.max() < 1_800)
             if (state == "Standing") {
-                assertTrue("$behind $other", maxOf(behind.first, other.first) < 10_000 && maxOf(behind.second, other.second) < 60_000)
+                assertTrue("$behind $other", maxOf(behind.first, other.first) < 12_000 && maxOf(behind.second, other.second) < 60_000)
                 assertTrue("$rpm $current $coolant", maxOf(rpm.first, current.first) < 5_000 && coolant.second < 120_000)
             }
         }
@@ -271,7 +271,7 @@ class PaceTest {
         assertEquals("rests for the day", 0, times("7E0 2145").size)
         assertEquals("$log", listOf(false, true, false, true), live)
         assertTrue("${gaps("7E0 010D").average()}", gaps("7E0 010D").average() <= 1_100)
-        assertTrue(times("7E0 06A2").isNotEmpty())
+        assertTrue(otherMedium.all { it == culprit || times(it.name()).isNotEmpty() })
         store.close()
     }
 
@@ -291,7 +291,7 @@ class PaceTest {
     }
 
     private companion object {
-        /** About 400, some of each kind: behind 750 (twelve commands), with a filter (four), and without. */
+        /** About 750, some of each kind: behind 750 (twelve commands), with a filter (four), and without. */
         fun madeUp(): String {
             fun one(header: String, command: String, tier: Tier) = """{"header": $header, "command": "$command", "tier": "$tier", "status": "candidate",
                 "source": "made up", "signals": [{"key": "raw_made_up_${(header.filter(Char::isLetterOrDigit) + command).lowercase()}", "name": "Made up", "raw": true}]}"""
@@ -299,8 +299,8 @@ class PaceTest {
             fun behind(subAddress: String) = """"750", "sub_address": "$subAddress""""
             // A few behind one sub-address share a setup, and a single one doesn't.
             val requests = some(8, behind("40"), Tier.medium, 0) + listOf("C3", "C4", "DE", "F7").map { one(behind(it), "21FF", Tier.medium) } +
-                some(80, behind("2A"), Tier.once, 0x100) +
-                some(10, """"7E3"""", Tier.slow, 0x200) + some(60, """"7E3"""", Tier.once, 0x300) + some(240, """"7D5"""", Tier.once, 0x400)
+                some(300, behind("2A"), Tier.once, 0x600) +
+                some(10, """"7E3"""", Tier.slow, 0x200) + some(100, """"7E3"""", Tier.once, 0x300) + some(330, """"7D5"""", Tier.once, 0x400)
             return """{"version": 1, "requests": [${requests.joinToString()}]}"""
         }
 

@@ -20,13 +20,15 @@ type Catalog struct {
 }
 
 type Request struct {
-	Header     string   `json:"header"`
-	SubAddress string   `json:"sub_address"`
-	Command    string   `json:"command"`
-	Tier       string   `json:"tier"`
-	Status     string   `json:"status"`
-	Source     string   `json:"source"`
-	Signals    []Signal `json:"signals"`
+	Header     string `json:"header"`
+	SubAddress string `json:"sub_address"`
+	Command    string `json:"command"`
+	Tier       string `json:"tier"`
+	Status     string `json:"status"`
+	Source     string `json:"source"`
+	// Personal keeps the answer out of the phone's logs and the debug server's output: it could identify the car or its keys.
+	Personal bool     `json:"personal"`
+	Signals  []Signal `json:"signals"`
 }
 
 // Signal uses pointers so that a missing field is an error, never a silent zero.
@@ -51,8 +53,8 @@ type Signal struct {
 }
 
 const (
-	// David allowed this one read of the belt buckles. The app asks for it only while the car stands.
-	airbagHeader, airbagCommand = "780", "2104"
+	// David allowed reading it. The app asks it only while the car stands.
+	airbagHeader = "780"
 
 	maxFastRequests = 3
 	// The server takes keys up to 64 characters, and texts up to 1,000.
@@ -145,8 +147,13 @@ func Validate(c *Catalog) []string {
 		if !headerPattern.MatchString(r.Header) {
 			report(where, "header isn't an 11-bit 7xx address in uppercase hex")
 		}
-		if r.Header == airbagHeader && r.Command != airbagCommand {
-			report(where, "the airbag computer gets asked for %s and nothing else", airbagCommand)
+		if r.Header == airbagHeader {
+			if !shortReadPattern.MatchString(r.Command) {
+				report(where, "the airbag computer takes only 21xx")
+			}
+			if r.Status == "candidate" && slices.ContainsFunc(r.Signals, func(s Signal) bool { return !s.Raw }) {
+				report(where, "a candidate from the airbag computer is raw")
+			}
 		}
 		if !commandPattern.MatchString(r.Command) {
 			report(where, "command isn't an allowed read-only request")

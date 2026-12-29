@@ -34,6 +34,7 @@ class DriveTest {
     @Volatile private var km = 380_400
     @Volatile private var hybridCodes: String? = "4300"
     private val unsupported = mutableSetOf<String>()
+    private var personalAnswer: String? = null
 
     /** What the car really answered, as the signal would read. */
     private val said = mutableSetOf<Pair<String, Double>>()
@@ -52,6 +53,7 @@ class DriveTest {
             "7E0 03", "7E0 07", "7E2 07" -> "%02X00".format(command.toInt(16) + 0x40)
             "7E2 03" -> hybridCodes
             "750/2A 2130" -> "6130A5A3A6A700"
+            "7E2 21FF" -> personalAnswer
             else -> null
         }
     }
@@ -105,7 +107,7 @@ class DriveTest {
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
         elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, setups, keepsFilters = keepsFilters)
-        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses)
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses, asks.personal)
         try {
             session.initialize()
             onSession()
@@ -385,6 +387,22 @@ class DriveTest {
         assertEquals(1, elm.sent.count { it.second == "ATCRA758" } - others)
         assertEquals(listOf(false, true), live)
         assertEquals("nothing left behind", "", elm.filter)
+    }
+
+    @Test fun `a personal answer is stored, and neither logged nor kept in the books`() {
+        open()
+        candidates = Candidates(log = { log += it })
+        val request = """{"header": "7E2", "command": "21FF", "tier": "medium", "status": "candidate", "source": "made up", "personal": true,
+            "signals": [{"key": "raw_made_up", "name": "Made up", "raw": true}]}"""
+        asks = Catalog.parse(File("../../catalog/signals.json").readText(), """{"version": 1, "requests": [$request]}""")
+        personalAnswer = "61FF5EC12E7000"
+        connect(stop = forSeconds(60))
+        assertTrue(store.unconfirmed(10_000).any { it.key == "raw_made_up" && it.text == "5EC12E7000" })
+        personalAnswer = "61EE5EC12E7000"
+        connect(stop = forSeconds(60))
+        val trial = candidates.of(asks.requests.last())
+        assertTrue("$trial", trial.odd > 0 && trial.answeredStill > 0)
+        assertFalse("$trial $log", "5EC12E" in "$trial $log")
     }
 
     @Test fun `no codes and no answer aren't the same`() {

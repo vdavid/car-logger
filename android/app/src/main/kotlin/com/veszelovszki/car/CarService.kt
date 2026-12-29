@@ -223,7 +223,7 @@ class CarService : Service() {
         var wasLost = true
         try {
             val socket = connector.connect()
-            ElmSession(socket.inputStream, socket.outputStream, subAddresses = car.catalog.subAddresses, onEvent = ::record).use { session ->
+            ElmSession(socket.inputStream, socket.outputStream, subAddresses = car.catalog.subAddresses, personal = car.catalog.personal, onEvent = ::record).use { session ->
                 AppState.setLink(Phase.CONNECTING, "Found the adapter, getting it ready.")
                 val adapter = session.initialize()
                 AppState.log("Adapter: $adapter")

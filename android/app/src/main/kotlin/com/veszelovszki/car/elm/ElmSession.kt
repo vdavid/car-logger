@@ -14,8 +14,19 @@ import kotlin.concurrent.withLock
 class CommandRefused(val command: String, reason: String) : Exception("refused: $reason")
 
 /** [lines] are the adapter's lines as received, minus the echo, the prompt, and `SEARCHING...`. */
-data class ElmReply(val command: String, val lines: List<String>, val timedOut: Boolean, val millis: Long) {
+data class ElmReply(val command: String, val lines: List<String>, val timedOut: Boolean, val millis: Long, val isPersonal: Boolean = false) {
     val isOk get() = !timedOut && lines.lastOrNull() == "OK"
+
+    /** What may be shown and logged. Of a personal answer only what surely says nothing: that there was none, or a refusal. */
+    val shownLines get() = if (!isPersonal) lines else lines.map { if (it in harmless || refusal.matches(it)) it else HIDDEN }
+
+    companion object {
+        const val HIDDEN = "(personal, so it's only in the readings)"
+        private val harmless = setOf("NO DATA", "?", "OK", "STOPPED", "BUFFER FULL", "CAN ERROR", "UNABLE TO CONNECT")
+
+        /** With or without a sub-address, and the padding that Toyota uses. */
+        private val refusal = Regex("7[0-9A-F]{2}([0-9A-F]{2})?037F2[12][0-9A-F]{2}(00)*")
+    }
 }
 
 /** [offsetMs] counts from the start of listening. A line that isn't [whole] may have been cut short by the stop. */
@@ -49,6 +60,8 @@ class ElmSession(
     private val timeouts: ElmTimeouts = ElmTimeouts(),
     /** What the catalog has behind header 750. Nothing else there gets asked, also not over the debug server. */
     private val subAddresses: Set<String> = emptySet(),
+    /** Requests by name, `7E0 2128`, whose answers mustn't get into [onEvent]. */
+    private val personal: Set<String> = emptySet(),
     private val onEvent: (ElmEvent) -> Unit = {},
 ) : Closeable {
     private val lock = ReentrantLock(true)
@@ -112,7 +125,7 @@ class ElmSession(
         return lock.withLock {
             if (setHeader != "ATSH${this.header}") setUp(setHeader)
             // Only an answer from the right ECU proves that the header is still there: the adapter may have restarted by itself.
-            exchange(command).also { reply -> if (reply.lines.none { it.startsWith(answerId(header)) }) this.header = null }
+            exchange(command, to = header).also { reply -> if (reply.lines.none { it.startsWith(answerId(header)) }) this.header = null }
         }
     }
 
@@ -124,7 +137,7 @@ class ElmSession(
         val setups = listOf("ATSH$header", receiveFilter(header)).map(::gate)
         val command = gate(hex)
         val restore = gate("ATAR")
-        return lock.withLock { undoing(listOf(restore)) { setups.forEach(::setUp); exchange(command) } }
+        return lock.withLock { undoing(listOf(restore)) { setups.forEach(::setUp); exchange(command, to = header) } }
     }
 
     private fun receiveFilter(header: String) = "ATCRA" + answerId(header)
@@ -181,7 +194,7 @@ class ElmSession(
             undoing(restores) {
                 (setups + address).forEach(::setUp)
                 for (command in commands) {
-                    val reply = exchange(command)
+                    val reply = exchange(command, to = "750/$subAddress")
                     onReply(reply)
                     if (reply.timedOut || isClosed || reply.lines.none { it.startsWith(ownAnswer) }) break
                 }
@@ -314,7 +327,8 @@ class ElmSession(
         throw CommandRefused(command, reason)
     }
 
-    private fun exchange(command: String, padded: Boolean = !command.startsWith("AT")): ElmReply {
+    /** Without [to], nobody knows whose answer comes, so it counts as personal if anyone's to this command is. */
+    private fun exchange(command: String, padded: Boolean = !command.startsWith("AT"), to: String? = null): ElmReply {
         if (isClosed) throw IOException("adapter disconnected")
         val isAt = command.startsWith("AT")
         if (!isAt && !formattingConfirmed) refuse(command, "send ATCAF1 first, the adapter was reset")
@@ -336,8 +350,9 @@ class ElmSession(
             text = next.first
             complete = next.second
         }
-        val reply = ElmReply(command, parse(command, text), !complete, (System.nanoTime() - start) / 1_000_000)
-        onEvent(ElmEvent.Response(reply))
+        val isPersonal = if (to != null) "$to $command" in personal else personal.any { it.endsWith(" $command") }
+        val reply = ElmReply(command, parse(command, text), !complete, (System.nanoTime() - start) / 1_000_000, isPersonal)
+        onEvent(ElmEvent.Response(reply.copy(lines = reply.shownLines)))
 
         if (command == "ATCAF1" && reply.isOk) formattingConfirmed = true
         header = when {

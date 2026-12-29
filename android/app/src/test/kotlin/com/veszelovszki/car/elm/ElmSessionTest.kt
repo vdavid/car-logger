@@ -115,6 +115,30 @@ class ElmSessionTest {
         assertTrue(ready(FakeAdapter(mapOf("010D" to "7E803410>"), onSpace = "STOPPED\r\r>")).send("010D").timedOut)
     }
 
+    @Test fun `a personal answer reaches the caller, and never an event`() {
+        val adapter = FakeAdapter(
+            mapOf(
+                "21F0" to "7E81012A61F0AABBCC\r7E821DDEEFF00112233\r\r>", "21F1" to "7582A0361F1AA\r\r>", "21F2" to "7E8037F2112\r\r>",
+                "21F3" to "7E8 garbled AABB\r\r>", "21F4" to null,
+            ),
+            onSpace = "STOPPED\r\r>",
+        )
+        val events = mutableListOf<ElmEvent>()
+        val session = ElmSession(
+            adapter.input, adapter.output, quick, setOf("2A"), personal = setOf("7E0 21F0", "750/2A 21F1", "7E0 21F2", "7E0 21F3", "7E0 21F4"),
+        ) { synchronized(events) { events += it } }
+        session.send("ATCAF1")
+        val replies = listOf(
+            session.request("7E0", "21F0"), session.requestFiltered("7E0", "21F0"), session.send("21F0"), session.requestBehind750("2A", "21F1"),
+            session.request("7E0", "21F3"),
+        )
+        assertTrue(replies.all { it.isPersonal && it.lines.first().contains("AA") && it.shownLines.none { line -> "AA" in line } })
+        assertFalse("AA" in events.joinToString())
+        assertTrue(ElmReply.HIDDEN in events.joinToString())
+        assertEquals("a refusal says nothing", listOf("7E8037F2112"), session.request("7E0", "21F2").shownLines)
+        assertFalse("someone else's answer to the same request", session.request("7E2", "21F2").isPersonal)
+    }
+
     @Test fun `header 750 needs a sub-address, everywhere`() {
         val adapter = FakeAdapter()
         val session = ready(adapter)
