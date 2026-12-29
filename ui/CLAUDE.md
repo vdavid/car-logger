@@ -28,7 +28,8 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **The fuel numbers' green, yellow, and red** (`logic/fuel.ts`, `--scale-*`) compare with the car's own history: its lowest tenth is all green, its median yellow, its highest tenth all red. The consumption chart has the same colors by height, and puts each value halfway between its two fuelings. The average has no color, since it'd always be yellow.
 - **SEK is written “kr”, and liters “l”.** (David, 2026-12-29)
 - **What comes from the CRM is a copy** (`logic/crm.ts`): colored by its `tone`, "about" when it's an estimate, and with its age only after a day, or after an hour when the last try failed. Days left go on counting while it gets older. Without a connected CRM (`live.crm` is null), nothing hints at it.
-- **What's `bad` in the CRM counts in Service's headline**, or it'd say "All good" above something overdue. What's `warn` doesn't, and neither does what's snoozed.
+- **Service has no headline.** David found "One thing to look at" odd, and the list says it by itself. (2026-12-29)
+- **Road signs are the real Swedish ones** (`signArt.ts`): their proportions and colors never change, whatever the app wants to say. Over the limit, the whole sign grows a little.
 - **The phone decides about the dots** (`live.attention`), so the icon and the app can't disagree. Never work one out here from `tone`.
 - **On the road, the CRM's parts lose their buttons**: no Fuel switch, no unfolding.
 - **Comments are plain text**: a Markdown link shows its label. Never `{@html}`.

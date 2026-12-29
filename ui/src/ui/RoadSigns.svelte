@@ -1,44 +1,29 @@
 <script lang="ts">
 	import type { Signs } from '../logic/signs';
+	import RoadSign from './RoadSign.svelte';
 
 	let { signs }: { signs: Signs } = $props();
+	const words = { rain: 'Rain', wet: 'Wet' };
 </script>
 
-{#snippet limit(kmh: number)}
-	<circle cx="50" cy="50" r="50" fill="#ffcb1f" />
-	<circle class="ring" cx="50" cy="50" r="43" />
-	<text x="50" y="52" class={{ long: kmh >= 100 }}>{kmh}</text>
-{/snippet}
-
-<!-- As they stand by the road in Sweden, yellow with a red ring, so their colors have nothing to do with the app's. -->
+<!-- As they stand by the road in Sweden, so their colors have nothing to do with the app's. -->
 <div class="signs">
 	{#if signs.limit !== undefined}
-		<svg
-			class={['limit', { over: signs.over }]}
-			viewBox="0 0 100 100"
-			role="img"
-			aria-label="Speed limit {signs.limit}"
-		>
-			{@render limit(signs.limit)}
-		</svg>
+		<div class={['limit', { over: signs.over }]}>
+			<RoadSign limit={signs.limit} label="Speed limit {signs.limit}" />
+		</div>
 	{/if}
 	{#if signs.extra || signs.noOvertaking}
 		<div class="small">
 			{#if signs.extra}
-				{const words = $derived(signs.extra.when === 'rain' ? 'Rain' : 'Wet')}
-				<svg class="extra" viewBox="0 0 100 146" role="img" aria-label="{words}: {signs.extra.kmh}">
-					{@render limit(signs.extra.kmh)}
-					<rect x="6" y="105" width="88" height="40" rx="6" fill="#ffcb1f" />
-					<text class="when" x="50" y="126">{words}</text>
-				</svg>
+				{const when = $derived(words[signs.extra.when])}
+				<div>
+					<RoadSign limit={signs.extra.kmh} label="{when}: {signs.extra.kmh}" />
+					<span aria-hidden="true">{when}</span>
+				</div>
 			{/if}
 			{#if signs.noOvertaking}
-				<svg viewBox="0 0 100 100" role="img" aria-label="No overtaking">
-					<circle cx="50" cy="50" r="50" fill="#ffcb1f" />
-					<circle class="ring" cx="50" cy="50" r="43" />
-					<path fill="#c8202c" d="M22 60v-9l5-2 4-9h13l4 9 3 2v9h-4v4h-6v-4h-9v4h-6v-4z" />
-					<path fill="#16181a" d="M50 60v-9l5-2 4-9h13l4 9 3 2v9h-4v4h-6v-4h-9v4h-6v-4z" />
-				</svg>
+				<div><RoadSign label="No overtaking" /></div>
 			{/if}
 		</div>
 	{/if}
@@ -48,55 +33,36 @@
 	.signs {
 		display: grid;
 		justify-items: start;
-		gap: 6px;
-	}
-	svg {
-		display: block;
-		width: 38px;
+		gap: 8px;
 	}
 	.limit {
-		width: 64px;
+		width: 68px;
 		transform-origin: 0 100%;
 	}
-	.ring {
-		fill: none;
-		stroke: #c8202c;
-		stroke-width: 13;
-	}
-	/* Quietly: the ring gets stronger, and the sign a little bigger. */
+	/* Quietly: a little bigger. The sign itself always looks like the real one. */
 	.over {
-		scale: 1.12;
-	}
-	.over .ring {
-		stroke: #f01828;
-		stroke-width: 17;
-		r: 41px;
-	}
-	text {
-		fill: #16181a;
-		font-size: 50px;
-		font-weight: 700;
-		letter-spacing: -0.04em;
-		text-anchor: middle;
-		dominant-baseline: central;
-	}
-	.long {
-		font-size: 34px;
-	}
-	.when {
-		font-size: 33px;
-		font-weight: 600;
-		letter-spacing: 0;
+		scale: 1.18;
 	}
 	.small {
 		display: flex;
+		align-items: start;
 		gap: 6px;
 	}
+	.small div {
+		width: 40px;
+	}
+	span {
+		display: block;
+		padding-top: 3px;
+		color: var(--ink);
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1.1;
+		text-align: center;
+	}
 	@media (prefers-reduced-motion: no-preference) {
-		.limit,
-		.ring {
-			transition: 0.4s ease-out;
-			transition-property: scale, stroke-width, r;
+		.limit {
+			transition: scale 0.4s ease-out;
 		}
 	}
 </style>

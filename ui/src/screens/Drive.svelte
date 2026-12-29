@@ -97,7 +97,7 @@
 		font-size: 196px;
 		font-weight: 500;
 		line-height: 0.8;
-		letter-spacing: -0.05em;
+		letter-spacing: -0.02em;
 	}
 	/* Three digits leave room for the gear. */
 	.big.long {

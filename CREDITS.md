@@ -25,6 +25,11 @@ Changes:
 
 The app shows this credit in its settings. If you reuse the model, show it too.
 
+## The font and the road signs
+
+- **[Hanken Grotesk](https://github.com/marcologous/hanken-grotesk)**, Copyright 2021 The Hanken Grotesk Project Authors, [SIL Open Font License 1.1](ui/src/fonts/OFL.txt). Cut down to the letters the app needs.
+- **The Swedish road signs** are Transportstyrelsen's own drawings from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Sweden_road_sign_C31-5.svg), public domain.
+
 ## The map
 
 The little map of the parking spot is from [OpenStreetMap](https://www.openstreetmap.org/copyright): data © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). The app fetches the tiles from OpenStreetMap's own servers under their [tile usage policy](https://operations.osmfoundation.org/policies/tiles/), and shows the credit on the map. No map data is in this repo; the simulator's tiles are made up.
