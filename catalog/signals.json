@@ -17,7 +17,7 @@
     },
     {
       "header": "7E2", "command": "218A", "tier": "fast", "status": "tried",
-      "source": "Scale: vincent1449p's gen 3 sheet (Power Resource IB) and OBDb Prius v agree, OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Sign (positive is discharging): UNCERTAIN, only indirect sources, see CLAUDE.md. All recordings are from NiMH cars.",
+      "source": "Scale: vincent1449p's gen 3 sheet (Power Resource IB) and OBDb Prius v agree, OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Sign (positive is discharging): confirmed on this car, whose charge went up while the current showed charging. All recordings are from NiMH cars.",
       "signals": [
         { "key": "hv_current_a", "name": "Hybrid battery current", "unit": "A", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 100, "add": -327.68, "min": -250, "max": 250 }
       ]

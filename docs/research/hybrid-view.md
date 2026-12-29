@@ -68,7 +68,7 @@ What these signals can't tell:
 
 Other rules:
 
-- **The sign of `hv_current_a` must be confirmed first.** It's one reading so far ([catalog notes](../../catalog/CLAUDE.md)). If it's wrong, blue and green swap.
+- **The sign of `hv_current_a` is confirmed on this car**: positive leaves the battery, negative goes in. On a real drive, the charge went up while the current showed charging.
 - **Readings a second apart don't belong together exactly.** Hold a state for two readings before switching, except into braking.
 - **More kW means faster, brighter pulses.** Fuel has no measured flow, so give it one fixed speed.
 - **Motor data would fix most of the gaps.** On the normal third-generation Prius, [a PriusChat thread](https://priuschat.com/threads/geniii-prius-custom-pids-for-torque-app.98693/) puts the generator's speed in `2161` and its torque in `2167` (hybrid ECU), and lists the same values for the motor. Speed times torque gives each one's real power and direction. Untried on this car, and each extra request slows the fast ones.

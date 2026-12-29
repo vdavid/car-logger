@@ -22,7 +22,7 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 - **7E0 `2128` answers**, 24 bits. The value fits the owner's own log. Not compared with the dashboard yet, so it's `tried`, like `2192` and `218A`.
 - 7E0 `01A0`: NO DATA, so there's no `01A6`. `0131` answers.
 - 7E2 `2192` answers with 8 blocks of about 25.7 V: the lithium pack, as expected.
-- 7E2 `218A` answers, about +2 A with the engine off. That fits positive for discharging, but one reading doesn't prove it.
+- 7E2 `218A` answers, about +2 A with the engine off. Positive is discharging: on a real drive, the charge went up while the current showed charging.
 - 7E2 `015B`, `0146`, and `2101` answer.
 - **7C0 `2129` (fuel): NO DATA**, by hand and at three stops. The app asked once per stop of about a minute, and three false `NO DATA` in a row
   are very unlikely. The likely reason is the adapter: an ELM327 may only listen to 7E8 to 7EF by itself, and this answer comes from 7C8. The app now
@@ -110,7 +110,6 @@ It takes `ATCRA620` and `ATMA`. The adapter only listens, and David's stops at a
 
 ## Doubts to settle in the car
 
-- **`hv_current_a` sign.** The contract wants positive for discharging, and the raw sign is taken to be that already. The evidence is indirect: a workshop's Toyota scan tool shows discharge as positive on a 2008 Prius (artsautomotive.com, "Hybrid battery testing"), and 7E2 `2198` gives the charging limit as negative power and the discharging limit as positive. If the car disagrees, use `"mul": -1` and `"add": 327.68`.
 - **`hv_current_a` source.** 218A may read 0 in N, because the inverter reports it. 7E2 `2198` has the pack's own sensor in its first 16 bits, same scale, in a two-frame answer.
 - **`hv_block_*`.** Every recording is from 14 NiMH blocks. A lithium plug-in showed 8 blocks of 7 cells at 24.8 V, and this pack has the same 56 cells.
 - **`fuel_pct`** assumes a 45 L tank. The gauge settles for a few seconds after start, so the first reading can be off.

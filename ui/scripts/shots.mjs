@@ -33,7 +33,7 @@ const all = [
 	'live-windows-50 live-family+inside live-lights-low live-lights-high live-hazard live-steering live-road@drive live-road-brake@drive live-road-high@drive',
 	'living-parked living-parked+inside living-open living-open+inside living-window living-old-tires living-parked@energy road-left road-lamps road-belt road-belts',
 	'drive',
-	'sign-limit sign-over sign-all sign-no-overtaking road-close road-full',
+	'sign-limit sign-over sign-all sign-no-overtaking road-close road-full road-warnings',
 	'living-parked@service living-parked@service+readings living-parked@service+row living-parked@service+find',
 	'crm-due@trips+first crm-empty@service crm-driving@service crm-driving@trips crm-due+settings crm-empty+settings',
 	'crm-snoozed@service crm-asleep@service crm-no-dot+settings'

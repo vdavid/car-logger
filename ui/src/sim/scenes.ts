@@ -495,6 +495,25 @@ export const scenes: Record<string, SceneMaker> = {
 			},
 			{ trip: trip(now, t, 6) }
 		),
+	/** A belt and two more warnings, next to the widest speed: the tightest that Drive gets on its side. */
+	'road-warnings': (t, now) =>
+		make(
+			now,
+			'live',
+			{
+				...onTheRoad,
+				...energies['engine-charging'],
+				speed_kmh: 118,
+				speed_limit_kmh: 110,
+				speed_limit_extra_kmh: 80,
+				speed_limit_extra: 'rain',
+				road_sign: 'no overtaking',
+				seat_passenger: 'occupied',
+				door_rl: 'open',
+				parking_brake: 'on'
+			},
+			{ trip: trip(now, t, 6) }
+		),
 	'road-belts': (t, now) =>
 		make(
 			now,
@@ -578,13 +597,12 @@ export const scenes: Record<string, SceneMaker> = {
 		])
 	),
 	/** From one parking spot to the next, with everything Drive's picture can show. */
-	drive: (t, now) =>
-		make(
-			now,
-			'live',
-			{ ...ready, ...closed, ...littleDrive(t) },
-			{ trip: trip(now, t, Math.floor(t / 60)) }
-		),
+	drive: (t, now) => {
+		const values = { ...ready, ...closed, ...littleDrive(t) };
+		const state = make(now, 'live', values, { trip: trip(now, t, Math.floor(t / 60)) });
+		for (const key of ['hv_current_a', 'rpm']) state.signals[key].ts -= (t % 1) * 1000;
+		return state;
+	},
 	'offline-queue': (t, now) =>
 		make(
 			now,
