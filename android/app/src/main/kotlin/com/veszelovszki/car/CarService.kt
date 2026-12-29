@@ -240,7 +240,7 @@ class CarService : Service() {
                 VehicleWatch.found(this)
                 onReady()
                 uploads?.now()
-                return Poller(session, car.catalog, PhoneClock, recorder, AppState.capture, car.candidates)
+                return Poller(session, car.catalog, PhoneClock, recorder, AppState.capture, car.candidates, car.tuner)
                     .run(stop = { stopAsked }, watching = { MainActivity.isVisible })
                     .also { wasLost = it == Poller.End.ADAPTER_GONE }
             }

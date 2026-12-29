@@ -77,8 +77,8 @@ android {
         applicationId = "com.veszelovszki.car"
         minSdk = 36
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.11.0"
+        versionCode = 21
+        versionName = "0.11.2"
         buildConfigField("String", "DEBUG_TOKEN", "\"$debugToken\"")
         buildConfigField("String", "BUILT", "\"${LocalDate.now()}\"")
         buildConfigField("String", "UPLOAD_TOKEN", "\"$uploadToken\"")

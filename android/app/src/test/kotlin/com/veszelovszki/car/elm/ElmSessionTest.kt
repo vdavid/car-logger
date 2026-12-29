@@ -80,7 +80,7 @@ class ElmSessionTest {
     @Test fun `initializes in order and identifies the adapter`() {
         val adapter = FakeAdapter(mapOf("ATZ" to "ATZ\r\r\rELM327 v1.5\r\r>", "ATE0" to "ATE0\rOK\r\r>", "ATI" to "ELM327 v1.5\r\r>"))
         assertEquals("ELM327 v1.5", session(adapter).initialize())
-        assertEquals(listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0", "ATI"), adapter.sent)
+        assertEquals(listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP6", "ATH1"), adapter.sent)
     }
 
     @Test fun `init fails when the reset isn't confirmed, since the old settings may still be on`() {
@@ -153,7 +153,7 @@ class ElmSessionTest {
                     adapter.answers["21F1"] = "7EA0361F1BB\r\r>"
                     session.request("7E2", "21F1").lines
                 })
-                assertTrue("in step again", "ATI" in adapter.sent)
+                assertTrue("in step again", "ATAR" in adapter.sent)
                 assertFalse(session.isClosed)
             }
         }
@@ -168,13 +168,14 @@ class ElmSessionTest {
         for (command in listOf("010C", "010D", "0105")) adapter.answers[command] = ""
         adapter.onCommand = { if (it.startsWith("01")) lagging.removeFirstOrNull()?.let(adapter::push) }
         session.request("7E0", "010C")
-        assertEquals("noticed at once", "ATI", adapter.sent.last())
+        assertEquals("noticed at once", "ATAR", adapter.sent.last())
         adapter.answers["010D"] = "7E803410D32\r\r>"
         lagging.clear()
         assertEquals(listOf("7E803410D32"), session.request("7E0", "010D").lines)
     }
 
     @Test fun `a late personal line stays hidden, also in the reply to a request that isn't personal`() = late(before = false, "7E8100A61F0AA1122\r\r>") { session, _, _ ->
+        session.use(Talk("only for another ECU", setsHeader = false))
         val reply = session.request("7E0", "010D")
         assertTrue(reply.isPersonal && reply.shownLines.none { "AA" in it })
         // The next clean ones show again.
@@ -428,7 +429,7 @@ class ElmSessionTest {
     @Test fun `the header is set again only when it may have changed`() {
         val answers = mutableMapOf<String, String?>("010D" to "7E803410D10\r\r>", "2101" to "7EA0361017F\r\r>", "2130" to "NO DATA\r\r>")
         val adapter = FakeAdapter(answers, onSpace = "STOPPED\r\r>")
-        val session = ready(adapter)
+        val session = ready(adapter).also { it.use(Talk("only for another ECU", setsHeader = false)) }
         /** What asking for the speed sends. */
         fun speed(): List<String> {
             val before = adapter.sent.size
@@ -661,7 +662,9 @@ class ElmSessionTest {
             val adapter = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "21F1" to answer), onSpace = "STOPPED\r\r>")
             val session = ready(adapter)
             assertEquals("$answer", listOf("21F0", "21F1"), batch(session, "21F0", "21F1", "21F2").map { it.command })
-            assertEquals("$answer", around("21F0", "21F1"), adapter.sent.drop(1) - " " - "ATI")
+            // Getting in step again takes an `ATAR` more.
+            assertEquals("$answer", around("21F0", "21F1").filter { it != "ATAR" }, adapter.sent.drop(1).filter { it != " " && it != "ATAR" })
+            assertEquals("the filter is gone", listOf("ATAR", "ATSH7DF"), adapter.sent.takeLast(2))
             assertFalse(session.isClosed)
         }
     }

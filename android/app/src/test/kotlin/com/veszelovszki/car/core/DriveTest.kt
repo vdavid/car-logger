@@ -109,7 +109,7 @@ class DriveTest {
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
         elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, setups, keepsFilters = keepsFilters)
-        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses, asks.plain, quirks)
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses, asks.plain, quirks, clock::sleep)
         try {
             session.initialize()
             onSession()
@@ -177,7 +177,7 @@ class DriveTest {
         assertTrue("${seconds - before} s", seconds - before in 655..700)
         val quiet = elm.sent.filter { !it.second.startsWith("AT") }.takeLast(40)
         assertTrue("only the speed", quiet.all { it.second == "010D" })
-        assertTrue("${asked("010D")}", asked("010D") < 60 + 20 + 24 + 25 + 5)
+        assertTrue("${asked("010D")}", asked("010D") < 60 + 20 + 3 * 24 + 25 + 5)
     }
 
     @Test fun `David's adapter stays live for a whole drive, lights and all`() {
@@ -264,14 +264,15 @@ class DriveTest {
         assertEquals(0, asked("ATCF127") + asked("ATCF600"))
     }
 
-    @Test fun `an adapter that keeps the filter gets reset, once`() {
+    @Test fun `an adapter that keeps the filter after a listen gets a new one, and no more listens`() {
         open()
         val capture = capturing(captures())
         keepsFilters = true
         connect(stop = forSeconds(120))
         assertTrue("$log", capture.isOff)
-        assertEquals("at the start, and after the listen", 2, asked("ATZ"))
-        assertTrue("live again", live.last() && asked("0105") > 8)
+        assertEquals("no reset", 1, asked("ATZ"))
+        assertTrue(live.last() && asked("0105") > 8)
+        assertTrue("${longestSpeedGap()}", longestSpeedGap() <= 2_500)
     }
 
     @Test fun `the car going off isn't the capture's fault`() {

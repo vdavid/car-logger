@@ -1,5 +1,13 @@
 [
 	{
+		"version": "0.11.2",
+		"notes": [
+			"Readings come much more steadily. The adapter sometimes stops passing on what the car says, and the app now notices that within a second and tries to wake it up.",
+			"What the adapter held back and hands over later still counts, for the time when the app asked.",
+			"The app finds out by itself how your adapter works best, and remembers it for the next drive."
+		]
+	},
+	{
 		"version": "0.11.0",
 		"notes": [
 			"Tap a maintenance task under Service to see how it’s done: what it takes, what to watch out for, and the parts and tools to tick off.",
