@@ -9,16 +9,17 @@
 		value: string;
 		note?: string | Snippet;
 		old?: boolean;
+		color?: string;
 		warn?: boolean;
 		children?: Snippet;
 	}
-	let { label, icon, value, note, old = false, warn = false, children }: Props = $props();
+	let { label, icon, value, note, color, old = false, warn = false, children }: Props = $props();
 </script>
 
 <div class={['row', { marked: icon }]}>
 	{#if icon}<Icon name={icon} />{/if}
 	<dt>{label}</dt>
-	<dd class={{ old, warn }}>{value}</dd>
+	<dd class={{ old, warn }} style:color>{value}</dd>
 	{#if note}
 		<dd class="note">
 			{#if typeof note === 'string'}{note}{:else}{@render note()}{/if}

@@ -13,11 +13,13 @@
 		week,
 		type Trip
 	} from '../logic/trips';
-	import { copyAge, hasFuel } from '../logic/crm';
+	import { consumptionText, copyAge, hasFuel } from '../logic/crm';
 	import Fuel from '../ui/Fuel.svelte';
 	import Segments from '../ui/Segments.svelte';
 	import Icon from '../ui/Icon.svelte';
 	import Row from '../ui/Row.svelte';
+	import Verdict from '../ui/Verdict.svelte';
+	import { tripConsumption } from '../logic/consumption';
 
 	interface Props {
 		live: Live;
@@ -40,6 +42,9 @@
 		wanted = name;
 		opened = null; // Or Android's Back would close a trip that's out of sight.
 	}
+
+	/** The consumption's own rows say these better. */
+	const explained = $derived(trip !== undefined && tripConsumption(trip) !== undefined);
 
 	const lengthOf = (trip: Trip) => {
 		const km = tripLength(trip);
@@ -69,7 +74,14 @@
 		</div>
 	{/if}
 	{#if view === 'fuel' && live.records}
-		<Fuel car={live.records} age={copyAge(live.crm, live.now)} {oncosts} />
+		<Fuel
+			car={live.records}
+			tank={live.tank}
+			season={live.season}
+			checked={live.car?.fuel?.checked}
+			age={copyAge(live.crm, live.now)}
+			{oncosts}
+		/>
 	{:else}
 		<div class={['trips', { open: opened }]}>
 			<div class="list">
@@ -93,6 +105,7 @@
 						<h2>{day.name}</h2>
 						{#each day.trips as item (item.id)}
 							{const electric = $derived(electricShare(item))}
+							{const burned = $derived(tripConsumption(item))}
 							<button
 								class={['trip', { chosen: item === trip }]}
 								onclick={() => (opened = item.id)}
@@ -102,7 +115,9 @@
 									{#if item.running}<em>Now</em>{/if}
 								</span>
 								<span class="when">
-									{clockSpan(item)}{timeOf(item) ? `, ${timeOf(item)}` : ''}
+									{clockSpan(item)}{timeOf(item) ? `, ${timeOf(item)}` : ''}{burned === undefined
+										? ''
+										: `, ${consumptionText(burned)}`}
 								</span>
 								{#if electric !== undefined}
 									<span class="electric">{electric}%{@render share(electric)}</span>
@@ -121,7 +136,8 @@
 					</button>
 					<p class="day">{dayName(trip.startedAt, live.now)}, {clockSpan(trip).toLowerCase()}</p>
 					<h1>{lengthOf(trip) ?? timeOf(trip) ?? 'Trip'}</h1>
-					{#if electric !== undefined}
+					<Verdict {live} {trip} />
+					{#if electric !== undefined && !explained}
 						<div class="split">
 							<p><b>{electric}%</b> with the engine off</p>
 							{@render share(electric)}
@@ -144,7 +160,7 @@
 								icon="gas-station"
 								value="{number(trip.fuelL, 1)} l"
 							/>{/if}
-						{#if trip.socStart !== undefined && trip.socEnd !== undefined}
+						{#if !explained && trip.socStart !== undefined && trip.socEnd !== undefined}
 							<Row
 								label={trip.running ? 'Battery so far' : 'Battery'}
 								icon="battery-3"

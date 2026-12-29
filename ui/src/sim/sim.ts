@@ -16,8 +16,11 @@ export function install() {
 	const start = Date.now() - Number(query.get('from') ?? 0) * 1000;
 	const settings: CarState['settings'] = { keepScreenOn: true, learnDoors: true, iconDot: true };
 	let readingsOpen = false;
+	/** These stand still in the middle of their last half minute, so their clock does too. */
+	const past = name === 'drive' ? Math.floor(held ?? 0) : name.startsWith('fuel-') ? 40 : 0;
+	const paused = held !== undefined && past ? Date.now() : undefined;
 	const send = () => {
-		const now = Date.now();
+		const now = paused ?? Date.now();
 		if (held !== undefined && name === 'link-lost') {
 			const before = scene(0, now - held * 1000);
 			if (before) window.car?.receive(before);
@@ -38,10 +41,13 @@ export function install() {
 	const log = (call: string) => () => console.info(`CarNative.${call}()`);
 	window.CarNative = {
 		ready() {
+			if (paused !== undefined)
+				for (let ago = Math.min(40, past); ago > 0; ago--)
+					window.car?.receive({ ...scene(held! - ago, paused - ago * 1000)!, settings });
 			send();
 			const running = scene(0, Date.now())?.trip !== undefined;
 			window.car?.receiveTrips(
-				query.get('trips') === 'none' || name === 'fresh' ? [] : simTrips(Date.now(), running)
+				query.get('trips') === 'none' || name === 'fresh' ? [] : simTrips(Date.now(), running, name)
 			);
 			const crm = simCrm(name, Date.now());
 			if (crm) {

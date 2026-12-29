@@ -36,6 +36,7 @@ const all = [
 	'sign-limit sign-over sign-all sign-no-overtaking road-close road-full',
 	'living-parked@service living-parked@service+readings living-parked@service+row living-parked@service+find',
 	'crm-due@trips+first crm-empty@service crm-driving@service crm-driving@trips crm-due+settings crm-empty+settings',
+	'mode-eco mode-power mode-ev mode-eco-ev mode-power-ev fuel-road fuel-battery fuel-light fuel-light-engine fuel-light-fault fuel-heavy fuel-queue fuel-start fuel-new fuel-stale fuel-crowded fuel-parked fuel-away fuel-parked@trips fuel-parked@trips+first fuel-parked@trips+fuel',
 	'crm-snoozed@service crm-asleep@service crm-no-dot+settings'
 ].flatMap((line) => line.split(' '));
 

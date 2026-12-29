@@ -151,6 +151,10 @@ export function simCrm(name: string, now: number): Crm | undefined {
 		case 'crm-no-dot':
 		case 'crm-driving':
 			return { ...fresh, car: answer(now) };
+		case 'fuel-parked':
+		case 'fuel-away':
+		case 'fuel-light':
+		case 'fuel-light-engine':
 		case 'crm-fine':
 			return { ...fresh, car: answer(now, { due: false }) };
 		case 'crm-long':

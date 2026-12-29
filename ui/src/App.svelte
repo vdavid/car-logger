@@ -20,6 +20,7 @@
 	import Software from './Software.svelte';
 	import Costs from './Costs.svelte';
 	import Icon from './ui/Icon.svelte';
+	import Modes from './ui/Modes.svelte';
 
 	const live = new Live();
 	/** The Software page and the acknowledgements lie over the settings, so closing them shows those again. */
@@ -152,6 +153,7 @@
 <div class="app">
 	<header>
 		<p class={['status', { live: live.phase === 'live' }]}>{live.words.status}</p>
+		<Modes modes={live.modes} />
 		<button class="cog" aria-label="Settings" onclick={() => (settings = 'open')}>
 			<Icon name="settings" size={26} />
 		</button>
@@ -161,7 +163,17 @@
 		{#if screen === 'drive'}
 			<Drive {live} host={view?.host} />
 		{:else if screen === 'car'}
-			<Car {live} host={view?.host} {places} {canLookInside} bind:inside />
+			<Car
+				{live}
+				host={view?.host}
+				{places}
+				{canLookInside}
+				bind:inside
+				ontrip={(id) => {
+					open('trips');
+					trip = id;
+				}}
+			/>
 		{:else if screen === 'energy'}
 			<Energy {live} host={view?.host} {places} />
 		{:else if screen === 'trips'}

@@ -3,6 +3,7 @@ import { openings } from '../logic/doors';
 import { tires } from '../logic/places';
 import { releases } from '../logic/notes';
 import { littleDrive } from './drive';
+import { counted, summedUp, withFuel } from './fuel';
 import { liveScenes } from './living';
 
 type Values = Record<string, number | string>;
@@ -54,7 +55,9 @@ const tiers: Record<string, Tier> = {
 	speed_limit_kmh: 'slow',
 	speed_limit_extra_kmh: 'slow',
 	speed_limit_extra: 'slow',
-	road_sign: 'slow'
+	road_sign: 'slow',
+	drive_mode: 'medium',
+	ev_mode: 'medium'
 };
 const minute = 60_000;
 const hour = 60 * minute;
@@ -212,7 +215,8 @@ const wobble = (t: number, values: Values): Values =>
 	);
 
 /** Two weeks of driving, the same every time. Newest first, and the first one runs when the scene does. */
-export function simTrips(now: number, running: boolean): TripSummary[] {
+export function simTrips(now: number, running: boolean, name = ''): TripSummary[] {
+	const fuelled = (name.startsWith('fuel-') || name === 'drive') && name !== 'fuel-new';
 	const past: [hoursAgo: number, minutes: number, km: number, electric: number][] = [
 		[3.2, 14, 6, 0.71],
 		[5.5, 38, 31, 0.44],
@@ -225,6 +229,10 @@ export function simTrips(now: number, running: boolean): TripSummary[] {
 		[218, 16, 8, 0.66],
 		[290, 25, 14, 0.52]
 	];
+	// Enough of the same kind to have a usual.
+	if (fuelled)
+		for (let i = 0; i < 24; i++)
+			past.push([314 + i * 23, 12 + (i % 5) * 3, 5 + (i % 6), 0.42 + ((i * 7) % 5) * 0.06]);
 	let endKm = 380_123 - 6;
 	const trips = past.map(([hours, minutes, km, electric], i): TripSummary => {
 		const startedAt = now - hours * hour;
@@ -244,24 +252,154 @@ export function simTrips(now: number, running: boolean): TripSummary[] {
 		endKm -= km;
 		return trip;
 	});
-	if (!running) return trips;
+	const all = fuelled ? withFuel(trips) : trips;
+	if (!running) return all;
+	const state = scenes[name]?.(0, now);
 	return [
-		{
-			id: 'sim',
-			startedAt: now - 12 * minute,
-			startKm: 380_117,
-			endKm: 380_123,
-			maxKmh: 58,
-			movingMs: 9 * minute,
-			electricMs: 6 * minute,
-			socStart: 51,
-			socEnd: 45
-		},
-		...trips
+		summedUp(
+			{
+				id: 'sim',
+				startedAt: now - 12 * minute,
+				startKm: 380_117,
+				endKm: 380_123,
+				maxKmh: 58,
+				movingMs: 9 * minute,
+				electricMs: 6 * minute,
+				socStart: 51,
+				socEnd: 45
+			},
+			state?.fuel,
+			state?.fuel
+				? {}
+				: { outsideC: undefined, coolantStartC: undefined, warmKm: undefined, regenKwh: undefined }
+		),
+		...all
 	];
 }
 
 export type SceneMaker = (t: number, now: number) => CarState | null;
+
+const cruise: Values = {
+	...living,
+	gear: 'D',
+	lights: 'low',
+	belt_driver: 'on',
+	speed_kmh: 64,
+	rpm: 1720,
+	hv_current_a: 1.1,
+	speed_limit_kmh: 70
+};
+/** Rolls up to a red light, and stands there from twelve seconds before the scene on. */
+const toTheLight = (more: Values) => (t: number) => ({
+	...cruise,
+	...(t < -20
+		? { speed_kmh: 52, rpm: 1650 }
+		: t < -12
+			? { speed_kmh: Math.round((-12 - t) * 6), rpm: 0, hv_current_a: -52 }
+			: { speed_kmh: 0, rpm: 0, hv_current_a: 2.4, brake_lights: 'on', ...more })
+});
+/** On the road, with a counter: `km` and `liters` are what's behind it. */
+const fuelled =
+	(
+		values: (t: number) => Values,
+		km: number,
+		liters: number,
+		{ checked = true, tank = true } = {}
+	): SceneMaker =>
+	(t, now) => {
+		const fuel = counted(values, t, now, { km, liters }, checked);
+		if (!tank) delete fuel.tank;
+		return make(now, 'live', values(t), { trip: trip(now, t, Math.floor(fuel.trip!.km)), fuel });
+	};
+const home: Values = { ...living, belt_driver: 'off', drive_mode: 'eco' };
+const fuelScenes: Record<string, SceneMaker> = {
+	road: fuelled(() => ({ ...cruise, drive_mode: 'eco' }), 5.6, 0.36),
+	/** The last stretch was better than the average. */
+	battery: fuelled(
+		() => ({
+			...cruise,
+			speed_kmh: 38,
+			rpm: 0,
+			hv_current_a: 41,
+			drive_mode: 'eco',
+			ev_mode: 1,
+			speed_limit_kmh: 40
+		}),
+		5.9,
+		0.37
+	),
+	heavy: fuelled(
+		() => ({ ...cruise, speed_kmh: 87, rpm: 3300, hv_current_a: 72, drive_mode: 'power' }),
+		6.1,
+		0.44,
+		{ checked: false }
+	),
+	light: fuelled(toTheLight({ drive_mode: 'eco' }), 6.3, 0.37),
+	'light-engine': fuelled(
+		toTheLight({ rpm: 1290, hv_current_a: -17, drive_mode: 'eco' }),
+		6.3,
+		0.4
+	),
+	'light-fault': fuelled(toTheLight({ mil: 'on', fault_count: 2, drive_mode: 'eco' }), 6.3, 0.4),
+	queue: fuelled(() => ({ ...cruise, speed_kmh: 9, rpm: 1290, hv_current_a: -9 }), 7.2, 0.45),
+	start: fuelled(() => ({ ...cruise, speed_kmh: 29, rpm: 1500 }), 0.2, 0.03),
+	/** No trips to compare with yet. */
+	new: fuelled(() => ({ ...cruise, drive_mode: 'eco' }), 2.1, 0.22, {
+		checked: false,
+		tank: false
+	}),
+	/** All that can be on Drive at once. */
+	crowded: fuelled(
+		() => ({
+			...cruise,
+			speed_kmh: 118,
+			rpm: 2500,
+			hv_current_a: 26,
+			drive_mode: 'power',
+			ev_mode: 1,
+			lights: 'high',
+			fog_front: 'on',
+			fog_rear: 'on',
+			turn: 'hazard',
+			parking_brake: 'on',
+			speed_limit_kmh: 110,
+			speed_limit_extra_kmh: 80,
+			speed_limit_extra: 'rain',
+			road_sign: 'no overtaking',
+			seat_passenger: 'occupied',
+			mil: 'on',
+			fault_count: 2,
+			lane_left: 'solid',
+			lane_right: 'solid',
+			lead_m: 35
+		}),
+		5.4,
+		0.37
+	),
+	/** The counter went quiet. */
+	stale: (t, now) => {
+		const state = fuelled(() => ({ ...cruise, drive_mode: 'eco' }), 5.6, 0.36)(t, now)!;
+		if (t > -20)
+			state.fuel!.trip = counted(() => cruise, -20, now + (-20 - t) * 1000, {
+				km: 5.6,
+				liters: 0.36
+			}).trip;
+		return state;
+	},
+	parked: (t, now) => {
+		const fuel = counted(() => home, t, now, { km: 6.2, liters: 0.36 });
+		return make(now, 'live', home, { trip: trip(now, t, 6), fuel });
+	},
+	away: (t, now) => {
+		const { tank, checked } = counted(() => home, t, now, { km: 6.2, liters: 0.36 });
+		return make(now, 'stopped', ready, {
+			...away,
+			age: 3 * hour,
+			parked: square(now - 3 * hour),
+			fuel: { tank, checked }
+		});
+	}
+};
 
 export const scenes: Record<string, SceneMaker> = {
 	starting: () => null,
@@ -578,13 +716,39 @@ export const scenes: Record<string, SceneMaker> = {
 		])
 	),
 	/** From one parking spot to the next, with everything Drive's picture can show. */
-	drive: (t, now) =>
-		make(
+	drive: (t, now) => {
+		const values = (at: number) => ({ ...ready, ...closed, ...littleDrive(Math.max(0, at)) });
+		// It goes on after a short stop, so there's an average from the start.
+		const fuel = counted(values, t, now, { km: 4.3, liters: 0.29 });
+		const modes: Values = {
+			drive_mode: t % 210 < 100 ? 'eco' : 'normal',
+			ev_mode: t % 210 > 9 && t % 210 < 28 ? 1 : 0
+		};
+		return make(
 			now,
 			'live',
-			{ ...ready, ...closed, ...littleDrive(t) },
-			{ trip: trip(now, t, Math.floor(t / 60)) }
-		),
+			{ ...values(t), ...modes },
+			{ trip: trip(now, t, Math.floor(fuel.trip!.km)), fuel }
+		);
+	},
+	/** The modes by themselves, without a fuel counter. */
+	...Object.fromEntries(
+		(
+			[
+				['normal', 'normal', 0],
+				['eco', 'eco', 0],
+				['power', 'power', 0],
+				['ev', 'normal', 1],
+				['eco-ev', 'eco', 1],
+				['power-ev', 'power', 1]
+			] as const
+		).map(([name, drive_mode, ev_mode]): [string, SceneMaker] => [
+			`mode-${name}`,
+			(t, now) =>
+				make(now, 'live', { ...onTheRoad, drive_mode, ev_mode }, { trip: trip(now, t, 6) })
+		])
+	),
+	...Object.fromEntries(Object.entries(fuelScenes).map(([name, scene]) => [`fuel-${name}`, scene])),
 	'offline-queue': (t, now) =>
 		make(
 			now,

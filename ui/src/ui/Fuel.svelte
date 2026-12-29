@@ -8,8 +8,9 @@
 		type CrmCar
 	} from '../logic/crm';
 	import { breakdownOf } from '../logic/costs';
+	import type { Tank } from '../logic/consumption';
 	import { number } from '../logic/format';
-	import { consumptionPoints, priceScale, scaleColor, scaleOf } from '../logic/fuel';
+	import { consumptionPoints, priceScale, scaleColor, scaleOf, type Scale } from '../logic/fuel';
 	import { kindIcon } from '../logic/icons';
 	import Icon from './Icon.svelte';
 	import FuelChart from './FuelChart.svelte';
@@ -20,9 +21,13 @@
 	interface Props {
 		car: CrmCar;
 		age?: string;
+		/** Counted by the phone since the last refuel. */
+		tank?: Tank;
+		season?: Scale;
+		checked?: boolean;
 		oncosts: (currency: string) => void;
 	}
-	let { car, age, oncosts }: Props = $props();
+	let { car, age, tank, season, checked, oncosts }: Props = $props();
 	const first = 5;
 	let all = $state(false);
 	const shown = $derived(all ? car.fuelings : car.fuelings.slice(0, first));
@@ -45,6 +50,23 @@
 		{#if car.consumption !== undefined}
 			<h1>{number(car.consumption, 1)}<span>l/100 km</span></h1>
 			<p class="quiet">on average, from the fuel log</p>
+		{/if}
+		{#if tank}
+			<dl class="tank">
+				<Row
+					label="Since the refuel on {tank.on}"
+					value={consumptionText(tank.value)}
+					color={scaleColor(tank.value, season)}
+					note={[
+						`${number(tank.km)} km`,
+						tank.counted !== undefined && `counted on ${tank.counted}% of the way`,
+						season && `usual in this season: ${number(season.mid, 1)}`,
+						checked === false && 'estimated'
+					]
+						.filter(Boolean)
+						.join(', ')}
+				/>
+			</dl>
 		{/if}
 		{#each car.perKm as cost (cost.currency)}
 			{const value = $derived(money(cost.total, cost.currency, 2))}

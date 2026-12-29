@@ -17,6 +17,7 @@
 	import SpotMap from '../ui/SpotMap.svelte';
 	import Tile from '../ui/Tile.svelte';
 	import Total from '../ui/Total.svelte';
+	import TripResult from '../ui/TripResult.svelte';
 
 	interface Props {
 		live: Live;
@@ -26,8 +27,10 @@
 		/** The car tells something about its inside, and nobody's driving. */
 		canLookInside: boolean;
 		inside: boolean;
+		/** Opens a trip on Trips. */
+		ontrip: (id: string) => void;
 	}
-	let { live, host, places, canLookInside, inside = $bindable() }: Props = $props();
+	let { live, host, places, canLookInside, inside = $bindable(), ontrip }: Props = $props();
 	/** The car isn't there, so the screen is about where it is and how it was. On the road, a dropout doesn't count. */
 	const away = $derived(live.phase !== undefined && live.phase !== 'live' && !live.driving);
 	const wide = new MediaQuery('orientation: landscape');
@@ -54,6 +57,8 @@
 	const tireAge = $derived(
 		Math.max(0, ...Object.values(pressures).map((r) => (r.kind === 'old' ? r.age : 0)))
 	);
+	/** The drive that ended here, once the car stands in its spot. */
+	const drove = $derived(live.driving ? undefined : live.trips.find((trip) => trip.movingMs > 0));
 	const fan = $derived(live.get('ac_fan_level'));
 	const notes = (width: number, height: number) =>
 		within
@@ -75,7 +80,7 @@
 
 	<div class="facts">
 		{#if away}
-			<Parked {live} map={!wide.current} />
+			<Parked {live} {ontrip} map={!wide.current} />
 		{:else if live.car}
 			{#if canLookInside}
 				<Segments
@@ -122,6 +127,7 @@
 					<Tile label="Battery" icon="battery-3" reading={live.get('hv_soc_pct')} unit="%" />
 					<Tile label="Fuel" icon="gas-station" reading={live.get('fuel_pct')} unit="%" />
 				</dl>
+				{#if drove}<TripResult {live} trip={drove} onopen={ontrip} />{/if}
 				{#if wheelsPlaced}
 					{#if tireAge}<p class="tire-age">Tires read {ago(tireAge)}</p>{/if}
 				{:else if tires.some(({ key }) => live.has(key))}

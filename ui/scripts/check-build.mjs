@@ -240,6 +240,48 @@ expect(
 	0
 );
 await draws();
+// Drive modes and consumption: nothing without them, words with them, and numbers that change don't draw the 3D car.
+if ((await page.locator('header li').count()) || (await page.getByText('This trip').count()))
+	problems.push('Modes or consumption without a source');
+let counted = { km: 5, liters: 0.3 };
+const burn = async () => {
+	const before = await page.evaluate(() => window.frames3d);
+	for (let i = 0; i < 20; i++) {
+		counted = { km: counted.km + 0.0033, liters: counted.liters + 0.00015 };
+		await page.evaluate(
+			([values, counted]) => {
+				const now = Date.now();
+				const signals = Object.entries(values).map(([key, value]) => [
+					key,
+					{ [typeof value === 'number' ? 'num' : 'text']: value, ts: now, tier: 'fast' }
+				]);
+				window.car.receive({
+					now,
+					link: { phase: 'live', since: now },
+					signals: Object.fromEntries(signals),
+					upload: { pending: 5 },
+					app: { version: '0.4.0', built: '2026-12-28' },
+					settings: { keepScreenOn: true, learnDoors: true },
+					trip: { id: 'a', startedAt: now - 600_000 },
+					fuel: { checked: false, trip: { ...counted, ts: now } }
+				});
+			},
+			[{ ...driving, odometer_km: 380123, drive_mode: 'eco', ev_mode: 1 }, counted]
+		);
+		await page.waitForTimeout(200);
+	}
+	return (await page.evaluate(() => window.frames3d)) - before;
+};
+await burn();
+expect('Drive, burning fuel', await burn(), 0, 0);
+if ((await page.locator('header').innerText()).replace(/\s+/g, ' ').trim() !== 'Connected ECO EV')
+	problems.push('The modes are missing');
+const consumption = await page.locator('.total').innerText();
+for (const text of ['This trip, estimated', '6.0', 'Now', '4.5'])
+	if (!consumption.includes(text)) problems.push(`Not in the consumption: ${text}`);
+await draws();
+await draws();
+
 await open('Energy');
 expect('Energy', await draws(), 20, 75);
 await hide(true);

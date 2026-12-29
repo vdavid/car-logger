@@ -1,6 +1,8 @@
 import type { Attention, CarState, Crm, SignalInfo, TripSummary } from './bridge';
 import { beltWarning } from './logic/belts';
+import { nextMeter, noMeter, seasonScale, tankOf, type Meter } from './logic/consumption';
 import { crmCar } from './logic/crm';
+import { modesOf } from './logic/driveMode';
 import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/energy';
 import { livingCar } from './logic/living';
 import { nextMode, parked, type Mode } from './logic/mode';
@@ -33,6 +35,8 @@ export class Live {
 	energy = $state.raw<Energy>(noEnergy);
 	view = $state.raw<DriveView>(closeView);
 	signs = $state.raw<Signs>(noSigns);
+	/** What the engine burned in the last half minute. */
+	meter = $state.raw<Meter>(noMeter);
 	#receivedAt = 0;
 
 	get = (key: string) => read(this.car, key, this.now);
@@ -48,6 +52,8 @@ export class Live {
 	life = $derived(livingCar(this.car, this.now, this.driving));
 	road = $derived(roadOf(this.car, this.now));
 	belts = $derived(beltWarning(this.life.seats));
+	/** ECO, PWR, and EV, while they're on. */
+	modes = $derived(modesOf(this.car, this.now));
 	telltales = $derived(telltalesOf(this.car, this.now));
 	/** The live current; an old one says nothing about now. */
 	amps = $derived(liveNum(this.get('hv_current_a')));
@@ -64,6 +70,16 @@ export class Live {
 		return tripsOf(this.summaries ?? [], this.car?.trip, km);
 	});
 
+	/** The one that's running. */
+	trip = $derived(this.trips.find(({ running }) => running));
+	tank = $derived(tankOf(this.car?.fuel));
+	/** What a tank usually takes at this time of the year, from the fuel log. */
+	season = $derived(this.records && seasonScale(this.records.fuelings, this.now));
+	/** At a red light: standing long enough to look, and to not come and go in a queue. */
+	resting = $derived(
+		this.driving && liveNum(this.get('speed_kmh')) === 0 && this.now - this.mode.at >= 3000
+	);
+
 	receive(car: CarState) {
 		this.car = car;
 		this.#receivedAt = Date.now();
@@ -79,6 +95,12 @@ export class Live {
 		this.mode = mode;
 		this.view = nextView(this.view, this.car, this.now, mode.driving);
 		this.signs = nextSigns(this.signs, this.car, this.now);
+		this.meter = nextMeter(
+			this.meter,
+			this.car.trip?.id,
+			this.car.fuel?.trip,
+			liveNum(this.get('rpm'))
+		);
 		this.energy = nextEnergy(this.energy, inputsOf(this.car, this.now));
 	}
 

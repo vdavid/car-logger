@@ -3,6 +3,8 @@
 	import type { Live } from '../live.svelte';
 	import { kilowatts } from '../logic/energy';
 	import { ageOf, numberOr } from '../logic/format';
+	import AtRest from '../ui/AtRest.svelte';
+	import Consumption from '../ui/Consumption.svelte';
 	import Icon from '../ui/Icon.svelte';
 	import Gears from '../ui/Gears.svelte';
 	import Notice from '../ui/Notice.svelte';
@@ -16,6 +18,11 @@
 	/** Parked without a car, a big dash says nothing. */
 	const speedShown = $derived(live.driving || speed.kind !== 'missing');
 	const power = $derived(live.power);
+	const counting = $derived(live.driving && live.phase === 'live' && !!live.car?.fuel?.trip);
+	/** Warnings come first, so nothing new shows up next to them. */
+	const looking = $derived(
+		counting && live.resting && !live.troubles.length && !live.belts && (!!live.tank || !!live.trip)
+	);
 	const flowing = $derived(power.kw !== undefined && power.battery !== 'rest');
 </script>
 
@@ -40,7 +47,7 @@
 	{/if}
 
 	{#if live.troubles.length || live.belts}
-		<div class="troubles">
+		<div class={['troubles', { full: live.belts && live.troubles.length > 1 }]}>
 			{#if live.belts}
 				<p class="belt">
 					<Icon name="seatbelt" size={40} />
@@ -69,7 +76,10 @@
 		<div class="flow"><Notice {live} /></div>
 	{/if}
 
-	<section class="total"><Total {live} /></section>
+	<section class={['total', { counting }]}>
+		{#if counting}<Consumption {live} />{/if}
+		{#if looking}<AtRest {live} />{:else}<Total {live} small={counting} />{/if}
+	</section>
 </div>
 
 <style>
@@ -169,6 +179,9 @@
 		grid-area: total;
 		padding: 22px 0 14px;
 	}
+	.total.counting {
+		padding: 14px 0 2px;
+	}
 
 	@media (orientation: landscape) {
 		.drive {
@@ -200,6 +213,10 @@
 			padding: 6px 14px;
 			font-size: 19px;
 		}
+		/* Three warnings need the room, so the power gives way. */
+		.troubles.full ~ .flow {
+			display: none;
+		}
 		.flow {
 			align-self: end;
 			padding-bottom: 20px;
@@ -207,6 +224,9 @@
 		.total {
 			--total: 52px;
 			padding: 0 0 14px;
+		}
+		.total.counting {
+			padding: 0;
 		}
 	}
 </style>

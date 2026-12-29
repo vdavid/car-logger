@@ -2,7 +2,8 @@
 	import type { Live } from '../live.svelte';
 	import { ageOf, number, odometer, tripKm } from '../logic/format';
 
-	let { live }: { live: Live } = $props();
+	/** `small`: one line, where the consumption has the big number. */
+	let { live, small = false }: { live: Live; small?: boolean } = $props();
 	const reading = $derived(live.get('odometer_km'));
 	const trip = $derived(tripKm(live.car?.trip?.startKm, reading));
 	const note = $derived(
@@ -11,10 +12,12 @@
 </script>
 
 {#if reading.kind !== 'missing' && reading.num !== undefined}
-	<p class={['km', { old: reading.kind === 'old' }]}>
-		{odometer(reading.num)}<span>km</span>
-	</p>
-	{#if note}<p class="note">{note}</p>{/if}
+	<div class={{ small }}>
+		<p class={['km', { old: reading.kind === 'old' }]}>
+			{odometer(reading.num)}<span>km</span>
+		</p>
+		{#if note}<p class="note">{note}</p>{/if}
+	</div>
 {/if}
 
 <style>
@@ -34,5 +37,21 @@
 	}
 	.note {
 		color: var(--quiet);
+	}
+	.small {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 16px;
+		height: 58px;
+		padding-top: 10px;
+	}
+	.small .km {
+		font-size: 32px;
+		line-height: 1.2;
+	}
+	.small span {
+		margin-left: 6px;
+		font-size: 17px;
 	}
 </style>

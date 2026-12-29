@@ -5,9 +5,11 @@
 	import Row from './Row.svelte';
 	import SpotMap from './SpotMap.svelte';
 	import Tile from './Tile.svelte';
+	import TripResult from './TripResult.svelte';
+	import { tripConsumption } from '../logic/consumption';
 
 	/** `map` is false where the screen shows the map somewhere else. */
-	let { live, map }: { live: Live; map: boolean } = $props();
+	let { live, map, ontrip }: { live: Live; map: boolean; ontrip: (id: string) => void } = $props();
 	const car = $derived(live.car!);
 	const head = $derived(headline(car, live.trips, live.now));
 	const spot = $derived(car.parked?.spot);
@@ -52,7 +54,9 @@
 			/>{/each}
 	</dl>
 {/if}
-{#if line}
+{#if drive && tripConsumption(drive) !== undefined}
+	<TripResult {live} trip={drive} onopen={ontrip} />
+{:else if line}
 	<dl><Row label="Last trip" icon="route" value={line.value} note={line.note} /></dl>
 {/if}
 
