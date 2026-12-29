@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The badge's v. The status bar draws it in one color, too small for more. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <group android:scaleX="0.08397" android:scaleY="0.08397" android:translateX="-49.214" android:translateY="3.645">
-        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M613 57H674Q689 58 698 74L720 107Q725 113 731 107L782 48H851Q859 49 853 57L776 141Q767 151 754 151H699Q683 151 677 138L669 122L663 104L658 86Q652 74 640 74H604ZM614.5,61.3L673.2,61.3L676.4,61.8L679.4,62.6L682.3,63.7L685.0,65.3L687.5,67.2L689.8,69.4L691.9,72.0L693.8,74.8L722.7,117.1L705.6,138.5L703.2,140.9L700.6,142.6L697.9,143.7L695.1,144.0L692.4,143.4L689.8,142.0L687.4,140.0L685.1,137.2L669.0,100.9L666.1,93.7L662.9,87.6L659.3,82.5L655.5,78.4L651.4,75.2L647.0,73.0L642.2,71.7L636.9,71.2L610.9,71.2Z" />
-        <path android:fillColor="#FFFFFF" android:fillAlpha="0.55" android:pathData="M616 63.500H673Q685 64.500 692 76L720 117L704 137Q695 147 687 136L671 100Q660 69 637 69H614Z" />
+    <group android:scaleX="0.08059" android:scaleY="0.08059" android:translateX="-53.960" android:translateY="4.989">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M691 36.5H765C776 36.5 781.5 41 785.5 50L809 106C811 110.5 813.5 110.5 816.5 106.5L877 23.5H950C954 23.5 955 27 952.5 30L862 135C853 145.5 848 149.5 837 149.5H779C768 149.5 760 144 755.5 131L737.5 80C733 65 728 58.5 715 58.5H682.5ZM697 43.5H757C769 43.5 774 50 778.5 60.5L795 99C799.5 110 804 115.5 813 118.5L788 144.5C779 151 771 146.5 766 134L745 79C739 63 733 53.5 717 53.5H693.5Z" />
+        <path android:fillColor="#FFFFFF" android:fillAlpha="0.55" android:pathData="M697 43.5H757C769 43.5 774 50 778.5 60.5L795 99C799.5 110 804 115.5 813 118.5L788 144.5C779 151 771 146.5 766 134L745 79C739 63 733 53.5 717 53.5H693.5Z" />
     </group>
 </vector>
