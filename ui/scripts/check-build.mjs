@@ -84,7 +84,7 @@ const send = (phase, more = {}, parked = undefined) =>
 				now,
 				link: { phase, since: now },
 				signals: {
-					odometer_km: { num: 380123, ts: now, tier: 'once' },
+					odometer_km: { num: 123123, ts: now, tier: 'once' },
 					...Object.fromEntries(fast)
 				},
 				upload: { pending: 5 },
@@ -334,7 +334,7 @@ const burn = async () => {
 					fuel: { checked: false, trip: { ...counted, ts: now } }
 				});
 			},
-			[{ ...driving, odometer_km: 380123, drive_mode: 'eco', ev_mode: 1 }, counted]
+			[{ ...driving, odometer_km: 123123, drive_mode: 'eco', ev_mode: 1 }, counted]
 		);
 		await page.waitForTimeout(200);
 	}

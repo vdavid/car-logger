@@ -47,6 +47,7 @@ The adapter answers about four questions a second, and speed, rpm, and battery c
 `PaceTest` measures it on a simulated copy of David's adapter, with the private catalog or as many made-up requests, more than 900 candidates in all. The first try of all takes about
 70 minutes of driving, spread over as many drives as it takes, and the `medium` ones come in the first three. If the car then answered every single one, which it won't, `medium` ones would get a turn every 45 s
 (80 s behind 750), `slow` ones every 5 minutes, and `once` ones every 80 to 100 minutes. The fewer it answers, the faster the rest. Speed goes out every 1.1 s, rpm and current every 1.26 s.
+While the engine runs, the air flow (`7E0 0110`) goes out every 11 s like the everyday `medium` ones, once the car answered it, and the engine load only every 40 s to make room. The fuel counter needs that.
 A candidate that proves useful becomes `tried` or `standard`, which gives it its full pace, and takes that from the others.
 
 **While the car stands**, doors and belts matter more than rpm. Once every speed was 0 for five seconds, proven `medium` candidates go right behind the speed. When none is due, the careful slot comes next, then rpm and current, and the rest. Apart from

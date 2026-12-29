@@ -104,7 +104,7 @@ David's wishes (2026-12-29): the modes subtly somewhere, and the consumption now
 - **A red light**, after three seconds: _Since refuel_, how much was electric, and what braking won back stand in for the total km. The row is as high, so nothing jumps, and it goes when the car does.
 - **Parked**: Car has one row with the trip's number and the usual. A tap opens the trip: the usual and the lowest of trips about as long, and what was behind it.
 - **Away from the car**: the same row for the last trip. Trips has each trip's number, and Fuel has the tank's, against the fuel log's tanks from the same season.
-- **What gives way**: the 3D car first, as ever. With a warning, the trip's number loses its color and the red light brings nothing new, so the warning is the only thing that calls. On its side with three warnings, the power goes. The speed and the signs never give way.
+- **What gives way**: the 3D car first, as ever. With a warning, the trip's number loses its color and the red light brings nothing new, so the warning is the only thing that calls. On its side with three warnings, the power display shrinks (ui/CLAUDE.md). The speed and the signs never give way.
 
 ### Now, when l/100 km says nothing
 
