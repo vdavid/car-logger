@@ -60,8 +60,23 @@ export interface CarState {
 	learningPaused?: boolean;
 	/** Missing while the car answers, and when nobody knows. The spot is missing without a good location. */
 	parked?: { at: number; spot?: Spot };
+	/** What the engine burned, counted on the phone. Missing until the car has a source for it. */
+	fuel?: FuelCount;
 	/** Whether the app may note the spot: `not-always` is only while it's open. Missing until somebody looked. */
 	location?: 'on' | 'not-always' | 'not-precise' | 'no-permission' | 'off';
+}
+
+/**
+ * Sums, so the page only ever subtracts and divides. Km and liters count only the stretches where the fuel was known, and
+ * belong together. docs/specs/fuel-counter.md says how the phone gets them.
+ */
+export interface FuelCount {
+	/** Compared with what went in at the pump, over at least two full tanks. Until then it's an estimate, and the page says so. */
+	checked: boolean;
+	/** Since the trip started. The km come from the speed, since the odometer counts whole ones. */
+	trip?: { liters: number; km: number; /** Of the last addition. */ ts: number };
+	/** Since the last refuel. `km` is the whole way, and `countedKm` what the liters are for. */
+	tank?: { /** YYYY-MM-DD */ on: string; km: number; countedKm: number; liters: number };
 }
 
 /** `endedAt` is missing while it runs, the others when the phone couldn't tell. */
@@ -75,7 +90,18 @@ export interface TripSummary {
 	/** Time with speed above zero, and how much of that had the engine at 0 rpm. */
 	movingMs: number;
 	electricMs: number;
+	/** The counted liters, and the km they're for. */
 	fuelL?: number;
+	fuelKm?: number;
+	/** The counted liters after so many counted km: [1, 0.09], [2, 0.16], … */
+	marks?: [km: number, liters: number][];
+	/** When it started. */
+	outsideC?: number;
+	coolantStartC?: number;
+	/** Km until the coolant was at 60 °C. Missing if it never was, or was from the start. */
+	warmKm?: number;
+	/** What went into the battery with the engine off and the car moving. */
+	regenKwh?: number;
 	socStart?: number;
 	socEnd?: number;
 }

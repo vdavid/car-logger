@@ -53,6 +53,13 @@ const tabler = {
 		'camera',
 		'clock',
 		'list-search',
+		// Drive modes, consumption, and what a trip's was about
+		'leaf',
+		'chevrons-up',
+		'arrow-down-right',
+		'arrow-up-right',
+		'engine-off',
+		'arrow-back-up',
 		// Settings
 		'bluetooth',
 		'cloud-up',
@@ -82,7 +89,8 @@ const pictogrammers = {
 		'car-brake-worn-linings',
 		'oil',
 		'air-filter',
-		'car-windshield-outline'
+		'car-windshield-outline',
+		'car-electric-outline'
 	]
 };
 
