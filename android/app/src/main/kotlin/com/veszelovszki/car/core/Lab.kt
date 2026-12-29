@@ -18,9 +18,26 @@ class Lab(private val session: ElmSession, private val tuner: Tuner, private val
 
     private val deadline = clock.mono() + MAX_MS
 
-    /** Returns what went wrong, or null. Every way to talk starts from a reset, and that of version 0.2 goes first, before anything can spoil it. */
-    fun run(): String? = session.exclusively {
-        try {
+    /** When it started. One more, and the car moves. */
+    private var movingReplies = 0
+
+    /**
+     * Returns what went wrong, or null. Every way to talk starts from a reset, and that of version 0.2 goes first, before anything can spoil it.
+     *
+     * The app has to know that the car is parked. Only while no speed came through on this connection at all, someone's word for it will do
+     * ([saysParked]), since that's when the lab is needed most.
+     */
+    fun run(saysParked: Boolean): String? {
+        movingReplies = session.movingReplies
+        // Right while the poller asks for the speed, the app doesn't know.
+        val isParked = (1..PARKED_TRIES).any { session.isParked().also { if (!it) clock.sleep(PARKED_TRY_MS) } }
+        if (!isParked && !(saysParked && !session.hasHeardSpeed)) return NOT_PARKED
+        return session.exclusively(::compare)
+    }
+
+    private fun compare(): String? {
+        return try {
+            stopIfMoving()
             val talks = LinkedHashMap<Talk, Run>()
             for (talk in Tuner.TALKS.sortedBy { !it.isBare }) {
                 if (clock.mono() >= deadline) break
@@ -37,13 +54,13 @@ class Lab(private val session: ElmSession, private val tuner: Tuner, private val
                     val worked = Score()
                     val run = ask { deaf ->
                         // Two in a row are no coincidence.
-                        if (deaf % 2 != 0) null else cure.also(session::cure) to worked
+                        if (deaf % 2 != 0) null else cure.also(session::cure).also { stopIfMoving() } to worked
                     }
                     print(row(cure.name.lowercase(), run) + ", helped ${worked.inTime} of ${worked.asked} times")
                     cures[cure] = worked
                 }
             }
-            if (talks.values.none { it.score.inTime > 0 }) return@exclusively "the car answered nothing in time, so nothing is decided"
+            if (talks.values.none { it.score.inTime > 0 }) return "the car answered nothing in time, so nothing is decided"
             tuner.learned(talks.mapValues { it.value.score }, cures)
             print("Chosen: ${tuner.talk.name}. ${tuner.cures()}")
             if (clock.mono() >= deadline) "it took too long, so some got fewer questions" else null
@@ -58,7 +75,7 @@ class Lab(private val session: ElmSession, private val tuner: Tuner, private val
     private fun start(talk: Talk): Unit? = try {
         session.use(talk, isFresh = true)
         session.takeLate()
-        Unit
+        stopIfMoving()
     } catch (e: IOException) {
         if (session.isClosed) throw e
         print("${talk.name}: it didn't start, ${e.message}")
@@ -85,7 +102,7 @@ class Lab(private val session: ElmSession, private val tuner: Tuner, private val
             val start = clock.mono()
             val reply = session.request(header, command)
             val isInTime = Decoder.answer(Ask.Query(header, command), reply.lines) is Answer.Data
-            if (command == "010D") checkSpeed(reply)
+            stopIfMoving()
             mine += reply.question
             for (answer in session.takeLate()) if (answer.question in mine) score.late()
             helped?.asked(0, isInTime)
@@ -100,17 +117,20 @@ class Lab(private val session: ElmSession, private val tuner: Tuner, private val
         return Run(score, longest, misses)
     }
 
-    private fun checkSpeed(reply: ElmReply) {
-        val data = Decoder.answer(Request.SPEED, reply.lines) as? Answer.Data ?: return
-        if (data.bytes.any { it.toInt() != 0 }) throw Moving()
+    /** Any speed above 0 counts, also a late one, and one that nobody can place. */
+    private fun stopIfMoving() {
+        if (session.movingReplies != movingReplies) throw Moving()
     }
 
-    private companion object {
-        const val ROUNDS = 32
-        const val MAX_MS = 105_000L
+    companion object {
+        const val NOT_PARKED = "the lab needs a car that has stood for a minute. If no speed came through since the adapter connected, say LAB PARKED, but only if it's true"
+        private const val PARKED_TRIES = 10
+        private const val PARKED_TRY_MS = 200L
+        private const val ROUNDS = 32
+        private const val MAX_MS = 105_000L
 
         /** A search for the protocol that fails takes six seconds. */
-        const val MAX_RUN_MS = 13_000L
-        val QUESTIONS = listOf("7E0" to "010D", "7E0" to "010C", "7E2" to "218A", "7E0" to "0104")
+        private const val MAX_RUN_MS = 13_000L
+        private val QUESTIONS = listOf("7E0" to "010D", "7E0" to "010C", "7E2" to "218A", "7E0" to "0104")
     }
 }

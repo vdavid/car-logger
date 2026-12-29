@@ -46,8 +46,10 @@ class StickingTest {
         }
     }
 
-    private fun session(seed: Int, sticking: Sticking): ElmSession {
-        val elm = FakeElm(clock, ::car, davids = DavidsAdapter(Random(seed), sticking)).also { this.elm = it }
+    private var session: ElmSession? = null
+
+    private fun session(seed: Int, sticking: Sticking, setups: (String) -> String? = { null }): ElmSession {
+        val elm = FakeElm(clock, ::car, davids = DavidsAdapter(Random(seed), sticking), setups = setups).also { this.elm = it }
         return ElmSession(
             elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 1_000, resyncMs = 1_000, strayMs = 30),
             realCatalog.subAddresses, realCatalog.plain, sleep = clock::sleep,
@@ -60,7 +62,7 @@ class StickingTest {
         log.clear()
         val end = clock.mono() + seconds * 1_000
         val sticking = Sticking(Random(seed), odds, cures)
-        val session = session(seed, sticking)
+        val session = session(seed, sticking).also { this.session = it }
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) { live += isLive }
             override fun answered(ts: Long) {}
@@ -96,7 +98,7 @@ class StickingTest {
             assertTrue(drive(660, seed, measured) > 400)
             assertEquals(listOf(false, true), live)
             for ((ts, key, num) in arrived) if (key == "speed_kmh") {
-                assertTrue("$num at $ts", (0..2).any { kmh(ts - it * 250) == num!!.toInt() } || kmh(ts + 250) == num!!.toInt())
+                assertTrue("$num at $ts", (0..2).any { kmh(ts - it * 250) == num!!.toInt() } || kmh(ts + 250) == num!!.toInt() || kmh(ts + 1_000) == num.toInt())
             }
             val times = arrived.filter { it.second == "speed_kmh" }.map { it.first }
             assertEquals("never back in time", times.sorted(), times)
@@ -156,7 +158,78 @@ class StickingTest {
     }
 
     private val table = mutableListOf<String>()
-    private fun lab(session: ElmSession) = Lab(session, tuner, clock) { table += it }.run()
+    private fun lab(session: ElmSession, saysParked: Boolean = true) = Lab(session, tuner, clock) { table += it }.run(saysParked)
+
+    @Test fun `parked is what the speed said three seconds ago, and nothing older`() {
+        stands = true
+        tuner = Tuner()
+        candidates = Candidates()
+        var checked = 0
+        val start = clock.mono()
+        drive(140, 1, { 0.0 }) {
+            val second = (clock.mono() - start) / 1_000
+            if (second in 80..100 && checked == 0 && session!!.isParked()) {
+                checked = 1
+                // While someone else has the adapter, as the lab does.
+                clock.pass(3_500)
+                assertTrue("it may drive by now", !session!!.isParked())
+            }
+            if (second >= 110) isOff = true // Deaf to the speed.
+            if (second >= 113) assertTrue(!session!!.isParked())
+        }
+        assertEquals(1, checked)
+    }
+
+    @Test fun `a question to the airbag computer that waited for the lab stays home when the car set off`() {
+        stands = true
+        tuner = Tuner()
+        candidates = Candidates()
+        val start = clock.mono()
+        var thrown: Throwable? = null
+        drive(200, 1, { 0.0 }) {
+            if (thrown == null && clock.mono() - start > 90_000 && session!!.isParked()) {
+                val asking = session!!.exclusively {
+                    kotlin.concurrent.thread { thrown = runCatching { session!!.requestFiltered("780", "21F0") }.exceptionOrNull() ?: Error("it went out") }.also {
+                        while (it.state != Thread.State.WAITING) Thread.sleep(1)
+                        clock.pass(35_000)
+                        stands = false
+                    }
+                }
+                asking.join()
+            }
+        }
+        assertTrue("$thrown", thrown is com.veszelovszki.car.elm.CommandRefused)
+        assertTrue("780" to "21F0" !in elm!!.sent)
+    }
+
+    @Test fun `the lab needs a parked car, or someone's word for it while no speed came through`() {
+        stands = true
+        tuner = Tuner()
+        val session = session(1, Sticking(Random(1), { 0.0 }, { false }))
+        session.initialize()
+        assertEquals(Lab.NOT_PARKED, lab(session, saysParked = false))
+        while (!session.hasHeardSpeed) session.request("7E0", "010D") // Now and then it loses one.
+        assertEquals("the app has a speed, so it can tell by itself", Lab.NOT_PARKED, lab(session, saysParked = true))
+        session.isParked = { true }
+        assertNull(lab(session, saysParked = false))
+        session.close()
+        elm!!.disconnect()
+    }
+
+    @Test fun `a late speed stops the lab too, whoever asked for it`() {
+        stands = true
+        tuner = Tuner()
+        var isFirst = true
+        val session = session(1, Sticking(Random(1), { 0.0 }, { false }), setups = {
+            // Two speeds to one question: nobody can tell whose they are.
+            if (it == "010C" && isFirst) "7E803410D05\r7E803410D06\r7E804410C1234".also { isFirst = false } else null
+        })
+        session.initialize()
+        assertEquals("the car moves, so that's it for now", lab(session))
+        assertEquals(emptyList<String>(), table)
+        session.close()
+        elm!!.disconnect()
+    }
 
     @Test fun `the lab needs less than two minutes to find the best way`() {
         stands = true
@@ -210,6 +283,7 @@ class StickingTest {
         table.clear()
         isOff = false
         assertNull(lab(session))
+        assertTrue(session.hasHeardSpeed)
         session.close()
         elm!!.disconnect()
     }

@@ -55,10 +55,20 @@ class LateAnswersTest {
         assertEquals(false, sorted.hasOwn)
     }
 
-    @Test fun `an own answer alone belongs to the last question`() {
-        val sorted = sort(listOf("7E0 010D", "7E0 010D"), "7E803410D2A")!!
+    @Test fun `an answer that may be an earlier question's says so, and the last one goes on waiting`() {
+        val sorted = sort(listOf("7E0 010D", "7E0 010C", "7E0 010D", "7E0 010D"), "7E803410D2A")!!
         assertEquals(listOf("7E803410D2A"), sorted.own)
+        assertEquals(1L, sorted.maybeOf)
+        assertEquals(listOf(2L, 3L, 4L), sorted.waiting.map { it.id })
         assertEquals(emptyMap<Long, List<String>>(), sorted.credited())
+        // Behind another answer, only what was asked after that one's question can be meant.
+        val behind = sort(listOf("7E0 010D", "7E0 010C", "7E0 010D", "7E0 010D"), "7E804410C1234", "7E803410D2A")!!
+        assertEquals(3L, behind.maybeOf)
+        assertEquals(listOf(4L), behind.waiting.map { it.id })
+        // With nothing alike waiting, there's no doubt, and nobody waits any more.
+        val sure = sort(listOf("7E0 010D", "7E0 010C"), "7E804410C1234")!!
+        assertNull(sure.maybeOf)
+        assertEquals(emptyList<Question>(), sure.waiting)
     }
 
     @Test fun `long answers count only whole`() {

@@ -24,7 +24,8 @@ import kotlin.concurrent.thread
 /**
  * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
  * `CANDIDATES` says how every untried request did so far. `REQX <sub-address> <hex>` asks an ECU behind 750 that the catalog has.
- * `LAB` tries every way to talk to the adapter in up to two minutes, while the car stands, and prints a table: [Lab].
+ * `LAB` tries every way to talk to the adapter in up to two minutes, while the car is parked, and prints a table: [Lab]. `LAB PARKED` takes your word for
+ * that, as long as no speed came through at all.
  * An answer that could identify the car or its keys comes only with `SHOW` in front: `SHOW REQ 7E0 0902`. It never gets into the logs. That's
  * service 09, and whatever of 21 and 22 the catalog doesn't list as harmless. The airbag computer, 780, gets asked only while the car is parked.
  *
@@ -100,7 +101,7 @@ class DebugServer(
                 "REQ" -> answer(*ask(show) { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "REQX" -> answer(*ask(show) { it.requestBehind750(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "LISTEN" -> answer(*listen(argument))
-                "LAB" -> lab { answer(it) }
+                "LAB" -> lab(argument.trim().uppercase() == "PARKED") { answer(it) }
                 "QUIT" -> return answer("OK")
                 else -> answer("ERR unknown command")
             }
@@ -180,14 +181,14 @@ class DebugServer(
     }
 
     /** Prints as it goes, since it takes up to two minutes. */
-    private fun lab(answer: (String) -> Unit) {
+    private fun lab(saysParked: Boolean, answer: (String) -> Unit) {
         val session = AppState.session ?: return answer("ERR not connected: ${AppState.status}")
         val tuner = AppState.tuner ?: return answer("ERR not open yet")
         val problem = try {
             Lab(session, tuner, PhoneClock) {
                 AppState.log("Lab: $it")
                 answer("< $it")
-            }.run()
+            }.run(saysParked)
         } catch (e: CommandRefused) {
             e.message
         } catch (e: IOException) {
