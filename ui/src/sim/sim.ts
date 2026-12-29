@@ -1,9 +1,11 @@
 /**
  * Dev only: plays the Android half. `?scene=city`, `&t=8` to hold it still at eight seconds in, `&screen=energy` to open a
- * screen and stay there, and `&trips=none` for a phone without any.
+ * screen and stay there, `&trips=none` for a phone without any, and
+ * `&info=none` for one that doesn't say what its signals are.
  */
 import type { CarState } from '../bridge';
 import { simCrm } from './crm';
+import { simInfo, withRaw } from './info';
 import { scenes, simTrips } from './scenes';
 
 export function install() {
@@ -13,6 +15,7 @@ export function install() {
 	const held = query.has('t') ? Number(query.get('t')) : undefined;
 	const start = Date.now();
 	const settings: CarState['settings'] = { keepScreenOn: true, learnDoors: true };
+	let readingsOpen = false;
 	const send = () => {
 		const now = Date.now();
 		if (held !== undefined && name === 'link-lost') {
@@ -20,7 +23,9 @@ export function install() {
 			if (before) window.car?.receive(before);
 		}
 		const state = scene(held ?? (now - start) / 1000, now);
-		if (state) window.car?.receive({ ...state, settings: { ...settings } });
+		if (!state) return;
+		const more = readingsOpen ? withRaw(state) : state;
+		window.car?.receive({ ...more, settings: { ...settings } });
 	};
 	const log = (call: string) => () => console.info(`CarNative.${call}()`);
 	window.CarNative = {
@@ -32,6 +37,7 @@ export function install() {
 			);
 			const crm = simCrm(name, Date.now());
 			if (crm) window.car?.receiveCrm(crm);
+			if (query.get('info') !== 'none') window.car?.receiveSignalInfo(simInfo);
 			setInterval(send, held === undefined ? 200 : 1000);
 		},
 		connect: log('connect'),
@@ -43,6 +49,11 @@ export function install() {
 			console.info(`CarNative.saveSetting(${name}, ${on})`);
 		},
 		settingsOpen: (open) => console.info(`CarNative.settingsOpen(${open})`),
+		readingsOpen(open) {
+			console.info(`CarNative.readingsOpen(${open})`);
+			readingsOpen = open;
+			setTimeout(send);
+		},
 		sendNow: log('sendNow'),
 		fixAutoStart: log('fixAutoStart'),
 		fixLocation: log('fixLocation'),

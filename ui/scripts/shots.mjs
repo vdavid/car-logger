@@ -1,12 +1,13 @@
 // Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [shot ...]`.
 // A shot is `scene@screen+action`: without `@screen` the app picks it. Actions: `settings` opens them, `software` opens their Software page, `tap` taps the car
-// (Energy's close-up), `first` opens the newest trip that ended, `fuel` switches Trips to Fuel, `rest` unfolds Service's other maintenance, and `log` shows the
-// whole service log.
+// (Energy's close-up), `first` opens the newest trip that ended, `fuel` switches Trips to Fuel, `rest` unfolds Service's other maintenance, `log` shows the
+// whole service log, `inside` switches Car to its inside, and `readings` opens All readings, `row` with one row and one group's raw answers unfolded, `find` with a search.
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { chromium } from 'playwright-core';
 
 const [out = 'screenshots', ...only] = process.argv.slice(2);
+const port = process.env.PORT ?? 21873;
 const at = {
 	'cold-start': 40,
 	city: 26,
@@ -25,6 +26,8 @@ const all = [
 	'energy-braking@energy energy-coasting@energy energy-warming-up@energy energy-standing-charging@energy energy-stale@energy',
 	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-driving+settings settings-trouble+settings',
 	'crm-due@service crm-due@service+rest crm-fine@service crm-long@service+log crm-quiet@service+log crm-old@service crm-old@trips+fuel crm-due@trips crm-due@trips+fuel',
+	'living-parked living-parked+inside living-open living-open+inside living-window living-old-tires living-parked@energy road-left road-lamps road-belt road-belts',
+	'living-parked@service living-parked@service+readings living-parked@service+row living-parked@service+find',
 	'crm-due@trips+first crm-empty@service crm-driving@service crm-driving@trips crm-due+settings crm-empty+settings'
 ].flatMap((line) => line.split(' '));
 
@@ -51,12 +54,14 @@ for (const [shape, width, height] of [
 	for (const shot of only.length ? only : all) {
 		const [, scene, screen, action] = shot.match(/^([^@+]+)(?:@(\w+))?(?:\+(\w+))?$/);
 		await page.goto(
-			`http://127.0.0.1:21873/?scene=${scene}&t=${at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}`
+			`http://127.0.0.1:${port}/?scene=${scene}&t=${at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}`
 		);
 		if (screen !== 'trips' && screen !== 'service') {
 			await page.waitForSelector('[data-ready=true]', { state: 'attached', timeout: 20_000 });
 			await page.waitForTimeout(1300);
 		} else await page.waitForSelector('main > *');
+		// A blinking arrow could be caught while it's dark.
+		await page.addStyleTag({ content: '.arrow { animation: none !important }' });
 		if (action === 'settings' || action === 'software')
 			await page.getByRole('button', { name: 'Settings' }).click();
 		if (action === 'software') await page.getByRole('button', { name: 'Software' }).click();
@@ -66,6 +71,26 @@ for (const [shape, width, height] of [
 		if (action === 'log') {
 			await page.getByRole('button', { name: 'Show all' }).click();
 			await page.getByRole('heading', { name: 'Service log' }).evaluate((h) => h.scrollIntoView());
+		}
+		if (action === 'inside') {
+			await page.getByRole('button', { name: 'Inside' }).click();
+			await page.waitForTimeout(1500);
+		}
+		if (['readings', 'row', 'find'].includes(action)) {
+			await page.getByRole('button', { name: 'All readings' }).click();
+			await page.getByRole('heading', { name: 'Engine' }).waitFor();
+		}
+		if (action === 'row') {
+			await page.getByRole('button', { name: 'Coolant temperature' }).click();
+			await page
+				.getByRole('button', { name: /answers? (is|are) stored/ })
+				.first()
+				.click();
+			await page.locator('dialog').evaluate((dialog) => dialog.scrollTo(0, 0));
+		}
+		if (action === 'find') {
+			await page.getByRole('searchbox').fill('batt');
+			await page.waitForTimeout(200);
 		}
 		if (action === 'tap') {
 			await page.locator('.car canvas').click();

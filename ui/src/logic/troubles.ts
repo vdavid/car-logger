@@ -14,7 +14,7 @@ export const wideSpread = 0.3;
 /** Percent. An engine that corrects its mixture by more has a reason, like a vacuum leak or a tired sensor. */
 export const normalTrim = 10;
 
-/** Only live values warn, except stored codes, which don't go away by themselves. */
+/** Belts have their own line (`belts.ts`). Only live values warn, except stored codes, which don't go away by themselves. */
 export function troublesOf(car: CarState | null, now: number): string[] {
 	const get = (key: string) => read(car, key, now);
 	const list: string[] = [];
@@ -26,8 +26,6 @@ export function troublesOf(car: CarState | null, now: number): string[] {
 		const doors = doorsLine(openness(car, now));
 		if (doors.open) list.push(doors.text);
 		if (liveText(get('parking_brake')) === 'on') list.push('Parking brake is on');
-		if (liveText(get('belt_driver')) === 'off') list.push('Your belt is off');
-		if (liveText(get('belt_passenger')) === 'off') list.push('Passenger’s belt is off');
 	}
 
 	const summary = faults(get('mil'), get('fault_count'));

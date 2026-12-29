@@ -1,5 +1,6 @@
 import type { CarState, Phase, Signal, Tier, TripSummary } from '../bridge';
 import { openings } from '../logic/doors';
+import { tires } from '../logic/places';
 import { releases } from '../logic/notes';
 
 type Values = Record<string, number | string>;
@@ -35,7 +36,17 @@ const tiers: Record<string, Tier> = {
 	tire_fl_bar: 'slow',
 	tire_fr_bar: 'slow',
 	tire_rl_bar: 'slow',
-	tire_rr_bar: 'slow'
+	tire_rr_bar: 'slow',
+	window_fl_pct: 'medium',
+	window_fr_pct: 'medium',
+	window_rl_pct: 'medium',
+	window_rr_pct: 'medium',
+	set_c: 'slow',
+	seat_heat_fl_c: 'slow',
+	seat_heat_fr_c: 'slow',
+	ac_fan_level: 'slow',
+	ac_w: 'slow',
+	parking_brake: 'medium'
 };
 const minute = 60_000;
 const hour = 60 * minute;
@@ -145,6 +156,43 @@ const energies: Record<string, Values> = {
 	coasting: { speed_kmh: 55, rpm: 0, hv_current_a: 0.4 },
 	'warming-up': { speed_kmh: 0, rpm: 1290, hv_current_a: 0.8 },
 	'standing-charging': { speed_kmh: 0, rpm: 1290, hv_current_a: -18 }
+};
+/** The car as docs/specs/living-car.md sees it, parked with everything shut. */
+const living: Values = {
+	...everything,
+	...closed,
+	window_fl_pct: 0,
+	window_fr_pct: 0,
+	window_rl_pct: 0,
+	window_rr_pct: 0,
+	locks: 'locked',
+	lights: 'off',
+	fog_front: 'off',
+	fog_rear: 'off',
+	brake_lights: 'off',
+	cabin_light: 'off',
+	turn: 'off',
+	seat_passenger: 'empty',
+	belt_passenger: 'off',
+	belt_driver: 'off',
+	belt_2l: 'off',
+	belt_2c: 'off',
+	belt_2r: 'off',
+	belt_3l: 'off',
+	belt_3r: 'off',
+	set_c: 21.5,
+	seat_heat_fl_c: 31,
+	seat_heat_fr_c: 12,
+	ac_fan_level: 3,
+	ac_w: 540
+};
+const onTheRoad: Values = {
+	...living,
+	...energies.electric,
+	gear: 'D',
+	lights: 'low',
+	belt_driver: 'on',
+	parking_brake: 'off'
 };
 const wobble = (t: number, values: Values): Values =>
 	Object.fromEntries(
@@ -319,6 +367,66 @@ export const scenes: Record<string, SceneMaker> = {
 	},
 	everything: (t, now) =>
 		make(now, 'live', { ...everything, ...closed }, { trip: trip(now, t, 23) }),
+	'living-parked': (t, now) => make(now, 'live', living, { trip: trip(now, t, 23) }),
+	/** Something of everything is open, and the family sits inside. */
+	'living-open': (t, now) =>
+		make(
+			now,
+			'live',
+			{
+				...living,
+				locks: 'unlocked',
+				door_rl: 'open',
+				window_fr_pct: 50,
+				window_fl_pct: 25,
+				cabin_light: 'on',
+				seat_passenger: 'occupied',
+				belt_driver: 'on',
+				belt_2l: 'on',
+				belt_2r: 'on'
+			},
+			{ trip: trip(now, t, 23) }
+		),
+	'living-window': (t, now) =>
+		make(now, 'live', { ...living, window_fr_pct: 50 }, { trip: trip(now, t, 23) }),
+	/** The tires last answered a while ago. */
+	'living-old-tires': (t, now) => {
+		const state = make(now, 'live', living, { trip: trip(now, t, 23) });
+		for (const { key } of tires) state.signals[key].ts -= 40 * minute;
+		return state;
+	},
+	'road-left': (t, now) =>
+		make(now, 'live', { ...onTheRoad, turn: 'left' }, { trip: trip(now, t, 6) }),
+	/** Every lamp there is, at once. */
+	'road-lamps': (t, now) =>
+		make(
+			now,
+			'live',
+			{
+				...onTheRoad,
+				speed_kmh: 112,
+				lights: 'high',
+				fog_front: 'on',
+				fog_rear: 'on',
+				turn: 'hazard',
+				parking_brake: 'on'
+			},
+			{ trip: trip(now, t, 6) }
+		),
+	'road-belt': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...onTheRoad, seat_passenger: 'occupied', turn: 'right' },
+			{ trip: trip(now, t, 6) }
+		),
+	'road-belts': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...onTheRoad, belt_driver: 'off', seat_passenger: 'occupied', gear: 'R', speed_kmh: 0 },
+			{ trip: trip(now, t, 6) }
+		),
 	'parked-live': (t, now) => make(now, 'live', { ...ready, ...closed }, { trip: trip(now, t, 23) }),
 	/** A connected CRM. `crm.ts` says what's in it, by the scene's name. */
 	...Object.fromEntries(

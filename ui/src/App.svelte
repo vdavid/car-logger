@@ -1,11 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import CarView from './car/CarView.svelte';
+	import type { Anchor } from './car/labels';
 	import type { ModelCredit } from './car/scene';
 	import { Live } from './live.svelte';
 	import { openness } from './logic/doors';
 	import { pictureOf } from './logic/energy';
+	import { hasInside } from './logic/inside';
 	import { choose, screenNames, type ScreenName } from './logic/navigate';
+	import { partNotes } from './logic/parts';
+	import Readings from './Readings.svelte';
 	import Car from './screens/Car.svelte';
 	import Drive from './screens/Drive.svelte';
 	import Energy from './screens/Energy.svelte';
@@ -21,6 +25,10 @@
 	let settings = $state<'closed' | 'open' | 'software'>('closed');
 	/** The trip whose details are open. */
 	let trip = $state<string | null>(null);
+	/** All readings lies over Service. */
+	let readings = $state(false);
+	/** Car shows its inside. It always opens on the outside. */
+	let inside = $state(false);
 	let view = $state<{ host(slot: HTMLElement): () => void }>();
 
 	onMount(() => {
@@ -28,9 +36,11 @@
 			receive: (state) => live.receive(state),
 			receiveTrips: (trips) => (live.summaries = trips),
 			receiveCrm: (crm) => (live.crm = crm),
+			receiveSignalInfo: (info) => (live.info = info),
 			back() {
 				if (settings === 'software') settings = 'open';
 				else if (settings === 'open') settings = 'closed';
+				else if (readings) readings = false;
 				else trip = null;
 			}
 		};
@@ -44,15 +54,24 @@
 	});
 
 	const screen = $derived(live.nav.screen);
+	const canLookInside = $derived(live.phase === 'live' && !live.driving && hasInside(live.has));
 	const awake = $derived(
 		(live.phase === 'live' || live.driving) && live.car?.settings.keepScreenOn !== false
 	);
-	const detailsOpen = $derived(settings !== 'closed' || (screen === 'trips' && trip !== null));
+	const detailsOpen = $derived(
+		settings !== 'closed' || readings || (screen === 'trips' && trip !== null)
+	);
 	$effect(() => window.CarNative?.setKeepScreenOn(awake));
 	$effect(() => window.CarNative?.settingsOpen(detailsOpen));
 	// Setting off brings the speed back without a tap.
 	$effect(() => {
-		if (live.driving) settings = 'closed';
+		if (live.driving) {
+			settings = 'closed';
+			readings = false;
+		}
+	});
+	$effect(() => {
+		if (screen !== 'car' || !canLookInside) inside = false;
 	});
 
 	const names: Record<ScreenName, string> = {
@@ -68,9 +87,10 @@
 	}
 
 	/** The 3D car keeps its pose while a screen without it is open. */
-	let pose = $state<'drive' | 'car' | 'energy'>('car');
+	let pose = $state<'drive' | 'car' | 'cabin' | 'energy'>('car');
 	$effect.pre(() => {
-		if (screen === 'drive' || screen === 'car' || screen === 'energy') pose = screen;
+		if (screen === 'car') pose = inside && canLookInside ? 'cabin' : 'car';
+		else if (screen === 'drive' || screen === 'energy') pose = screen;
 	});
 	const share = (key: string) => {
 		const reading = live.get(key);
@@ -86,12 +106,25 @@
 	/** On the road, the light under the car says who's working. */
 	const floors = { fuel: '#8a5a1c', out: '#2f62a0', in: '#1f7f5f', quiet: undefined };
 	const floor = $derived(screen === 'drive' ? floors[live.power.tone] : undefined);
+
+	/**
+	 * Where the wheels, doors, windows, seats, and Energy's parts are in the picture, in pixels. `text` is the place's name:
+	 * `wheel-fl`, `door-fl`, `window-fl`, `tailgate`, `hood`, `seat-driver`, `Motor`. Without them, the same facts are under
+	 * the picture.
+	 */
+	let places = $state.raw<Anchor[]>([]);
+	/** `notes` go behind the names of Energy's parts. */
+	const words = $derived({
+		notes: partNotes(live.get),
+		onplaces: (anchors: Anchor[]) => (places = anchors)
+	});
 </script>
 
 <CarView
 	bind:this={view}
 	bind:credit
-	{pose}
+	{...words}
+	pose={pose === 'cabin' ? 'car' : pose}
 	{energy}
 	{floor}
 	driving={live.driving}
@@ -110,13 +143,13 @@
 		{#if screen === 'drive'}
 			<Drive {live} host={view?.host} />
 		{:else if screen === 'car'}
-			<Car {live} host={view?.host} />
+			<Car {live} host={view?.host} {places} {canLookInside} bind:inside />
 		{:else if screen === 'energy'}
-			<Energy {live} host={view?.host} />
+			<Energy {live} host={view?.host} {places} />
 		{:else if screen === 'trips'}
 			<Trips {live} bind:opened={trip} />
 		{:else}
-			<Service {live} />
+			<Service {live} onreadings={() => (readings = true)} />
 		{/if}
 	</main>
 
@@ -131,6 +164,7 @@
 	</nav>
 </div>
 
+{#if readings}<Readings {live} onclose={() => (readings = false)} />{/if}
 {#if settings !== 'closed'}
 	<Settings
 		car={live.car}

@@ -44,7 +44,7 @@ await page.addInitScript(() => {
 	window.CarNative = Object.fromEntries(
 		[
 			'ready connect disconnect openBluetoothSettings setKeepScreenOn',
-			'saveSetting settingsOpen sendNow fixAutoStart openLog',
+			'saveSetting settingsOpen readingsOpen sendNow fixAutoStart openLog',
 			'fixLocation openDirections openMapCredit'
 		]
 			.flatMap((names) => names.split(' '))
@@ -206,6 +206,30 @@ await page.evaluate(() =>
 	window.car.receiveCrm({ fetchedAt: 1, car: { service: 'odd', summary: 3 } })
 );
 if (await has('Service log')) problems.push('An odd answer shows something');
+
+// All readings: only once the phone said what the signals are, only while parked, and Back closes it.
+const all = page.getByRole('button', { name: 'All readings' });
+await page.evaluate(() =>
+	window.car.receiveSignalInfo({
+		rpm: { name: 'Engine speed', unit: 'rpm', group: 'Engine', request: '7E0 010C' },
+		raw_7e0_2101: { name: 'Overview', group: 'Engine', request: '7E0 2101', raw: true }
+	})
+);
+if (await all.count()) problems.push('On the road, Service asks for a tap');
+await send('adapter-only', { rpm: 0 });
+await page.locator('nav').getByRole('button', { name: 'Service' }).click();
+await all.click();
+await page.getByRole('button', { name: 'Engine speed' }).click();
+if (!(await has('7E0 010C'))) problems.push('A reading doesn’t say where it’s from');
+await page.evaluate(() => window.car.back());
+await page.waitForTimeout(100);
+if (await page.locator('dialog').count()) problems.push('Back leaves All readings open');
+const readingCalls = await page.evaluate(() =>
+	window.calls.filter((call) => call.startsWith('readingsOpen')).join(', ')
+);
+if (readingCalls !== 'readingsOpen true, readingsOpen false')
+	problems.push(`All readings called: ${readingCalls}`);
+await send('live', driving);
 
 await page.emulateMedia({ reducedMotion: 'reduce' });
 await open('Energy');
