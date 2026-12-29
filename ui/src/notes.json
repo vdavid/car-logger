@@ -1,5 +1,13 @@
 [
 	{
+		"version": "0.8.0",
+		"notes": [
+			"The app collects everything it knows how to ask your car, more than 170 new requests: misfires per cylinder, air flow, ignition, EGR, and what the hybrid, brake, and climate computers say.",
+			"Most of it isn’t on any screen yet. It’s stored, so past drives can still be looked at later.",
+			"The first drives try out what your car answers. That takes about eight minutes of driving in all."
+		]
+	},
+	{
 		"version": "0.7.3",
 		"notes": [
 			"Service shows the fuel mixture: how much fuel the engine adds or takes away to get it right. Up to 10% either way is normal.",
