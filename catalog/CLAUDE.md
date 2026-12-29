@@ -13,6 +13,7 @@
 - The odometer stays the last request: a Go test counts on it.
 - An answer with an unsure layout is a `raw` signal, under a key the UI doesn't know: `raw_<ecu>_<command>`. Those need no golden decode, one test covers them all.
 - Never add services beyond 01, 03, 06, 07, 09, 21, and 22, and never 0604 or 0608 (`CommandGate` says why). The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
+- ❌ **Nothing for 780, the airbag computer.** OBDb has a harmless read of the belt buckles there, but no value is worth touching it.
 
 ## What this car answered (2026-12-28, parked, READY, engine off)
 
