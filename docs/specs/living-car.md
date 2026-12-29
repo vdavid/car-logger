@@ -83,6 +83,58 @@ interface LivingCar {
 - Setting off swings the camera around the car to the back, and parking brings it to the front again, in one move.
 - Parked or a red light: `P`, or five seconds of standing after reversing into the spot, is parked. Anything else in gear is still a drive.
 
+## Drive modes and consumption
+
+David's wishes (2026-12-29): the modes subtly somewhere, and the consumption now, for the trip, and since the refuel. Lowering it is a bit like a game to him. He dislikes gamification, so there are no points, streaks, badges, or praise: only his own real numbers, compared fairly.
+
+### Modes
+
+- **Words from the car's own dashboard**, `ECO`, `PWR`, `EV`, each with a small icon, next to the status line at the top. That place is on every screen, belongs to no other thing, and nothing moves when a mode comes or goes. White: the colors are taken.
+- Normal mode shows nothing. An unknown or old one neither.
+- **EV goes together with both others.** The owner's manual of the 2018 Prius v says so ("EV drive mode", p. 174): it "can be used in conjunction with" them, though power mode may cancel it by itself. ECO and PWR replace each other. PWR ends when the car is switched off, and ECO stays (p. 251). That's the American five-seater, with the same buttons.
+- The car beeps when it cancels EV mode, so the app only drops the word.
+
+### What shows when
+
+- **On the road**, three numbers in one row over the total km, which gets smaller for it:
+  - _This trip_, the big one, in l/100 km. An arrow says where the last half minute takes it. **That's the answer to "does what my foot does help?"**, long before the number itself moves, and it doesn't need reading.
+  - _Usual so far_, the number to beat: the middle of his own trips with similar weather and the same kind of start, **at the same distance**. The first km with a cold engine take a lot on every trip, so whole trips would make each start look bad. It takes five such trips. Until then it's _Since refuel_, from 5 km on, and before that "Cold start" says why the number is high.
+  - _Now_: the last ten seconds, in halves, so the digits stay calm.
+  - The trip's color goes from green to red as on the Fuel page, against the same trips. Without them, it's white.
+- **A red light**, after three seconds: _Since refuel_, how much was electric, and what braking won back stand in for the total km. The row is as high, so nothing jumps, and it goes when the car does.
+- **Parked**: Car has one row with the trip's number and the usual. A tap opens the trip: the usual and the lowest of trips about as long, and what was behind it.
+- **Away from the car**: the same row for the last trip. Trips has each trip's number, and Fuel has the tank's, against the fuel log's tanks from the same season.
+- **What gives way**: the 3D car first, as ever. With a warning, the trip's number loses its color and the red light brings nothing new, so the warning is the only thing that calls. On its side with three warnings, the power goes. The speed and the signs never give way.
+
+### Now, when l/100 km says nothing
+
+- Below about 15 km/h, and standing with the engine on: liters per hour. It has two edges, 12 and 20, so a queue doesn't flip it.
+- The engine is off: "Engine off". Not zero, since the battery's energy came from petrol, or will. The trip's average gets that right by itself, once the engine charges it again.
+- 30 or more is "30+", for the moment after setting off.
+
+### After the drive
+
+Only what the data shows, and an effect only where it's certain:
+
+- The engine being off, against the usual share: less or more burned, from five points of difference on.
+- Braking: how much it won back, and about how many liters that is. **Without praise**: more of it takes more braking, and not having to brake is better.
+- A cold engine: its temperature at the start, and after how many km it was warm.
+- The battery: ending emptier makes a trip look good, and fuller makes it look bad. On a short trip that can be a tenth of the number, so it says about how many liters it was.
+
+### How good the numbers are
+
+Expected, not measured. The formula, the sources, and the pump's correction are in [fuel-counter.md](fuel-counter.md).
+
+- Now: within 10 to 15%. The air flow comes once a second at best, and the engine changes faster.
+- The trip, before the pump has checked it: 5 to 10%. After: 3 to 5% from 5 km on, and more on shorter ones. Mostly the same error for all trips, so comparing them is better than each number.
+- Since the refuel: 2 to 4% once checked. A hole in it adds to that, and it says how much of the way was counted.
+- The liters next to braking and the battery: about a fifth. Hence "about".
+- "Estimated" stands next to the numbers until two full tanks were compared with the pump.
+
+### Where the modes may come from
+
+Not confirmed on this car. The public lead is opendbc's newer Toyota file: broadcast 0x3BC has `ECON_ON` (byte 5, bit 0) and `SPORT_ON` (byte 0, bit 2). Its 2010 Prius file doesn't have that frame, and neither has anything about EV mode. So look at 0x3BC while pressing the buttons, and for EV mode at whatever changes with its button.
+
 ## Timing
 
 A turn signal lasts a few seconds and a belt should show within two. The poller's medium tier (10 s) is too slow for that. A request that turns out to carry several of these at once should join the fast tier. Decide after the car test.
@@ -91,3 +143,4 @@ A turn signal lasts a few seconds and a belt should show within two. The poller'
 
 1. **Scene**: the model, `logic/living.ts`, `CarView`, scenes in the simulator.
 2. **Screens**: Drive's telltales, Car's labels and switch, All readings, the bridge's new call on both sides.
+3. **The fuel counter** on the phone: [fuel-counter.md](fuel-counter.md).

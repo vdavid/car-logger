@@ -116,6 +116,11 @@ interface CarState {
     at: number
     spot?: { lat: number; lon: number; radiusM: number }  // the car is within radiusM of it; missing without a good location
   }
+  fuel?: {                          // what the engine burned; missing until the phone counts it (docs/specs/fuel-counter.md)
+    checked: boolean                // compared with the pump over two full tanks; until then the page says "estimated"
+    trip?: { liters: number; km: number; ts: number }  // sums since the trip started; `ts` of the last addition
+    tank?: { on: string; km: number; countedKm: number; liters: number }  // since the refuel on that day; the liters are for `countedKm`
+  }
   location?: 'on' | 'not-always' | 'not-precise' | 'no-permission' | 'off'  // may the app note the spot; missing until it looked
 }
 ```
@@ -247,7 +252,13 @@ interface TripSummary {
   maxKmh?: number
   movingMs: number            // time with speed above zero
   electricMs: number          // of that, with the engine at 0 rpm
-  fuelL?: number              // only with a trustworthy source
+  fuelL?: number              // the counted liters, and the km they're for. The phone sends none of the fuel fields yet
+  fuelKm?: number
+  marks?: [km: number, liters: number][]  // the counted liters at 1, 2, 3, 5, 7, 10, 15, 20, 30, 50, 70, 100, 150, 200 km
+  outsideC?: number           // at the start, like the coolant
+  coolantStartC?: number
+  warmKm?: number             // km until the coolant was at 60 °C
+  regenKwh?: number           // into the battery, with the engine off and the car moving
   socStart?: number
   socEnd?: number
 }
@@ -270,5 +281,6 @@ More optional keys, none of them confirmed on the car yet. The 3D car shows most
   and up to 80. Drive's road view draws them (`ui/src/logic/road.ts`).
 - `steering_deg` turns the front wheels on Car, positive to the left.
 - `set_c`, `seat_heat_fl_c`, `seat_heat_fr_c`.
+- `drive_mode`: `eco`, `normal`, `power`. `ev_mode`: `on` or 1, `off` or 0. Both can be on together (`ui/src/logic/driveMode.ts`).
 
 An open trip, the cost per km, and All readings also send `settingsOpen(true)`, so Android's Back closes them. The Software page sends nothing: the settings under it are still open.
