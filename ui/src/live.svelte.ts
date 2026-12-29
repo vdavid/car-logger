@@ -7,6 +7,7 @@ import { nextMode, parked, type Mode } from './logic/mode';
 import { choose, firstScreen, navigate, type Navigation, type ScreenName } from './logic/navigate';
 import { packVolts } from './logic/power';
 import { clock, lastKnown, liveNum, read } from './logic/reading';
+import { closeView, nextView, roadOf, type DriveView } from './logic/road';
 import { screenFor } from './logic/screen';
 import { tripsOf } from './logic/trips';
 import { telltalesOf } from './logic/telltales';
@@ -27,6 +28,7 @@ export class Live {
 	mode = $state.raw<Mode>(parked);
 	nav = $state.raw<Navigation>(firstScreen);
 	energy = $state.raw<Energy>(noEnergy);
+	view = $state.raw<DriveView>(closeView);
 	#receivedAt = 0;
 
 	get = (key: string) => read(this.car, key, this.now);
@@ -40,6 +42,7 @@ export class Live {
 	troubles = $derived(troublesOf(this.car, this.now));
 	/** What the 3D car shows of itself. */
 	life = $derived(livingCar(this.car, this.now, this.driving));
+	road = $derived(roadOf(this.car, this.now));
 	belts = $derived(beltWarning(this.life.seats));
 	telltales = $derived(telltalesOf(this.car, this.now));
 	/** The live current; an old one says nothing about now. */
@@ -70,6 +73,7 @@ export class Live {
 		const mode = nextMode(this.mode, this.car, this.now);
 		this.nav = navigate(this.nav, this.mode, mode, this.now);
 		this.mode = mode;
+		this.view = nextView(this.view, this.car, this.now, mode.driving);
 		this.energy = nextEnergy(this.energy, inputsOf(this.car, this.now));
 	}
 

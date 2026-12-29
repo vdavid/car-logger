@@ -120,6 +120,8 @@
 	bind:credit
 	{pose}
 	state={live.life}
+	road={live.road}
+	far={live.view.view === 'road'}
 	notes={partNotes(live.get)}
 	onplaces={(anchors) => (places = anchors)}
 	{energy}

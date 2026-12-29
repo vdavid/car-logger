@@ -33,10 +33,12 @@ import { blink, frameMs, nag, wipe } from '../logic/rhythm';
 import {
 	distance,
 	ease,
+	flight,
 	middle,
 	nearestTurn,
 	turned,
 	verticalFovDegrees,
+	type Stand,
 	type View
 } from './camera';
 import { anchors, createHybrid, glass, type EnergyPicture, type Hybrid } from './hybrid';
@@ -44,6 +46,8 @@ import type { Anchor } from './labels';
 import { createLamps } from './lamps';
 import { createPeople } from './people';
 import { createPlaces } from './places';
+import { createRoad } from './road';
+import type { Road } from '../logic/road';
 import { createPlates } from './plate';
 import modelUrl from '../../model/prius-plus.glb?url';
 
@@ -58,11 +62,14 @@ export interface ModelCredit {
 
 export interface CarScene {
 	readonly credit: ModelCredit | null;
-	setSize(width: number, height: number): void;
+	/** `same` keeps the car as big as it was, for a flight that starts from there. */
+	setSize(width: number, height: number, same?: boolean): void;
 	/** Hidden, nothing is drawn; coming back draws the current state once. */
 	setVisible(visible: boolean): void;
-	/** `jump` skips the easing. */
-	setView(view: View, jump: boolean): void;
+	/** `jump` skips the way there. With `ms`, it's one slow move of that length. */
+	setView(view: View, jump: boolean, ms?: number): void;
+	/** The road ahead, for as long as `on`. `still` as below. */
+	setRoad(road: Road, on: boolean, still: boolean): void;
 	setDoors(doors: Record<OpeningNode, Openness>, jump: boolean): void;
 	/** `jump` skips the easing, `still` stops everything that repeats. */
 	setLiving(state: LivingCar, jump: boolean, still: boolean): void;
@@ -123,7 +130,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 	const { canvas, signal } = options;
 	const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
 	const scene = new Scene();
-	const camera = new PerspectiveCamera(verticalFovDegrees, 1, 0.1, 80);
+	const camera = new PerspectiveCamera(verticalFovDegrees, 1, 0.3, 140);
 	const owned: { dispose(): void }[] = [];
 	let frame = 0;
 	let timer = 0;
@@ -233,6 +240,9 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			owned.push(people);
 			scene.add(people.group);
 		}
+		const road = createRoad();
+		owned.push(road);
+		scene.add(road.group);
 		const placesOf = createPlaces(gltf.scene);
 		// Always there, since a light that comes and goes would rebuild every material.
 		const cabinLight = new PointLight('#ffd2a0', 0, 3.2, 1.6);
@@ -261,6 +271,9 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		let goal = options.view;
 		let at = [...(options.view.at ?? middle)];
 		let away = distance(options.view, options.width || 1, options.height || 1);
+		/** The slow move the camera is on. */
+		let flying: { from: Stand; since: number; ms: number } | undefined;
+		let roadGoal = 0;
 		let visible = true;
 		let size = { width: options.width || 1, height: options.height || 1 };
 		let last = 0;
@@ -304,20 +317,35 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			cabinLight.intensity = life.lamps.cabin && painted ? 2.6 : 0;
 			return options.hold === undefined ? wait : Infinity;
 		};
-		const step = (elapsed: number): boolean => {
+		const step = (elapsed: number, now: number): boolean => {
 			let moving = false;
 			const next = (from: number, to: number) => {
 				const value = ease(from, to, elapsed);
 				if (value !== to) moving = true;
 				return value;
 			};
-			view = {
-				azimuth: next(view.azimuth, goal.azimuth),
-				elevation: next(view.elevation, goal.elevation),
-				zoom: goal.zoom
+			const there = {
+				azimuth: goal.azimuth,
+				elevation: goal.elevation,
+				away: distance(goal, size.width, size.height),
+				at: goal.at ?? middle
 			};
-			away = next(away, distance(goal, size.width, size.height));
-			at = at.map((value, axis) => next(value, (goal.at ?? middle)[axis]));
+			if (flying) {
+				const t = Math.min(1, (now - flying.since) / flying.ms);
+				const stand = flight(flying.from, there, t);
+				view = { azimuth: stand.azimuth, elevation: stand.elevation, zoom: goal.zoom };
+				away = stand.away;
+				at = [...stand.at];
+				if (t === 1) flying = undefined;
+			} else {
+				view = {
+					azimuth: next(view.azimuth, there.azimuth),
+					elevation: next(view.elevation, there.elevation),
+					zoom: goal.zoom
+				};
+				away = next(away, there.away);
+				at = at.map((value, axis) => next(value, there.at[axis]));
+			}
 			for (const part of hinged.values()) part.open = next(part.open, part.goal);
 			for (const { part } of panes) if (part) part.open = next(part.open, part.goal);
 			for (const { end, part } of wipers)
@@ -332,11 +360,12 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			clearTimeout(timer);
 			frame = timer = 0;
 			const elapsed = last ? Math.min(now - last, 50) : 16;
-			const moving = step(elapsed);
+			const moving = step(elapsed, now);
+			const gliding = road.step(look === 'painted' ? roadGoal : 0, elapsed) || !!flying;
 			const glassy = look === 'glass';
 			const fading = glassy && !!hybrid && !still && hybrid.step(elapsed);
 			const flowing = glassy && !!hybrid && !still && hybrid.flowing();
-			last = moving || fading || flowing ? now : 0;
+			last = moving || gliding || fading || flowing ? now : 0;
 			pose();
 			const beats = beat(now);
 
@@ -349,15 +378,15 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			camera.lookAt(at[0], at[1], at[2]);
 			camera.updateMatrixWorld();
 			renderer.render(scene, camera);
-			if (moving || moved)
+			if (moving || flying || moved)
 				options.onmove(
 					glassy ? project() : placesOf(camera, size.width, size.height, cutGoal === 1)
 				);
-			moved = moving;
+			moved = moving || !!flying;
 			if (moving) invalidate();
 			else {
 				// Drawing on every screen refresh would drain the phone for movements nobody could tell apart.
-				const wait = Math.min(beats, fading || flowing ? frameMs : Infinity);
+				const wait = Math.min(beats, fading || flowing || gliding ? frameMs : Infinity);
 				if (wait < Infinity) timer = window.setTimeout(invalidate, wait - 6);
 			}
 		};
@@ -377,14 +406,18 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			if (!disposed && visible && !frame) frame = requestAnimationFrame(draw);
 		};
 		const paintFloor = () => ground.paint(look === 'glass' ? '#3b454e' : floor);
-		const setSize = (width: number, height: number) => {
+		const setSize = (width: number, height: number, same = false) => {
 			if (disposed || width === 0 || height === 0) return;
+			const scale = height / size.height;
 			size = { width, height };
 			renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 			renderer.setSize(width, height, false);
 			camera.aspect = width / height;
 			camera.updateProjectionMatrix();
-			away = distance(goal, width, height);
+			if (same) {
+				away *= scale;
+				if (flying) flying.from.away *= scale;
+			} else if (!flying) away = distance(goal, width, height);
 			moved = true;
 			// Resizing wipes the canvas, so a turned phone would blink if this waited for the next frame.
 			if (visible) draw(performance.now());
@@ -402,8 +435,14 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				frame = timer = 0;
 				last = 0;
 			},
-			setView(next, jump) {
+			setView(next, jump, ms) {
 				goal = nearestTurn(view.azimuth, next);
+				// A change on the way there only moves the flight's end.
+				if (jump) flying = undefined;
+				else if (ms) {
+					const { azimuth, elevation } = view;
+					flying = { from: { azimuth, elevation, away, at }, since: performance.now(), ms };
+				}
 				if (jump) {
 					view = goal;
 					at = [...(goal.at ?? middle)];
@@ -473,7 +512,14 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				moved = true;
 				invalidate();
 			},
+			setRoad(next, on, stopped) {
+				road.set(next, stopped);
+				roadGoal = on ? 1 : 0;
+				if (on || road.group.visible) invalidate();
+			},
 			turn(dx, dy) {
+				if (goal.fixed) return;
+				flying = undefined;
 				goal = turned(goal, dx, dy);
 				invalidate();
 			},

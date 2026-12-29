@@ -3,7 +3,8 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { openings, type Openness, type OpeningNode } from '../logic/doors';
 	import type { LivingCar } from '../logic/living';
-	import { cabinView, drivingView, energyView, viewOf } from './camera';
+	import type { Road } from '../logic/road';
+	import { cabinView, drivingView, energyView, roadView, viewOf } from './camera';
 	import type { EnergyPicture } from './hybrid';
 	import { headerOverlap, placeLabels, type Anchor } from './labels';
 	import type { CarScene, ModelCredit } from './scene';
@@ -17,6 +18,10 @@
 		doors: Record<OpeningNode, Openness>;
 		/** What the sensors say about lamps, windows, belts, and the rest. */
 		state: LivingCar;
+		/** Lane lines and the car ahead, for Drive's road view. */
+		road: Road;
+		/** Drive looks down the road, and not just at the car. */
+		far: boolean;
 		energy: EnergyPicture;
 		/** The light on the floor. */
 		floor?: string;
@@ -31,6 +36,8 @@
 		driving,
 		doors,
 		state: living,
+		road,
+		far,
 		energy,
 		floor,
 		credit = $bindable(),
@@ -92,11 +99,16 @@
 		?.split(',')
 		.map((d) => (Number(d) * Math.PI) / 180);
 
+	/** Around the car, and up from it. */
+	const swingMs = 1200;
+	const viewMs = 1500;
 	const reduced = () => prefersReducedMotion.current;
 	const calm = () => driving || reduced();
 	const usual = $derived(
 		pose === 'drive'
-			? drivingView
+			? far
+				? roadView
+				: drivingView
 			: pose === 'car'
 				? viewOf(doors, living.windows)
 				: pose === 'cabin'
@@ -108,12 +120,47 @@
 	);
 	/** For the screens: `{@attach host}` puts the one car there. Moving the canvas keeps its WebGL context. */
 	export function host(slot: HTMLElement) {
+		const [before, now] = [hosted, untrack(() => pose)];
+		const from = box.isConnected && box.clientWidth ? box.getBoundingClientRect() : place;
+		// Between Car and Drive the camera swings around the car, and the picture slides along: one move.
+		const outside = (pose: Pose | undefined) =>
+			pose === 'drive' || pose === 'car' || pose === 'cabin';
+		const swings =
+			before !== now &&
+			outside(before) &&
+			outside(now) &&
+			performance.now() - leftAt < 100 &&
+			!!from &&
+			!!scene &&
+			!untrack(reduced);
 		slot.append(box);
 		away = false;
-		untrack(measure);
+		hosted = now;
+		leftAt = Infinity;
+		// Before the picture gets its new size, so it starts out as it was.
+		if (swings)
+			scene?.setView(
+				untrack(() => home),
+				false,
+				swingMs
+			);
+		untrack(() => measure(swings));
 		untrack(show);
-		if (!untrack(reduced)) box.animate({ opacity: [0, 1] }, { duration: 260, easing: 'ease-out' });
+		if (swings && from) {
+			const to = box.getBoundingClientRect();
+			const [dx, dy] = [
+				from.x + from.width / 2 - to.x - to.width / 2,
+				from.y + from.height / 2 - to.y - to.height / 2
+			];
+			// Behind the numbers, which stand in their place from the first frame.
+			box.animate(
+				{ translate: [`${dx}px ${dy}px`, '0 0'], zIndex: [-1, -1] },
+				{ duration: swingMs, easing: 'cubic-bezier(0.5, 0, 0.5, 1)' }
+			);
+		} else if (!untrack(reduced))
+			box.animate({ opacity: [0, 1] }, { duration: 260, easing: 'ease-out' });
 		return () => {
+			leftAt = performance.now();
 			// The next screen may have taken it already.
 			if (box.parentNode !== slot) return;
 			box.remove();
@@ -121,13 +168,18 @@
 			untrack(show);
 		};
 	}
+	/** The pose in the last screen that had the car, when it left, and where it was. */
+	let hosted: Pose | undefined;
+	let leftAt = -Infinity;
+	let place: DOMRect | undefined;
 	const show = () => scene?.setVisible(!document.hidden && !away);
-	function measure() {
+	function measure(same = false) {
 		if (!box.clientWidth) return;
 		wide = box.clientWidth > box.clientHeight * 1.15;
 		const top = innerWidth > innerHeight ? headerOverlap : 0;
 		size = { width: box.clientWidth, height: box.clientHeight, top };
-		scene?.setSize(box.clientWidth, box.clientHeight);
+		scene?.setSize(box.clientWidth, box.clientHeight, same);
+		if (!same) place = box.getBoundingClientRect();
 	}
 
 	function start(canvas: HTMLCanvasElement) {
@@ -206,8 +258,22 @@
 	$effect(() => {
 		void homeKey;
 		void pose;
+		// Between Drive's two views it's slow, since nobody asked for it.
+		const slow = pose === 'drive' && viewed === 'drive' ? viewMs : undefined;
 		scene?.setView(
 			untrack(() => home),
+			reduced(),
+			slow
+		);
+		viewed = pose;
+	});
+	let viewed: Pose | undefined;
+	const roadKey = $derived(JSON.stringify(road));
+	$effect(() => {
+		void roadKey;
+		scene?.setRoad(
+			untrack(() => road),
+			pose === 'drive' && far,
 			reduced()
 		);
 	});
@@ -221,7 +287,7 @@
 	$effect(() => scene?.setFloor(floor));
 
 	onMount(() => {
-		const resize = new ResizeObserver(measure);
+		const resize = new ResizeObserver(() => measure());
 		resize.observe(box);
 		document.addEventListener('visibilitychange', show);
 		return () => {
@@ -319,6 +385,12 @@
 		mask-image:
 			linear-gradient(transparent, #000 6%, #000 90%, transparent),
 			linear-gradient(90deg, #000 90%, transparent);
+	}
+	/* On the road, the car stands lower. */
+	.drive canvas {
+		mask-image:
+			linear-gradient(transparent, #000 5%, #000 88%, transparent),
+			linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
 	}
 	.lines {
 		position: absolute;

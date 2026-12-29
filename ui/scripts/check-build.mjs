@@ -152,7 +152,7 @@ const calls = await page.evaluate(() => window.calls.join(', '));
 const open = async (name) => {
 	await page.locator('nav').getByRole('button', { name }).click();
 	await send('live', driving);
-	await page.waitForTimeout(1500);
+	await page.waitForTimeout(2800);
 };
 const expect = (what, count, least, most) => {
 	console.log(`${what}: ${count} draws in two seconds`);
@@ -164,11 +164,50 @@ const hide = (hidden) =>
 		document.dispatchEvent(new Event('visibilitychange'));
 	}, hidden);
 await page.evaluate(() => window.car.receiveTrips([]));
+await send('live');
+await page.waitForTimeout(500);
+// Setting off: the camera takes over a second around the car, and the speed isn't a frame late for it.
+const swinging = await page.evaluate(() => window.frames3d);
+const firstFrame = page.evaluate(
+	() =>
+		new Promise((done) => {
+			const receive = window.car.receive;
+			window.car.receive = (state) => {
+				receive(state);
+				window.car.receive = receive;
+				requestAnimationFrame(() => {
+					const speed = document.querySelector('.speed .big');
+					const box = speed?.getBoundingClientRect();
+					const top =
+						box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+					done(speed && speed.contains(top) ? speed.textContent.trim() : 'nothing');
+				});
+			};
+		})
+);
 await send('live', driving);
+if ((await firstFrame) !== '60')
+	problems.push(`The first frame of Drive shows ${await firstFrame}`);
 if (!(await page.locator('nav [aria-current]').innerText()).includes('Drive'))
 	problems.push('Setting off doesn’t open Drive');
-await page.waitForTimeout(1500);
+await page.waitForTimeout(1000);
+expect('Swinging to the back', (await page.evaluate(() => window.frames3d)) - swinging, 15, 40);
+await page.waitForTimeout(2000);
 expect('Drive', await draws(), 0, 0);
+// The road: lines and a car ahead that keeps its distance cost nothing, one that comes closer at most 30 a second.
+const lanes = { lane_left: 'seen', lane_right: 'seen', lane_departure: 'none', lead_m: 40 };
+await draws(lanes);
+expect('Drive, lanes and a car ahead', await draws(lanes), 0, 0);
+let lead = 40;
+const closing = await page.evaluate(() => window.frames3d);
+for (let i = 0; i < 10; i++) {
+	await send('live', { ...driving, ...lanes, lead_m: (lead -= 1.5) });
+	await page.waitForTimeout(200);
+}
+expect('Drive, closing in', (await page.evaluate(() => window.frames3d)) - closing, 10, 70);
+await draws();
+await draws();
+expect('Drive, alone again', await draws(), 0, 0);
 // What repeats on the painted car draws while it does, and only then. The first draws are the change itself.
 const repeating = {
 	'turn signal': [{ turn: 'left' }, 8, 32],
@@ -357,7 +396,10 @@ await page.emulateMedia({ reducedMotion: 'reduce' });
 await open('Energy');
 expect('Energy, reduced motion', await draws(), 0, 1);
 await open('Drive');
-const everything = Object.assign({}, ...Object.values(repeating).map(([values]) => values));
+const everything = Object.assign(
+	{ ...lanes, lane_departure: 'left' },
+	...Object.values(repeating).map(([values]) => values)
+);
 await draws(everything);
 expect('Drive, reduced motion', await draws(everything), 0, 0);
 const contexts = await page.evaluate(() => window.contexts);

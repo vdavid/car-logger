@@ -1,5 +1,5 @@
 /**
- * Dev only: plays the Android half. `?scene=city`, `&t=8` to hold it still at eight seconds in, `&screen=energy` to open a
+ * Dev only: plays the Android half. `?scene=city`, `&t=8` to hold it still at eight seconds in, `&from=60` to start there, `&screen=energy` to open a
  * screen and stay there, `&trips=none` for a phone without any, and
  * `&info=none` for one that doesn't say what its signals are.
  */
@@ -13,7 +13,7 @@ export function install() {
 	const name = query.get('scene') ?? 'real-parked';
 	const scene = scenes[name] ?? scenes['real-parked'];
 	const held = query.has('t') ? Number(query.get('t')) : undefined;
-	const start = Date.now();
+	const start = Date.now() - Number(query.get('from') ?? 0) * 1000;
 	const settings: CarState['settings'] = { keepScreenOn: true, learnDoors: true };
 	let readingsOpen = false;
 	const send = () => {

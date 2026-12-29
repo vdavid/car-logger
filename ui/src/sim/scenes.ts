@@ -2,6 +2,7 @@ import type { CarState, Phase, Signal, Tier, TripSummary } from '../bridge';
 import { openings } from '../logic/doors';
 import { tires } from '../logic/places';
 import { releases } from '../logic/notes';
+import { littleDrive } from './drive';
 import { liveScenes } from './living';
 
 type Values = Record<string, number | string>;
@@ -47,7 +48,9 @@ const tiers: Record<string, Tier> = {
 	seat_heat_fr_c: 'slow',
 	ac_fan_level: 'slow',
 	ac_w: 'slow',
-	parking_brake: 'medium'
+	parking_brake: 'medium',
+	turn: 'fast',
+	lead_m: 'fast'
 };
 const minute = 60_000;
 const hour = 60 * minute;
@@ -501,6 +504,14 @@ export const scenes: Record<string, SceneMaker> = {
 				make(now, 'live', { ...ready, ...closed, ...values(t) }, { trip: trip(now, t, 6) })
 		])
 	),
+	/** From one parking spot to the next, with everything Drive's picture can show. */
+	drive: (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...ready, ...closed, ...littleDrive(t) },
+			{ trip: trip(now, t, Math.floor(t / 60)) }
+		),
 	'offline-queue': (t, now) =>
 		make(
 			now,

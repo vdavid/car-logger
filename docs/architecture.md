@@ -230,6 +230,8 @@ More optional keys, none of them confirmed on the car yet. The 3D car shows most
 - `lights` (`off`, `position`, `low`, `high`), `fog_front`, `fog_rear`, `brake_lights`, `cabin_light` (`on`, `off`), `turn` (`off`, `left`, `right`, `hazard`).
   The page blinks by its own clock. The reverse light follows `gear`.
 - `wiper_front`, `wiper_rear`: `on`, `off`.
+- `lane_left`, `lane_right`: `seen`, `unseen`. `lane_departure`: `left`, `right`, `none`. `lead_m`: meters to the car ahead, shown only while it's under two seconds old
+  and up to 80. Drive's road view draws them (`ui/src/logic/road.ts`).
 - `steering_deg` turns the front wheels on Car, positive to the left.
 - `set_c`, `seat_heat_fl_c`, `seat_heat_fr_c`.
 

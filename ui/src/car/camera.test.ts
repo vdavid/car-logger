@@ -4,9 +4,11 @@ import {
 	distance,
 	drivingView,
 	ease,
+	flight,
 	energyView,
 	nearestTurn,
 	parkedView,
+	roadView,
 	turned,
 	viewOf
 } from './camera';
@@ -20,6 +22,18 @@ it('lands exactly, so drawing stops', () => {
 	}
 	expect(value).toBe(1);
 	expect(steps).toBeLessThan(80);
+});
+it('flies from exactly here to exactly there, never backwards', () => {
+	const from = { azimuth: 0.6, elevation: 0.2, away: 9, at: [0, 0.7, 0] };
+	const to = { azimuth: 3.6, elevation: 0.3, away: 12, at: [0, 0, 5] };
+	expect(flight(from, to, 0)).toEqual(from);
+	expect(flight(from, to, 1).azimuth).toBeCloseTo(3.6);
+	expect(flight(from, to, 1).away).toBeCloseTo(12);
+	const way = Array.from({ length: 21 }, (_, i) => flight(from, to, i / 20).azimuth);
+	expect(way.every((azimuth, i) => i === 0 || azimuth >= way[i - 1])).toBe(true);
+});
+it('doesn’t turn on the road view', () => {
+	expect(turned(roadView, 50, 50)).toBe(roadView);
 });
 it('takes the short way back after a few turns', () => {
 	const spun = turned(parkedView, -2000, 0);
