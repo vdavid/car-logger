@@ -65,8 +65,8 @@ data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals
 data class Catalog(val requests: List<Request>) {
     val speed = requests.single { it.isSpeed }
 
-    /** Requests by name, `7E0 2128`, whose answers stay out of every log. */
-    val personal = requests.filter { it.isPersonal }.mapTo(HashSet()) { "$it" }
+    /** Requests by name, `7E0 2128`, whose answers may be logged. */
+    val plain = requests.filterNot { it.isPersonal }.mapTo(HashSet()) { "$it" }
 
     /** Who the app may ask behind header 750. */
     val subAddresses = requests.mapNotNullTo(HashSet()) { (it.ask as? Ask.Query)?.subAddress }

@@ -1,5 +1,6 @@
 package com.veszelovszki.car.core
 
+import com.veszelovszki.car.elm.AdapterQuirks
 import com.veszelovszki.car.elm.ElmSession
 import com.veszelovszki.car.elm.ElmTimeouts
 import org.json.JSONObject
@@ -35,6 +36,7 @@ class DriveTest {
     @Volatile private var hybridCodes: String? = "4300"
     private val unsupported = mutableSetOf<String>()
     private var personalAnswer: String? = null
+    private val quirks = AdapterQuirks()
 
     /** What the car really answered, as the signal would read. */
     private val said = mutableSetOf<Pair<String, Double>>()
@@ -107,7 +109,7 @@ class DriveTest {
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
         elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, setups, keepsFilters = keepsFilters)
-        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses, asks.personal)
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses, asks.plain, quirks)
         try {
             session.initialize()
             onSession()
@@ -387,6 +389,18 @@ class DriveTest {
         assertEquals(1, elm.sent.count { it.second == "ATCRA758" } - others)
         assertEquals(listOf(false, true), live)
         assertEquals("nothing left behind", "", elm.filter)
+    }
+
+    @Test fun `with an adapter that can't take spaces, the speed goes on and nothing risky goes out`() {
+        open()
+        quirks.spaceHangs = 2
+        drive(1, 120) { 50 }
+        assertFalse(session.takesSpaces)
+        val questions = elm.sent.map { it.second }.filter { !it.startsWith("AT") }.toSet()
+        assertTrue("$questions", questions.containsAll(listOf("010D", "010C")) && questions.all(session::mayAsk))
+        assertTrue(asked("010D") > 90)
+        assertEquals(listOf(false, true), live)
+        assertTrue("$log", log.size < 20)
     }
 
     @Test fun `a personal answer is stored, and neither logged nor kept in the books`() {

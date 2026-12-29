@@ -27,7 +27,7 @@ The Android foreground service is the core. It works with the screen off, with n
   At most 500 bytes, and longer ones are dropped. They're stored and uploaded, and never reach the page.
 - `record` (`"0B24"`) is for service 06, and required there: which of the answer's records to read, by test and unit ID. Bit offsets then count from the record's value.
 - `personal` (true) on a request: the answer could identify the car or its keys. It's stored and uploaded like any other, and stays out of the text log, the journal, the candidates' books, and the debug server's output,
-  unless someone asks with `SHOW` in front.
+  unless someone asks with `SHOW` in front. The app treats service 09 and anything of 21 and 22 that isn't in the catalog the same way.
 - **The private catalog**: `catalog/private/signals.json`, gitignored and optional, has the same format and holds only raw candidates. The build puts it into the APK, and the app
   adds its requests after the public ones. A request in both is taken from the public one. How to make it: catalog/CLAUDE.md.
 - Bit offsets count from the first data byte after the service and PID echo. Big-endian. Value = raw * mul / div + add.

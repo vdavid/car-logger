@@ -12,7 +12,8 @@ sealed interface GateResult {
  * The AT list is part of the safety, since some AT commands change what later hex MEANS or carry raw payloads:
  * - `ATCAF0` makes the first byte a length: the harmless `0104` (engine load) would become service 04,
  *   which clears fault codes. Only `ATCAF1` is allowed.
- * - `ATFCSD` sets bytes that get sent as is, so only real flow control frames (`30 ..`) are allowed.
+ * - `ATFCSD` sets bytes that get sent as is, so only one is allowed, `30 00 00`: go on, without a pause. With other bytes,
+ *   `30 01 04`, an ECU at sub-address 30 behind header 750 would read service 04.
  * - `ATMA` and `ATCSM1` listen silently. `ATCSM0` would acknowledge other computers' frames, so it's out.
  *   Only [ElmSession.listen] may use `ATMA`, since the adapter keeps listening until something stops it.
  * - `ATSH` takes only the diagnostic headers, 7xx. Anything else, like 2E4, is a message that computers send each other while driving.
@@ -60,7 +61,7 @@ object CommandGate {
         // Header
         "ATSH7[0-9A-F]{2}",
         // Flow control
-        "ATCFC1", "ATFCSM[0-2]", "ATFCSH7[0-9A-F]{2}", "ATFCSD30([0-9A-F]{2}){0,2}",
+        "ATCFC1", "ATFCSM[0-2]", "ATFCSH7[0-9A-F]{2}", "ATFCSD300000",
         // Sub-addresses behind header 750: nothing that could pass for a frame type
         "ATCEA(2A|[4-9A-F][0-9A-F])?", "ATFCSD(2A|[4-9A-F][0-9A-F])300000",
         // Receive filter
@@ -70,11 +71,11 @@ object CommandGate {
     ).map(::Regex)
 
     fun check(raw: String): GateResult {
-        // Before any case mapping, so no exotic character can turn into an ASCII one.
-        if (raw.any { it != '\t' && it !in ' '..'~' }) {
+        // Before any case mapping, so no exotic character can turn into an ASCII one. A tab is one too.
+        if (raw.any { it !in ' '..'~' }) {
             return GateResult.Refused("control or non-ASCII character")
         }
-        val command = raw.filterNot { it == ' ' || it == '\t' }
+        val command = raw.filterNot { it == ' ' }
             .map { if (it in 'a'..'z') it - 32 else it }
             .joinToString("")
 

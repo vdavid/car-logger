@@ -27,6 +27,7 @@ class PaceTest {
     private val untried = catalog.requests.filter { it.isCandidate && !it.onlyStandingStill }
     private val answers = catalog.requests.associateBy({ it.name() }, { it })
     private lateinit var elm: FakeElm
+    private lateinit var session: ElmSession
     private lateinit var store: Store
 
     /** When each request went out in the last drive. */
@@ -65,7 +66,7 @@ class PaceTest {
         val capture = Capture(captures, clock, { true }, { log += it }, listenMs = 5)
         arrived.clear()
         elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, trouble = { trouble(it) }, setups = { setups(it) }, davids = DavidsAdapter(Random(1)))
-        val session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), catalog.subAddresses)
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), catalog.subAddresses, catalog.plain)
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) { live += isLive }
             override fun answered(ts: Long) = store.answered(ts)
@@ -281,7 +282,10 @@ class PaceTest {
         fun second() = (clock.mono() - start) / 1_000
         // A long red light, then a stop.
         stands = { second() in 60 until 110 || second() in 200 until 400 }
-        drive(600)
+        // The debug server goes by the same rule.
+        val parked = mutableListOf<Long>()
+        drive(600) { if (session.isParked()) parked += second() }
+        assertTrue("$parked", parked.first() in 260..262 && parked.last() in 398..401)
         val asked = times("780 2104").map { (it - start) / 1_000 }
         println("780 2104 after $asked s")
         assertTrue("$asked", asked.all { it in 260..401 })

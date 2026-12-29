@@ -15,9 +15,13 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - `ATMA` only works through `ElmSession.listen`, which ends the session if the adapter doesn't confirm it stopped.
 - `ATCEA` only works through `ElmSession.requestBehind750`, with 2A or 40 to FF, and only for what the catalog has. It sends `21xx`, or to 2A and 40 also `22xxxx`. `CommandGate` says why anything else
   could clear fault codes. Header 750 without a sub-address is refused everywhere, for the same reason.
-- A prompt counts only after a line end, and four spaces go ahead of every hex request (`ElmSession.resync` says why). `initialize` checks that the adapter takes them, and does without if not.
+- A prompt after an empty line ends a reply. Any other does so only if 700 ms of silence follow, so an adapter without line ends works, slowly.
+- When something comes after a prompt, or in place of a reply, `ElmSession.settle` waits for silence and asks `ATI` until only the adapter's name comes. If it never does, the session ends.
+- Four spaces go ahead of every hex request (`ElmSession.resync` says why). An adapter that can't take them, or hung on them twice (`AdapterQuirks`), gets only what's harmless without its first characters: speed, rpm, and little else. The log says so.
+- 780, the airbag computer, gets asked only while the car is parked, over the debug server too, and so does 7DF with service 21 or 22, since that reaches everyone. `Poller` sets `ElmSession.isParked`.
 - An ECU outside 7E0–7E7 needs `ElmSession.requestFiltered`: by itself, an ELM327 may only hear 7E8–7EF. `REQ` doesn't set the filter, which makes it good for comparing.
-- A `personal` request's answer goes to the store and nowhere else: `ElmReply.shownLines` is what logs, books, and the debug server get. `SHOW REQ …` prints it anyway.
+- Personal answers go to the store and nowhere else: `ElmReply.shownLines` is what logs, books, exceptions, and the debug server get. `SHOW REQ …` prints them anyway. Personal is all of service 09, whatever of 21 and 22 the catalog
+  doesn't list as harmless, and any reply after such a one until a clean one comes, since it could be a late rest.
 - `RAW` hex goes to the last `RAW ATSH` header, or 7DF. Any other `RAW AT` setup keeps the poller to the speed alone for a minute, then the adapter gets reset.
 
 ## Candidates, fault codes, and trips

@@ -31,7 +31,6 @@ class CommandGateTest {
 
     @Test fun `normalizes spacing and case`() {
         allowed(" 01 0c ", "010C")
-        allowed("0 1\t0 0", "0100")
         allowed("at sh 7e0", "ATSH7E0")
         allowed("aTz", "ATZ")
         refused("0 4")
@@ -69,6 +68,13 @@ class CommandGateTest {
         listOf("ATCEA4", "ATCEA4004", "ATCEA402A", "ATFCSD40", "ATFCSD4030", "ATFCSD403000", "ATFCSD40300001", "ATFCSD4030000004", "ATFCSD40040000", "ATFCSD40013000")
             .forEach(::refused)
     }
+
+    @Test fun `plain flow control is one fixed frame, since behind 750 its first byte is a sub-address`() {
+        allowed("ATFCSD300000")
+        listOf("ATFCSD30", "ATFCSD3000", "ATFCSD300104", "ATFCSD300001", "ATFCSD300100", "ATFCSD30000000").forEach(::refused)
+    }
+
+    @Test fun `a tab is refused, also inside a header`() = listOf("7\tE0", "ATSH7\tE0", "01\t00", "\t0100").forEach(::refused)
 
     @Test fun `only headers of diagnostics, and none of 29 bits`() {
         for (id in 0..0x7FF) "%03X".format(id).let { if (id >= 0x700) allowed("ATSH$it") else refused("ATSH$it") }

@@ -53,8 +53,10 @@ class Poller(
     /** A missed question. With [silence], a candidate's: how the adapter put it. */
     private class Suspect(val request: Request, val silence: String?)
 
-    private val everyday = catalog.requests.filter { !it.isSpeed && !it.isCandidate } + FaultCodes.requests
-    private val untried = catalog.requests.filter { it.isCandidate }
+    /** All of them, unless the adapter can't take spaces ahead: [ElmSession.mayAsk]. */
+    private val askable = (catalog.requests + FaultCodes.requests).filter { (it.ask as? Ask.Query)?.let { ask -> session.mayAsk(ask.command) } != false }
+    private val everyday = askable.filter { !it.isSpeed && !it.isCandidate }
+    private val untried = askable.filter { it.isCandidate }
     private val fast = everyday.filter { it.tier == Tier.fast } + catalog.speed
 
     /** Worth another look when the car stops, since it may be off soon. Candidates are too many for that. */
@@ -75,7 +77,7 @@ class Poller(
     private var moved = false
 
     /** Since when every speed was 0. Null while driving, and while nobody knows. */
-    private var stillSince: Long? = null
+    @Volatile private var stillSince: Long? = null
     private var faultCodes = FaultCodes()
 
     private var lastCandidate = Long.MIN_VALUE / 2
@@ -90,7 +92,7 @@ class Poller(
     private var seenManualSetups = 0
     private var handsOffAt = 0L
 
-    private var speedMisses = 0
+    @Volatile private var speedMisses = 0
 
     /** The speed hasn't answered since the last listen, so the adapter may still be filtering. */
     private var listenUnproven = false
@@ -111,6 +113,11 @@ class Poller(
 
     /** Counts the speeds asked while standing, to give every fifth round to the usual order. */
     private var standingRounds = 0
+
+    init {
+        // The debug server asks from its own thread, and by the same rule.
+        session.isParked = { speedMisses == 0 && isParked(clock.mono()) }
+    }
 
     /** Returns once the adapter is gone, [stop] says so, or the car was silent for long and nobody's [watching]. */
     fun run(stop: () -> Boolean, watching: () -> Boolean): End {
@@ -428,7 +435,7 @@ class Poller(
             }
             is Answer.Broken -> {
                 record(request, Outcome.ODD, raw)
-                events.log("$request: ${if (request.isPersonal) "an answer that makes no sense" else answer.why}")
+                events.log("$request: ${if (reply.isPersonal) "an answer that makes no sense" else answer.why}")
             }
             is Answer.Refused -> {
                 record(request, if (answer.isFinal) Outcome.REFUSED else Outcome.ODD, raw)

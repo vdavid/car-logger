@@ -22,7 +22,8 @@ import kotlin.concurrent.thread
 /**
  * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
  * `CANDIDATES` says how every untried request did so far. `REQX <sub-address> <hex>` asks an ECU behind 750 that the catalog has.
- * An answer that could identify the car or its keys comes only with `SHOW` in front: `SHOW REQ 7E0 2128`. It never gets into the logs.
+ * An answer that could identify the car or its keys comes only with `SHOW` in front: `SHOW REQ 7E0 0902`. It never gets into the logs. That's
+ * service 09, and whatever of 21 and 22 the catalog doesn't list as harmless. The airbag computer, 780, gets asked only while the car is parked.
  *
  * Line protocol on loopback. Data lines start with `< ` (`STATUS` sends bare JSON), and every answer ends with a
  * line that is `OK` or starts with `ERR `. Any app on the phone can reach loopback, hence the token.
@@ -121,6 +122,8 @@ class DebugServer(
             arrayOf("ERR ${e.message}")
         } catch (e: IOException) {
             arrayOf("ERR ${e.message}")
+        } catch (e: RuntimeException) { // A bug here must not take the app down on the road.
+            arrayOf("ERR ${e.javaClass.simpleName}")
         }
     }
 
