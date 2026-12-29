@@ -42,7 +42,8 @@ sealed interface Ask {
     data class Listen(val canId: String) : Ask
 }
 
-data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals: List<Signal>) {
+/** The answer to one that [isPersonal] could identify the car or its keys. It's stored, and stays out of every log. */
+data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals: List<Signal>, val isPersonal: Boolean = false) {
     val isSpeed get() = ask == SPEED
 
     /** Not known to work on this car, so [Candidates] keeps the books on it. */
@@ -60,12 +61,18 @@ data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals
     companion object {
         /** The one request everything else waits for: it says that the adapter and the car are fine. */
         val SPEED = Ask.Query("7E0", "010D")
-        private const val AIRBAGS = "780"
+        const val AIRBAGS = "780"
     }
 }
 
 data class Catalog(val requests: List<Request>) {
     val speed = requests.single { it.isSpeed }
+
+    /** Requests by name, `7E0 2128`, whose answers may be logged. */
+    val plain = requests.filterNot { it.isPersonal }.mapTo(HashSet()) { "$it" }
+
+    /** Who the app may ask behind header 750. */
+    val subAddresses = requests.mapNotNullTo(HashSet()) { (it.ask as? Ask.Query)?.subAddress }
 
     companion object {
         private val header = Regex("7[0-9A-F]{2}")
@@ -73,18 +80,31 @@ data class Catalog(val requests: List<Request>) {
         private val key = Regex("[a-z0-9_]{1,64}")
         private val record = Regex("[0-9A-F]{4}")
 
-        /** Throws on anything it doesn't understand: a catalog problem should fail a test, never a reading. */
-        fun parse(json: String): Catalog {
-            val root = JSONObject(json)
-            require(root.getInt("version") == 1) { "unknown catalog version" }
-            val requests = root.getJSONArray("requests")
-            val catalog = Catalog(List(requests.length()) { request(requests.getJSONObject(it)) })
+        /**
+         * Throws on anything it doesn't understand: a catalog problem should fail a test, never a reading. [private] is the
+         * optional second catalog, of raw candidates only (catalog/CLAUDE.md). A request that both have is taken from [json].
+         */
+        fun parse(json: String, private: String? = null): Catalog {
+            val public = requests(json)
+            val more = private?.let(::requests).orEmpty()
+            for (request in more) require(request.isCandidate && request.tier != Tier.fast && request.signals.all { it.raw }) {
+                "$request: the private catalog holds only raw candidates, and none of them fast"
+            }
+            val known = public.mapTo(HashSet()) { it.ask }
+            val catalog = Catalog(public + more.filter { known.add(it.ask) })
             val keys = catalog.requests.flatMap { it.signals }.map { it.key }
             require(keys.size == keys.toSet().size) { "a signal key appears twice" }
             require(catalog.speed.status == Status.standard && catalog.speed.signals.single().key == "speed_kmh") {
                 "the speed request must hold speed_kmh and nothing else"
             }
             return catalog
+        }
+
+        private fun requests(json: String): List<Request> {
+            val root = JSONObject(json)
+            require(root.getInt("version") == 1) { "unknown catalog version" }
+            val requests = root.getJSONArray("requests")
+            return List(requests.length()) { request(requests.getJSONObject(it)) }
         }
 
         private fun request(json: JSONObject): Request {
@@ -96,7 +116,8 @@ data class Catalog(val requests: List<Request>) {
                 Ask.Query(json.getString("header"), json.getString("command"), subAddress).also {
                     require(header.matches(it.header)) { "bad header ${it.header}" }
                     require((it.header == "750") == (subAddress != null)) { "750, and only that, needs a sub-address" }
-                    require(subAddress == null || subAddress in ElmSession.SUB_ADDRESSES) { "bad sub-address $subAddress" }
+                    require(subAddress == null || ElmSession.fitsBehind750(subAddress, it.command)) { "$subAddress ${it.command} can't go behind 750" }
+                    require(it.header != Request.AIRBAGS || it.command.startsWith("21")) { "the airbag computer takes only service 21, not ${it.command}" }
                     require(!it.command.startsWith("AT") && CommandGate.check(it.command) == GateResult.Allowed(it.command)) {
                         "the gate refuses ${it.command}"
                     }
@@ -111,7 +132,7 @@ data class Catalog(val requests: List<Request>) {
             val signals = List(array.length()) { signal(array.getJSONObject(it)) }
             val isSelfTest = ask is Ask.Query && ask.command.startsWith("06")
             require(signals.all { it.raw || (it.record != null) == isSelfTest }) { "$ask: service 06, and only that, needs a record" }
-            return Request(ask, Tier.valueOf(json.getString("tier")), status, signals)
+            return Request(ask, Tier.valueOf(json.getString("tier")), status, signals, isPersonal = json.optBoolean("personal"))
         }
 
         private fun signal(json: JSONObject): Signal {

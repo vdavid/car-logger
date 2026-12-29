@@ -3,19 +3,26 @@
 The core: reads the car, stores every sample, uploads, and hosts the UI. Contracts are in [docs/architecture.md](../docs/architecture.md).
 
 - Build and test from `android/`: `./gradlew testDebugUnitTest assembleDebug lintDebug` (Java 21).
-- Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains every line), `upload-token.txt` (without it or the address, uploads are off and the state says so), `crmUrl` in `local.settings` with `crm-car-token.txt` (without both, nothing mentions the CRM), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
+- Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains every line), `upload-token.txt` (without it or the address, uploads are off and the state says so), `crmUrl` in `local.settings` with `crm-car-token.txt` (without both, nothing mentions the CRM), `../catalog/private/signals.json` (missing: the app asks only what the public catalog has), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
 - A new `versionName` needs notes at the top of `../ui/src/notes.json`, for the Software page. `pnpm test` in `ui/` fails without them.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
 - `core/SignalInfo.kt` tells the page what each signal is, and which group of All readings it belongs to. A new ECU needs a line there, or its signals land in “Other”.
-- Talk to a running app with `scripts/car.sh` (over SSH to the phone, or `CAR_PHONE=adb` over USB): `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <2A|40> <hex>` (the tire pressure or body ECU behind 750), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
+- Talk to a running app with `scripts/car.sh` (over SSH to the phone, or `CAR_PHONE=adb` over USB): `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <sub-address> <hex>` (an ECU behind 750 that the catalog has), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
 
 ## Safety
 
 - `CommandGate` sees every command. Loosening it is the owner's decision.
 - `ATMA` only works through `ElmSession.listen`, which ends the session if the adapter doesn't confirm it stopped.
-- `ATCEA` only works through `ElmSession.requestBehind750`, with 2A or 40 and nothing else. `CommandGate` says why another value could clear fault codes.
+- `ATCEA` only works through `ElmSession.requestBehind750`, with 2A or 40 to FF, and only for what the catalog has. It sends `21xx`, or to 2A and 40 also `22xxxx`. `CommandGate` says why anything else
+  could clear fault codes. Header 750 without a sub-address is refused everywhere, for the same reason.
+- A prompt after an empty line ends a reply. Any other does so only if 700 ms of silence follow, so an adapter without line ends works, slowly.
+- When something comes after a prompt, or in place of a reply, `ElmSession.settle` waits for silence and asks `ATI` until only the adapter's name comes. If it never does, the session ends.
+- Four spaces go ahead of every hex request (`ElmSession.resync` says why). An adapter that can't take them, or hung on them twice (`AdapterQuirks`), gets only what's harmless without its first characters: speed, rpm, and little else. The log says so.
+- 780, the airbag computer, gets asked only while the car is parked, over the debug server too, and so does 7DF with service 21 or 22, since that reaches everyone. `Poller` sets `ElmSession.isParked`.
 - An ECU outside 7E0–7E7 needs `ElmSession.requestFiltered`: by itself, an ELM327 may only hear 7E8–7EF. `REQ` doesn't set the filter, which makes it good for comparing.
+- Personal answers go to the store and nowhere else: `ElmReply.shownLines` is what logs, books, exceptions, and the debug server get. `SHOW REQ …` prints them anyway. Personal is all of service 09, whatever of 21 and 22 the catalog
+  doesn't list as harmless, and any reply after such a one until a clean one comes, since it could be a late rest.
 - `RAW` hex goes to the last `RAW ATSH` header, or 7DF. Any other `RAW AT` setup keeps the poller to the speed alone for a minute, then the adapter gets reset.
 
 ## Candidates, fault codes, and trips
@@ -23,8 +30,10 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - `Candidates` remembers every `candidate` across restarts. Two refusals end it. Silence takes six tries over three days, and then it's asked once a week. One that hangs the adapter, drops the connection, or costs the speed rests for the day, and for good after three such days. It keys by the request's name, so a changed request starts over.
 - `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is twelve commands.
 - Proven candidates also fill the gaps between the fast requests. `Schedule.costMs` learns how long each takes, and one that wouldn't be done in time isn't asked. One too long for any
-  gap (behind 750) gets the careful slot once it's overdue. Order and measured pace: docs/architecture.md, "Pace". `PaceTest` guards both.
-- Only non-candidates get a last look when the car stops. There are over a hundred `once` candidates, and the car may be off soon.
+  gap (behind 750) shares the careful slot, every five seconds at most. Order and measured pace: docs/architecture.md, "Pace". `PaceTest` guards both.
+- `ElmSession.requestBehind750` takes up to four questions for one setup. The next one goes out only after an answer from that very ECU, and the teardown always follows. The poller uses it only while the car stands.
+- When the speed goes missing, everything asked since the last good one is a suspect. If that's several, the connection goes on one by one until it shows which did it, so nobody gets blamed for another.
+- Only non-candidates get a last look when the car stops. There are hundreds of `once` candidates, and the car may be off soon.
 - `ElmSession.request` skips `ATSH` when the last answer proved that the header is still set. That's what makes room for the gaps. Any doubt sends it again.
 - `FaultCodes`: services 03 and 07 aren't in the catalog, since its signals can't express a list. Empty text only when the ECUs said "none". Silence gives no text, and a line in the log.
 - `TripMeter` works on every reading, before the store skips unchanged ones. The row is saved with each sample, and every 10 s without one, so a crash costs that much. Trips never get deleted.

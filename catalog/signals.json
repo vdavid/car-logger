@@ -1176,7 +1176,7 @@
       ]
     },
     {
-      "header": "7C0", "command": "2112", "tier": "once", "status": "candidate",
+      "header": "7C0", "command": "2112", "tier": "medium", "status": "candidate",
       "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Tail cancel SW, P-seatbelt buckle SW, Check engine SW, Oil pressure switch.",
       "signals": [
         { "key": "raw_7c0_2112", "name": "Dashboard switches and lamps, undecoded", "raw": true }

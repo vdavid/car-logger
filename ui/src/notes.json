@@ -1,5 +1,21 @@
 [
 	{
+		"version": "0.9.0",
+		"notes": [
+			"The 3D car is alive: it can show windows, doors, lamps, turn signals, belts, people, and wipers. Your car doesn’t tell most of that yet, so each one shows up once the app has learned to read it.",
+			"Drive looks down the road from behind the car. Slow, it’s close for maneuvering, and faster, it rises above the road. Setting off and parking swing the camera around.",
+			"The battery’s power is light now: blue goes out, green comes in, and the last half minute sinks away under it.",
+			"Drive can show Swedish speed limit signs from the car’s camera. The first drives will tell if your car shares them.",
+			"The dot on the app’s icon means one thing: maintenance is overdue. Service has the same dot, and a Snooze button for a day.",
+			"Tap “Cost per km” under Trips, Fuel to see what it’s made of: fuel, tires, insurance, and the rest, with each year.",
+			"There are new icons and a new font, and the settings have an Acknowledgements page for everyone whose work is in the app.",
+			"The Prius v badge on the app’s icon has its real shape, and is easier to read.",
+			"“All readings” in Service lists everything your car told, with a search.",
+			"The app tries hundreds of new requests to find out what else your car can tell. That takes a bit more than an hour of driving in all. Speed, engine speed, and battery current stay fresh meanwhile.",
+			"Talking to the adapter is safer: a late or garbled answer can’t turn a question into a different one."
+		]
+	},
+	{
 		"version": "0.8.1",
 		"notes": [
 			"The app also asks for the seat belt buckles. They come from the airbag computer, so it asks only when the car has stood still for a minute.",

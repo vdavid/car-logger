@@ -274,6 +274,16 @@ func TestValidateCatches(t *testing.T) {
 	if c, err := Parse([]byte(valid)); err != nil || len(Validate(c)) != 0 {
 		t.Fatalf("the base case should be valid: %v", err)
 	}
+	for n := range 0x100 {
+		sub := fmt.Sprintf("%02X", n)
+		c, err := Parse([]byte(one(`"7E0"`, `"750", "sub_address": "`+sub+`"`)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fits := n >= 0x40 || n == 0x2A; fits != (len(Validate(c)) == 0) {
+			t.Errorf("sub-address %s: fine is %v, want %v", sub, !fits, fits)
+		}
+	}
 	signal := valid[strings.Index(valid, `{"key"`):strings.Index(valid, `]}]}`)]
 	request := valid[strings.Index(valid, `{"header"`):strings.LastIndex(valid, `]}`)]
 	cases := map[string]string{
@@ -300,7 +310,9 @@ func TestValidateCatches(t *testing.T) {
 		"raw value in range":    one(`"add": 0`, `"add": 0, "map": {"256": "x"}`),
 		"one the UI knows":      strings.Replace(one(`"add": 0`, `"add": 0, "map": {"1": "ajar"}`), "a_km", "door_fl", 1),
 		"expects text":          one("a_km", "door_fl"),
-		"one of [2A 40]":        one(`"7E0"`, `"7E0", "sub_address": "2A"`),
+		"is for header 750":     one(`"7E0"`, `"7E0", "sub_address": "2A"`),
+		"takes only 21xx here":  strings.NewReplacer(`"7E0"`, `"750", "sub_address": "C3"`, `2128`, `22F0AA`).Replace(valid),
+		"22xxxx here":           strings.NewReplacer(`"7E0"`, `"750", "sub_address": "40"`, `2128`, `0104`).Replace(valid),
 		"only for it":           strings.Replace(valid, `candidate`, `standard`, 1),
 		"until this car":        strings.NewReplacer(`2128`, `010D`, `candidate`, `verified`).Replace(valid),
 		"answer length of 01FF": one(`"2128"`, `"01FF"`),
@@ -308,7 +320,8 @@ func TestValidateCatches(t *testing.T) {
 		"needs a record":        one(`"2128"`, `"06A2"`),
 		"record is for":         one(`"add": 0`, `"add": 0, "record": "0B24"`),
 		"past the 6-byte":       strings.NewReplacer(`2128`, `06A2`, `"add": 0`, `"add": 0, "record": "0B24"`, `"bit_offset": 0`, `"bit_offset": 41`).Replace(valid),
-		"2104 and nothing else": one(`"7E0"`, `"780"`),
+		"computer takes only":   strings.NewReplacer(`"7E0"`, `"780"`, `2128`, `0101`).Replace(valid),
+		"computer is raw":       one(`"7E0"`, `"780"`),
 		"needs a sub_add":       one(`"7E0"`, `"750"`),
 		"whole answer":          one(`"add": 0`, `"add": 0, "raw": true`),
 		"past the 1-byte answer": strings.NewReplacer(`2128`, `010D`, `candidate`, `standard`,
