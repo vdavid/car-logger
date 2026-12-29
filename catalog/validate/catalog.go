@@ -46,9 +46,18 @@ type Signal struct {
 	NullRaw   *int64            `json:"null_raw"`
 	// Raw keeps the whole answer as hex text, for a request whose decoding isn't certain. Then there's nothing else to set.
 	Raw bool `json:"raw"`
+	// Record picks one record of a service 06 answer by its test ID and its unit's ID. The bits count from its value.
+	Record string `json:"record"`
 }
 
-const maxFastRequests = 3
+const (
+	maxFastRequests = 3
+	// The server takes keys up to 64 characters, and texts up to 1,000.
+	maxKeyLength = 64
+	maxRawBytes  = 500
+	// A service 06 record: monitor, test, and unit ID, then two bytes each for the value, the minimum, and the maximum.
+	recordBytes = 9
+)
 
 // The tire pressure and body ECUs behind header 750. The app's gate allows no others.
 var subAddresses = []string{"2A", "40"}
@@ -56,8 +65,9 @@ var subAddresses = []string{"2A", "40"}
 var (
 	headerPattern = regexp.MustCompile(`^7[0-9A-F]{2}$`)
 	keyPattern    = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
-	// The only services this car may ever be asked for.
-	commandPattern = regexp.MustCompile(`^(01[0-9A-F]{2}|03|07|09[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})$`)
+	recordPattern = regexp.MustCompile(`^[0-9A-F]{4}$`)
+	// The only services this car may ever be asked for. The app's gate says why 0604 and 0608 are out.
+	commandPattern = regexp.MustCompile(`^(01[0-9A-F]{2}|03|06([1-9A-F][0-9A-F]|0[0-35-79A-F])|07|09[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})$`)
 
 	tiers    = []string{"fast", "medium", "slow", "once"}
 	statuses = []string{"standard", "verified", "tried", "candidate"}
@@ -72,7 +82,13 @@ var (
 
 	// Data bytes in the answer to each service 01 PID the catalog uses, from SAE J1979.
 	standardLengths = map[string]int{
-		"0101": 4, "0103": 2, "0104": 1, "0105": 1, "0106": 1, "0107": 1, "010C": 2, "010D": 1, "0131": 2, "0142": 2, "0146": 1, "015B": 1,
+		"0100": 4, "0101": 4, "0102": 2, "0103": 2, "0104": 1, "0105": 1, "0106": 1, "0107": 1, "010B": 1, "010C": 2,
+		"010D": 1, "010E": 1, "010F": 1, "0110": 2, "0111": 1, "0112": 1, "0113": 1, "0115": 2, "011C": 1, "011F": 2,
+		"0120": 4, "0121": 2, "0124": 4, "012C": 1, "012D": 1, "012E": 1, "012F": 1, "0130": 1, "0131": 2, "0132": 2,
+		"0133": 1, "0134": 4, "013C": 2, "013E": 2, "0140": 4, "0141": 4, "0142": 2, "0143": 2, "0144": 2, "0145": 1,
+		"0146": 1, "0147": 1, "0149": 1, "014A": 1, "014C": 1, "014D": 2, "014E": 2, "0151": 1, "0152": 1, "0155": 1,
+		"0156": 1, "015A": 1, "015B": 1, "015C": 1, "015E": 2, "0160": 4, "0161": 1, "0162": 1, "0163": 2, "0164": 5,
+		"0165": 2, "0180": 4,
 	}
 )
 
@@ -133,7 +149,14 @@ func Validate(c *Catalog) []string {
 		if !slices.Contains(statuses, r.Status) {
 			report(where, "unknown status %q", r.Status)
 		}
-		if standard := strings.HasPrefix(r.Command, "01"); standard != (r.Status == "standard") {
+		if strings.HasPrefix(r.Command, "01") {
+			if r.Status != "standard" && r.Status != "candidate" {
+				report(where, "status %q doesn't fit: service 01 is standard, or a candidate until this car answers", r.Status)
+			}
+			if _, known := standardLengths[r.Command]; !known {
+				report(where, "add the answer length of %s to standardLengths", r.Command)
+			}
+		} else if r.Status == "standard" {
 			report(where, "status %q doesn't fit: standard is for service 01, and only for it", r.Status)
 		}
 		if strings.TrimSpace(r.Source) == "" {
@@ -144,8 +167,8 @@ func Validate(c *Catalog) []string {
 		}
 		for i, s := range r.Signals {
 			at := where + " " + s.Key
-			if !keyPattern.MatchString(s.Key) {
-				report(at, "key isn't snake_case")
+			if !keyPattern.MatchString(s.Key) || len(s.Key) > maxKeyLength {
+				report(at, "key isn't snake_case of at most %d characters", maxKeyLength)
 			}
 			if keys[s.Key] {
 				report(at, "key appears twice")
@@ -173,7 +196,7 @@ func signalProblems(r Request, s Signal) []string {
 			return []string{"a required field is missing"}
 		}
 		if s.Unit != nil || s.BitOffset != nil || s.BitLength != nil || s.Signed != nil || s.Mul != nil || s.Div != nil ||
-			s.Add != nil || s.Min != nil || s.Max != nil || s.Map != nil || s.NullRaw != nil {
+			s.Add != nil || s.Min != nil || s.Max != nil || s.Map != nil || s.NullRaw != nil || s.Record != "" {
 			return []string{"a raw signal is the whole answer, so it takes only a key and a name"}
 		}
 		if _, isText := textValues[s.Key]; isText {
@@ -201,10 +224,15 @@ func signalProblems(r Request, s Signal) []string {
 	// An ISO-TP message holds at most 4,095 bytes, echo included.
 	limit := 4095 - len(r.Command)/2
 	if strings.HasPrefix(r.Command, "01") {
-		var known bool
-		if limit, known = standardLengths[r.Command]; !known {
-			add("add the answer length of %s to standardLengths", r.Command)
+		limit = standardLengths[r.Command]
+	}
+	if selfTest := strings.HasPrefix(r.Command, "06"); selfTest {
+		limit = recordBytes - 3
+		if !recordPattern.MatchString(s.Record) {
+			add("needs a record, the test and the unit ID in hex, since service 06 promises no order")
 		}
+	} else if s.Record != "" {
+		add("record is for service 06")
 	}
 	if *s.BitOffset+*s.BitLength > limit*8 {
 		add("ends at bit %d, past the %d-byte answer", *s.BitOffset+*s.BitLength, limit)
@@ -255,7 +283,7 @@ func partlyOverlaps(a, b Signal) bool {
 	if a.BitOffset == nil || a.BitLength == nil || b.BitOffset == nil || b.BitLength == nil {
 		return false
 	}
-	if *a.BitOffset == *b.BitOffset && *a.BitLength == *b.BitLength {
+	if a.Record != b.Record || *a.BitOffset == *b.BitOffset && *a.BitLength == *b.BitLength {
 		return false
 	}
 	return *a.BitOffset < *b.BitOffset+*b.BitLength && *b.BitOffset < *a.BitOffset+*a.BitLength
@@ -288,7 +316,15 @@ func Decode(r Request, s Signal, answer string) (Value, error) {
 		if len(data) == 0 {
 			return Value{}, errors.New("answer is too short")
 		}
+		if len(data) > maxRawBytes {
+			return Value{Dropped: "too long"}, nil
+		}
 		return Value{Text: strings.ToUpper(hex.EncodeToString(data))}, nil
+	}
+	if s.Record != "" {
+		if data = record(s.Record, data); data == nil {
+			return Value{Dropped: "no record"}, nil
+		}
 	}
 	if *s.BitOffset+*s.BitLength > len(data)*8 {
 		return Value{}, errors.New("answer is too short")
@@ -314,4 +350,22 @@ func Decode(r Request, s Signal, answer string) (Value, error) {
 		return Value{Num: num, Dropped: "out of range"}, nil
 	}
 	return Value{Num: num}, nil
+}
+
+// record finds the one service 06 record with this test and unit ID, and returns it from its value on. The data starts
+// after the monitor's ID, which comes again in front of every further record.
+func record(id string, data []byte) []byte {
+	if len(data)%recordBytes != recordBytes-1 {
+		return nil
+	}
+	var found []byte
+	for i := 0; i < len(data); i += recordBytes {
+		if strings.EqualFold(hex.EncodeToString(data[i:i+2]), id) {
+			if found != nil {
+				return nil
+			}
+			found = data[i+2 : i+recordBytes-1]
+		}
+	}
+	return found
 }

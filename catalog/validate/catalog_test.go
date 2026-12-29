@@ -1,8 +1,12 @@
 package main
 
 import (
+	"fmt"
+	"maps"
 	"math"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -96,7 +100,72 @@ func TestGoldenDecodes(t *testing.T) {
 		{key: "ac_w", answer: "61 7D 92 05 06", num: 300},                                  // 6 * 50
 		{key: "tire_pressures_raw", answer: "61 30 A5 A3 A6 A7 00", text: "A5A3A6A700"},    // 2018 Auris
 		{key: "tire_temperatures_raw", answer: "61 16 32 32 31 32 00", text: "3232313200"}, // made up
-		{key: "odometer_km", answer: "61 28 05 CC DB", num: 380123},                        // 5 * 65536 + 0xCC * 256 + 0xDB
+		// Standard values, made up and worked out from the tables of SAE J1979.
+		{key: "maf_g_s", answer: "41 10 02 9A", num: 6.66},                // 666 / 100
+		{key: "fuel_rate_l_h", answer: "41 5E 00 0F", num: 0.75},          // 15 / 20
+		{key: "fuel_rate_l_h", answer: "41 5E 00 00", num: 0},             // engine off is a value
+		{key: "o2_b1s1_pump_lambda", answer: "41 34 80 00 80 00", num: 1}, // 32768 * 2 / 65536
+		{key: "o2_b1s1_ma", answer: "41 34 80 00 80 00", num: 0},          // 32768 / 256 - 128
+		{key: "o2_b1s1_ma", answer: "41 34 7D 70 7F C0", num: -0.25},      // 32704 / 256 - 128
+		{key: "timing_deg", answer: "41 0E 98", num: 12},                  // 152 / 2 - 64
+		{key: "timing_deg", answer: "41 0E 76", num: -5},                  // 118 / 2 - 64
+		{key: "map_kpa", answer: "41 0B 62", num: 98},
+		{key: "intake_air_c", answer: "41 0F 34", num: 12}, // 52 - 40
+		{key: "throttle_pct", answer: "41 11 33", num: 20}, // 51 * 100 / 255
+		{key: "secondary_air", answer: "41 12 04", text: "off"},
+		{key: "secondary_air", answer: "41 12 00", dropped: "unmapped"},
+		{key: "o2_b1s2_v", answer: "41 15 8C FF", num: 0.7}, // 140 / 200
+		{key: "o2_b1s2_trim_pct", answer: "41 15 8C FF", dropped: "null"},
+		{key: "o2_b1s2_trim_pct", answer: "41 15 8C 90", num: 12.5}, // 144 * 100 / 128 - 100
+		{key: "engine_run_s", answer: "41 1F 02 58", num: 600},
+		{key: "o2_b1s1_lambda", answer: "41 24 7F 00 69 00", num: 0.9921875}, // 32512 * 2 / 65536
+		{key: "o2_b1s1_v", answer: "41 24 7F 00 69 00", num: 3.28125},        // 26880 * 8 / 65536
+		{key: "egr_commanded_pct", answer: "41 2C 66", num: 40},              // 102 * 100 / 255
+		{key: "egr_error_pct", answer: "41 2D 78", num: -6.25},               // 120 * 100 / 128 - 100
+		{key: "evap_purge_pct", answer: "41 2E 1A", num: 10.196078},          // 26 * 100 / 255
+		{key: "fuel_level_obd_pct", answer: "41 2F 99", num: 60},             // 153 * 100 / 255
+		{key: "evap_pressure_pa", answer: "41 32 FF 38", num: -50},           // -200 / 4
+		{key: "catalyst_b1s1_c", answer: "41 3C 11 94", num: 410},            // 4500 / 10 - 40
+		{key: "catalyst_b1s2_c", answer: "41 3E 0F A0", num: 360},            // 4000 / 10 - 40
+		{key: "load_absolute_pct", answer: "41 43 00 80", num: 50.196078},    // 128 * 100 / 255
+		{key: "lambda_commanded", answer: "41 44 80 00", num: 1},
+		{key: "throttle_relative_pct", answer: "41 45 19", num: 9.803922},   // 25 * 100 / 255
+		{key: "throttle_b_pct", answer: "41 47 7F", num: 49.803922},         // 127 * 100 / 255
+		{key: "accelerator_d_pct", answer: "41 49 28", num: 15.686275},      // 40 * 100 / 255
+		{key: "accelerator_e_pct", answer: "41 4A 50", num: 31.372549},      // 80 * 100 / 255
+		{key: "throttle_commanded_pct", answer: "41 4C 2A", num: 16.470588}, // 42 * 100 / 255
+		{key: "o2_b1s2_trim_short_pct", answer: "41 55 84", num: 3.125},     // 132 * 100 / 128 - 100
+		{key: "o2_b1s2_trim_long_pct", answer: "41 56 7E", num: -1.5625},    // 126 * 100 / 128 - 100
+		{key: "accelerator_relative_pct", answer: "41 5A 00", num: 0},       // foot off is a value
+		{key: "oil_c", answer: "41 5C 78", num: 80},                         // 120 - 40
+		{key: "torque_demand_pct", answer: "41 61 7D", num: 0},              // 125 - 125
+		{key: "torque_actual_pct", answer: "41 62 AF", num: 50},             // 175 - 125
+		{key: "obd_standard", answer: "41 1C 06", num: 6},
+		{key: "mil_on_km", answer: "41 21 00 00", num: 0},
+		{key: "warmups_since_cleared", answer: "41 30 FF", num: 255},
+		{key: "air_pressure_kpa", answer: "41 33 65", num: 101},
+		{key: "mil_on_min", answer: "41 4D 00 00", num: 0},
+		{key: "since_codes_cleared_min", answer: "41 4E 03 E8", num: 1000},
+		{key: "fuel_type", answer: "41 51 01", num: 1},
+		{key: "ethanol_pct", answer: "41 52 0D", num: 5.098039}, // 13 * 100 / 255
+		{key: "torque_reference_nm", answer: "41 63 00 8E", num: 142},
+		// Made up: test 0B then 0C, both as counts (unit 24), and the other way round.
+		{key: "misfires_all_avg", answer: "46 A1 0B 24 00 02 00 00 FF FF A1 0C 24 01 05 00 00 FF FF", num: 2},
+		{key: "misfires_all_last", answer: "46 A1 0B 24 00 02 00 00 FF FF A1 0C 24 01 05 00 00 FF FF", num: 261}, // 0x0105
+		{key: "misfires_cyl1_avg", answer: "46 A2 0C 24 01 05 00 00 FF FF A2 0B 24 00 02 00 00 FF FF", num: 2},
+		{key: "misfires_cyl1_last", answer: "46 A2 0C 24 01 05 00 00 FF FF A2 0B 24 00 02 00 00 FF FF", num: 261}, // 0x0105
+		{key: "misfires_cyl2_avg", answer: "46 A3 0B 24 00 02 00 00 FF FF A3 0C 24 01 05 00 00 FF FF", num: 2},
+		{key: "misfires_cyl2_last", answer: "46 A3 0B 24 00 02 00 00 FF FF A3 0C 24 01 05 00 00 FF FF", num: 261}, // 0x0105
+		{key: "misfires_cyl3_avg", answer: "46 A4 0C 24 01 05 00 00 FF FF A4 0B 24 00 02 00 00 FF FF", num: 2},
+		{key: "misfires_cyl3_last", answer: "46 A4 0C 24 01 05 00 00 FF FF A4 0B 24 00 02 00 00 FF FF", num: 261}, // 0x0105
+		{key: "misfires_cyl4_avg", answer: "46 A5 0B 24 00 02 00 00 FF FF A5 0C 24 01 05 00 00 FF FF", num: 2},
+		{key: "misfires_cyl4_last", answer: "46 A5 0B 24 00 02 00 00 FF FF A5 0C 24 01 05 00 00 FF FF", num: 261},                                        // 0x0105
+		{key: "misfires_cyl1_last", answer: "46 A2 0B 24 00 02 00 00 FF FF", dropped: "no record"},                                                       // only the average came
+		{key: "misfires_cyl1_last", answer: "46 A2 0B 24 00 02 00 00 FF FF A2 0C 10 01 05 00 00 FF FF", dropped: "no record"},                            // another unit isn't a count
+		{key: "misfires_cyl1_last", answer: "46 A2 0B 24 00 02 00 00 FF FF A2 0C 24 01 05 00 00 FF FF A2 0C 24 01 05 00 00 FF FF", dropped: "no record"}, // which of the two?
+		{key: "misfires_cyl1_last", answer: "46 A2 0B 24 00 02 00 00 FF FF A2 0C 24 01 05 00 00 FF", dropped: "no record"},                               // a byte short
+		{key: "misfires_cyl1_last", answer: "46 A2 0A 0C 24 01 05 00 00 FF", dropped: "no record"},                                                       // the right bytes in the wrong place
+		{key: "odometer_km", answer: "61 28 05 CC DB", num: 380123},                                                                                      // 5 * 65536 + 0xCC * 256 + 0xDB
 		{key: "odometer_km", answer: "61 28 01 E8 A1", num: 125089},
 		{key: "odometer_km", answer: "61 28 FF FF FF", dropped: "null"},
 		{key: "odometer_km", answer: "61 28 00 00 00", num: 0, dropped: "out of range"},
@@ -130,11 +199,42 @@ func TestGoldenDecodes(t *testing.T) {
 			covered[c.key] = true
 		}
 	}
-	for key := range signals {
-		if !covered[key] {
+	for key, f := range signals {
+		if !covered[key] && !f.s.Raw { // Those have TestRawSignals.
 			t.Errorf("%s has no golden decode", key)
 		}
 	}
+}
+
+func TestRawSignals(t *testing.T) {
+	seen := 0
+	for _, r := range load(t).Requests {
+		for _, s := range r.Signals {
+			if !s.Raw {
+				continue
+			}
+			seen++
+			echo := fmt.Sprintf("%02X", mustHex(t, r.Command[:2])+0x40) + r.Command[2:]
+			if got, err := Decode(r, s, echo+"00A5ff"); err != nil || got.Text != "00A5FF" {
+				t.Errorf("%s: got %+v, %v", s.Key, got, err)
+			}
+			if got, err := Decode(r, s, echo+strings.Repeat("00", maxRawBytes+1)); err != nil || got.Dropped != "too long" {
+				t.Errorf("%s: the server wouldn't take %d characters: %v", s.Key, len(got.Text), err)
+			}
+		}
+	}
+	if seen < 80 {
+		t.Errorf("only %d raw signals", seen)
+	}
+}
+
+func mustHex(t *testing.T, s string) int64 {
+	t.Helper()
+	n, err := strconv.ParseInt(s, 16, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func TestDecodeRefusesWrongAnswers(t *testing.T) {
@@ -201,6 +301,13 @@ func TestValidateCatches(t *testing.T) {
 		"one the UI knows":      strings.Replace(one(`"add": 0`, `"add": 0, "map": {"1": "ajar"}`), "a_km", "door_fl", 1),
 		"expects text":          one("a_km", "door_fl"),
 		"one of [2A 40]":        one(`"7E0"`, `"7E0", "sub_address": "2A"`),
+		"only for it":           strings.Replace(valid, `candidate`, `standard`, 1),
+		"until this car":        strings.NewReplacer(`2128`, `010D`, `candidate`, `verified`).Replace(valid),
+		"answer length of 01FF": one(`"2128"`, `"01FF"`),
+		"at most 64":            one(`a_km`, `a_km`+strings.Repeat("m", 61)),
+		"needs a record":        one(`"2128"`, `"06A2"`),
+		"record is for":         one(`"add": 0`, `"add": 0, "record": "0B24"`),
+		"past the 6-byte":       strings.NewReplacer(`2128`, `06A2`, `"add": 0`, `"add": 0, "record": "0B24"`, `"bit_offset": 0`, `"bit_offset": 41`).Replace(valid),
 		"needs a sub_add":       one(`"7E0"`, `"750"`),
 		"whole answer":          one(`"add": 0`, `"add": 0, "raw": true`),
 		"past the 1-byte answer": strings.NewReplacer(`2128`, `010D`, `candidate`, `standard`,
@@ -219,6 +326,28 @@ func TestValidateCatches(t *testing.T) {
 	for _, doc := range []string{one(`"mul"`, `"mull"`), valid + "{}"} {
 		if _, err := Parse([]byte(doc)); err == nil {
 			t.Errorf("should not parse: %s", doc)
+		}
+	}
+}
+
+// The same services as the app's gate, minus those the catalog has no use for.
+func TestCommandPattern(t *testing.T) {
+	services := map[string]bool{}
+	for n := range 0x10000 {
+		command := fmt.Sprintf("%04X", n)
+		if commandPattern.MatchString(command) {
+			services[command[:2]] = true
+		}
+		if commandPattern.MatchString(command[:2]) && command[:2] != "03" && command[:2] != "07" {
+			t.Fatalf("%s alone is allowed", command[:2])
+		}
+	}
+	if got := slices.Sorted(maps.Keys(services)); !slices.Equal(got, []string{"01", "06", "09", "21"}) {
+		t.Errorf("four digits reach the services %v", got)
+	}
+	for command, want := range map[string]bool{"0600": true, "06A2": true, "0601": true, "0610": true, "063C": true, "0604": false, "0608": false, "0601A2": false, "2F1234": false, "221004": true} {
+		if commandPattern.MatchString(command) != want {
+			t.Errorf("%s: allowed is %v", command, !want)
 		}
 	}
 }

@@ -19,8 +19,8 @@ sealed interface Answer {
     data class Broken(val why: String) : Answer
 }
 
-/** Exactly one of [num] and [text]. */
-data class Reading(val key: String, val num: Double? = null, val text: String? = null)
+/** Exactly one of [num] and [text]. With [isRaw], the text is a whole answer nobody decoded yet. */
+data class Reading(val key: String, val num: Double? = null, val text: String? = null, val isRaw: Boolean = false)
 
 sealed interface Decoded {
     data class Value(val reading: Reading) : Decoded
@@ -118,8 +118,25 @@ object Decoder {
     /** One length byte and [payload] bytes, exact or padded to a full frame. Any other size lost something on the way. */
     private fun holds(frame: ByteArray, payload: Int, full: Int) = frame.size == payload + 1 || frame.size == full
 
-    fun value(signal: Signal, data: ByteArray): Decoded {
-        if (signal.raw) return Decoded.Value(Reading(signal.key, text = data.joinToString("") { "%02X".format(it) }))
+    /**
+     * The service 06 record with this test and unit ID, from its value on. [data] starts after the monitor's ID, which comes
+     * again in front of every further record. Null unless exactly one fits in an answer that adds up.
+     */
+    private fun record(id: String, data: ByteArray): ByteArray? {
+        if (data.size % RECORD_BYTES != RECORD_BYTES - 1) return null
+        val records = (0..data.size / RECORD_BYTES).map { data.copyOfRange(it * RECORD_BYTES, it * RECORD_BYTES + RECORD_BYTES - 1) }
+        return records.singleOrNull { it.copyOf(2).contentEquals(bytes(id)) }?.copyOfRange(2, RECORD_BYTES - 1)
+    }
+
+    fun value(signal: Signal, data: ByteArray): Decoded =
+        if (signal.record == null) read(signal, data)
+        else record(signal.record, data)?.let { read(signal, it) } ?: Decoded.Dropped("no record ${signal.record}")
+
+    private fun read(signal: Signal, data: ByteArray): Decoded {
+        if (signal.raw) {
+            if (data.size > MAX_RAW_BYTES) return Decoded.Dropped("too long")
+            return Decoded.Value(Reading(signal.key, text = data.joinToString("") { "%02X".format(it) }, isRaw = true))
+        }
         val end = signal.bitOffset + signal.bitLength
         if (end > data.size * 8) return Decoded.Dropped("the answer is too short")
         var raw = 0L
@@ -142,4 +159,10 @@ object Decoder {
     private fun bytes(hex: String) = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
     private const val NEGATIVE: Byte = 0x7F
+
+    /** Monitor, test, and unit ID, then two bytes each for the value, the minimum, and the maximum. */
+    private const val RECORD_BYTES = 9
+
+    /** The server takes texts up to 1,000 characters. */
+    private const val MAX_RAW_BYTES = 500
 }

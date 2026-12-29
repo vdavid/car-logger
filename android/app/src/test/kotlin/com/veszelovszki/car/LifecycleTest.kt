@@ -370,6 +370,9 @@ class LifecycleTest {
         assertNotNull(session(0) {})
         assertNull(session(0, 40) {})
         assertNotNull(session(40, 0) {})
+        Recorder(store, parking).readings(2_000, Tier.slow, listOf(Reading("raw_7e0_2101", text = "00", isRaw = true), Reading("maf_g_s", num = 1.0)))
+        val shown = JSONObject(AppState.toJson(2_000)).getJSONObject("signals")
+        assertTrue("stored, and not shown", store.unconfirmed(100).any { it.key == "raw_7e0_2101" } && shown.has("maf_g_s") && !shown.has("raw_7e0_2101"))
         AppState.setLink(Phase.STOPPED)
         store.close()
     }

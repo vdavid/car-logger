@@ -82,6 +82,13 @@ class DecoderTest {
         assertEquals(payload.drop(4), data(Ask.Query("7E2", "2101"), *frames("7E2", payload).toTypedArray()))
     }
 
+    @Test fun `a raw answer is kept whole, unless the server wouldn't take it`() {
+        for (request in realCatalog.requests) for (signal in request.signals.filter { it.raw }) {
+            assertEquals(Decoded.Value(Reading(signal.key, text = "00A5FF", isRaw = true)), Decoder.value(signal, byteArrayOf(0, 0xA5.toByte(), -1)))
+            assertEquals(Decoded.Dropped("too long"), Decoder.value(signal, ByteArray(501)))
+        }
+    }
+
     @Test fun `refusals and silence aren't data`() {
         assertEquals(Answer.Refused(0x12), Decoder.answer(odometer, listOf("7E8037F2112")))
         assertEquals(Answer.Silence, Decoder.answer(odometer, listOf("NO DATA")))
@@ -135,7 +142,7 @@ class DecoderTest {
     @Test fun `the catalog refuses what the app may never send`() {
         val good = File("../../catalog/signals.json").readText()
         assertTrue(good.contains("\"2128\""))
-        for (bad in listOf("04", "3BA700", "ATMA", "2128\\r04", "21 28")) {
+        for (bad in listOf("04", "0604", "0802", "3BA700", "ATMA", "2128\\r04", "21 28")) {
             try {
                 Catalog.parse(good.replace("\"2128\"", "\"$bad\""))
                 throw AssertionError("took $bad")

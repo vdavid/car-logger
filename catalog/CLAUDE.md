@@ -5,11 +5,14 @@
 
 - After any edit, from `catalog/`: `go run ./validate` and `go test ./...` (Go 1.27.5: `mise x go@1.27.5 -- go …`).
 - `validate/catalog.go` `Decode` is the reference decoder, and its golden tests are what the Kotlin one should match. Every signal needs a golden decode.
-- A new service 01 PID also needs its answer length in `standardLengths`.
+- A new service 01 PID also needs its answer length in `standardLengths`. It starts as a `candidate`, and becomes `standard` once this car answered.
+- A service 06 request asks for one self-test. Its answer is records of nine bytes (monitor, test, and unit ID, then value, minimum, and maximum, two bytes
+  each) in no promised order, so a decoded signal names its record: `"record": "0B24"` is test 0B in unit 24 (a count), and bit offsets start at the value.
+  The decoder gives nothing unless the answer's length adds up and exactly one record fits.
 - A Toyota-specific request becomes `tried` once this car answered it (the debug server's `CANDIDATES` says so), and `verified` only after its value matched this car. Say in `source` when and against what.
 - The odometer stays the last request: a Go test counts on it.
-- An answer with an unsure layout is a `raw` signal, under a key the UI doesn't know.
-- Never add services beyond 01, 03, 07, 09, 21, and 22. The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
+- An answer with an unsure layout is a `raw` signal, under a key the UI doesn't know: `raw_<ecu>_<command>`. Those need no golden decode, one test covers them all.
+- Never add services beyond 01, 03, 06, 07, 09, 21, and 22, and never 0604 or 0608 (`CommandGate` says why). The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
 
 ## What this car answered (2026-12-28, parked, READY, engine off)
 
@@ -47,7 +50,16 @@ The car is a 2019 Prius Plus (ZVW40/41, lithium battery): third-generation elect
 
 ## Candidates, and how sure they are
 
-- Everything in docs/research/signals-and-controls.md that the UI has a key for is in `signals.json`, with its evidence in `source`.
+- **Everything documented and readable is in `signals.json`**, shown or not, with its evidence in `source`: David wants the data. A Toyota request is in when a
+  2012–2015 Prius v or a 2015–2018 Auris answered it, or when OBDb or ScanGauge has it for the 2010–2015 Prius. What the UI has a key for is decoded, the rest is raw.
+- **Tiers of the undisplayed ones follow the capacity** (docs/architecture.md, "Pace"): `slow` for what helps with the fuel question or changes all the time,
+  `once` for the rest, and `medium` only for what a screen shows. Move one up only when somebody uses it, since every one slows the others.
+- **The masks (`raw_7e0_0100` and on, `raw_7e0_0600` and on) say what the car really has.** After the first drives, delete what they rule out, and add what they list and the
+  catalog lacks. Left out until then: 0114, 0122, 0123, 0148, 014B, 0153, 0154, 0159, and everything from 0166.
+- **Misfires**: 06A2 to 06A5 are cylinders 1 to 4, 06A1 all of them, with the average of ten drives and this or the last drive's count. 7E0 `2145` has Toyota's
+  live counts, raw. A worn spark plug shows up as one cylinder ahead of the others.
+- Left out on purpose: the VIN and everything else in service 09, 7E2 `21C2` (an ECU code, which might identify the car), the requests of the newer Prius (7D2, 700, 701, 745,
+  747), and what OBDb only has as a generic Toyota probe or for years outside this generation.
 - `catalyst_c` reads bytes 2–3, which are a catalyst temperature in the Prius v's six-byte and the Auris' four-byte answer. Which of the two sensors differs.
 - `inverter_c` is the motor side (7E2 `2171`), `hv_battery_c` the first of three sensors.
 - The tire pressure ECU (750, sub-address 2A) is raw only. Most likely one byte per sensor: pressure in bar = raw / 58 − 0.5, 0 for no reading (`2130`),

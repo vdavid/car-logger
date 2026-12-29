@@ -232,6 +232,1125 @@
       ]
     },
     {
+      "header": "7E0", "command": "0100", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
+      "signals": [
+        { "key": "raw_7e0_0100", "name": "Which of the standard values 01 to 20 this ECU has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0120", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
+      "signals": [
+        { "key": "raw_7e0_0120", "name": "Which of the standard values 21 to 40 this ECU has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0140", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
+      "signals": [
+        { "key": "raw_7e0_0140", "name": "Which of the standard values 41 to 60 this ECU has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0160", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
+      "signals": [
+        { "key": "raw_7e0_0160", "name": "Which of the standard values 61 to 80 this ECU has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0180", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
+      "signals": [
+        { "key": "raw_7e0_0180", "name": "Which of the standard values 81 to A0 this ECU has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "0100", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
+      "signals": [
+        { "key": "raw_7e2_0100", "name": "Which of the standard values 01 to 20 this ECU has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "0120", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
+      "signals": [
+        { "key": "raw_7e2_0120", "name": "Which of the standard values 21 to 40 this ECU has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "0140", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
+      "signals": [
+        { "key": "raw_7e2_0140", "name": "Which of the standard values 41 to 60 this ECU has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "0160", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
+      "signals": [
+        { "key": "raw_7e2_0160", "name": "Which of the standard values 61 to 80 this ECU has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0110", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v and the 2018 Auris hybrid.",
+      "signals": [
+        { "key": "maf_g_s", "name": "Air flow into the engine", "unit": "g/s", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 100, "add": 0, "min": 0, "max": 655.35 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "015E", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "fuel_rate_l_h", "name": "Fuel use of the engine", "unit": "L/h", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 20, "add": 0, "min": 0, "max": 3212.75 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0134", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v and the 2018 Auris hybrid. Lambda 1 is the exact mix, and less is rich.",
+      "signals": [
+        { "key": "o2_b1s1_pump_lambda", "name": "Air-fuel ratio before the catalyst, from the current", "unit": "", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 2, "div": 65536, "add": 0, "min": 0, "max": 2 },
+        { "key": "o2_b1s1_ma", "name": "Air-fuel sensor current", "unit": "mA", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 1, "div": 256, "add": -128, "min": -128, "max": 128 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "010E", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "timing_deg", "name": "Ignition timing before top dead center", "unit": "°", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 2, "add": -64, "min": -64, "max": 63.5 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "010B", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "map_kpa", "name": "Intake manifold pressure", "unit": "kPa", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 255 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "010F", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "intake_air_c", "name": "Intake air temperature", "unit": "°C", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 215 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0111", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v.",
+      "signals": [
+        { "key": "throttle_pct", "name": "Throttle", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0112", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "secondary_air", "name": "Secondary air", "unit": "", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "map": {"1": "upstream", "2": "downstream", "4": "off", "8": "diagnostics"} }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0115", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979. A trim of FF means that the sensor has none.",
+      "signals": [
+        { "key": "o2_b1s2_v", "name": "Oxygen sensor after the catalyst", "unit": "V", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 200, "add": 0, "min": 0, "max": 1.275 },
+        { "key": "o2_b1s2_trim_pct", "name": "Fuel trim from the sensor after the catalyst", "unit": "%", "bit_offset": 8, "bit_length": 8, "signed": false, "mul": 100, "div": 128, "add": -100, "min": -100, "max": 100, "null_raw": 255 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "011F", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v and the 2018 Auris hybrid.",
+      "signals": [
+        { "key": "engine_run_s", "name": "Time since the engine started", "unit": "s", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0124", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v and the 2018 Auris hybrid.",
+      "signals": [
+        { "key": "o2_b1s1_lambda", "name": "Air-fuel ratio before the catalyst", "unit": "", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 2, "div": 65536, "add": 0, "min": 0, "max": 2 },
+        { "key": "o2_b1s1_v", "name": "Air-fuel sensor voltage", "unit": "V", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 8, "div": 65536, "add": 0, "min": 0, "max": 8 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "012C", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "egr_commanded_pct", "name": "Exhaust gas recirculation, commanded", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "012D", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "egr_error_pct", "name": "Exhaust gas recirculation, error", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 128, "add": -100, "min": -100, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "012E", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "evap_purge_pct", "name": "Fuel vapor purge, commanded", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "012F", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979. If it answers, a second source for the fuel level next to 7C0 2129.",
+      "signals": [
+        { "key": "fuel_level_obd_pct", "name": "Fuel level, from the engine ECU", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0132", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "evap_pressure_pa", "name": "Fuel vapor pressure", "unit": "Pa", "bit_offset": 0, "bit_length": 16, "signed": true, "mul": 1, "div": 4, "add": 0, "min": -8192, "max": 8191.75 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "013C", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "catalyst_b1s1_c", "name": "Catalyst temperature, sensor 1", "unit": "°C", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 10, "add": -40, "min": -39, "max": 1200 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "013E", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "catalyst_b1s2_c", "name": "Catalyst temperature, sensor 2", "unit": "°C", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 10, "add": -40, "min": -39, "max": 1200 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0143", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v and the 2018 Auris hybrid.",
+      "signals": [
+        { "key": "load_absolute_pct", "name": "Absolute engine load", "unit": "%", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 25700 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0144", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v and the 2015 and 2018 Auris hybrid.",
+      "signals": [
+        { "key": "lambda_commanded", "name": "Air-fuel ratio, commanded", "unit": "", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 2, "div": 65536, "add": 0, "min": 0, "max": 2 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0145", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "throttle_relative_pct", "name": "Throttle, relative", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0147", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2014 Prius v.",
+      "signals": [
+        { "key": "throttle_b_pct", "name": "Throttle, second sensor", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0149", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "accelerator_d_pct", "name": "Accelerator, first sensor", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "014A", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "accelerator_e_pct", "name": "Accelerator, second sensor", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "014C", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "throttle_commanded_pct", "name": "Throttle, commanded", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0155", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "o2_b1s2_trim_short_pct", "name": "Fuel trim after the catalyst, right now", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 128, "add": -100, "min": -100, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0156", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "o2_b1s2_trim_long_pct", "name": "Fuel trim after the catalyst, learned", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 128, "add": -100, "min": -100, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "015A", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "accelerator_relative_pct", "name": "Accelerator, relative", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "015C", "tier": "slow", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "oil_c", "name": "Engine oil temperature", "unit": "°C", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 210 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0161", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "torque_demand_pct", "name": "Engine torque, requested", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -125, "min": -125, "max": 130 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0162", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "torque_actual_pct", "name": "Engine torque, delivered", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -125, "min": -125, "max": 130 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0102", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. Two bytes, 0000 for none.",
+      "signals": [
+        { "key": "raw_7e0_0102", "name": "The fault code that stored a freeze frame", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0113", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v. One bit per sensor, bank 1 in the low four.",
+      "signals": [
+        { "key": "raw_7e0_0113", "name": "Which oxygen sensors the engine has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "011C", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v. 6 is the European one.",
+      "signals": [
+        { "key": "obd_standard", "name": "Which OBD standard the car follows", "unit": "", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 255 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0121", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "mil_on_km", "name": "Distance with the check engine light on", "unit": "km", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0130", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "warmups_since_cleared", "name": "Warm-ups since codes were cleared", "unit": "", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 255 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0133", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v.",
+      "signals": [
+        { "key": "air_pressure_kpa", "name": "Air pressure outside", "unit": "kPa", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 255 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0141", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v. Four bytes, laid out as in 0101.",
+      "signals": [
+        { "key": "raw_7e0_0141", "name": "Which self-tests ran in this driving cycle", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "014D", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "mil_on_min", "name": "Engine time with the check engine light on", "unit": "min", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "014E", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "since_codes_cleared_min", "name": "Engine time since codes were cleared", "unit": "min", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0151", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. 1 is gasoline, 17 a gasoline hybrid.",
+      "signals": [
+        { "key": "fuel_type", "name": "Fuel type", "unit": "", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 255 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0152", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "ethanol_pct", "name": "Ethanol in the fuel", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0163", "tier": "once", "status": "candidate",
+      "source": "SAE J1979.",
+      "signals": [
+        { "key": "torque_reference_nm", "name": "The torque that counts as 100%", "unit": "Nm", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0164", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. Five bytes, each raw - 125 in percent of 0163.",
+      "signals": [
+        { "key": "raw_7e0_0164", "name": "Engine torque at idle and four more points", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "0165", "tier": "once", "status": "candidate",
+      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v.",
+      "signals": [
+        { "key": "raw_7e2_0165", "name": "Auxiliary inputs and outputs", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0600", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0600", "name": "Which self-tests 01 to 20 the engine has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0620", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0620", "name": "Which self-tests 21 to 40 the engine has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0640", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0640", "name": "Which self-tests 41 to 60 the engine has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0660", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0660", "name": "Which self-tests 61 to 80 the engine has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0680", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0680", "name": "Which self-tests 81 to A0 the engine has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "06A0", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_06a0", "name": "Which self-tests A1 to C0 the engine has", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "06A1", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "misfires_all_avg", "name": "Misfires, all cylinders, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "misfires_all_last", "name": "Misfires, all cylinders, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "raw_7e0_06a1", "name": "Misfire self-test, all cylinders", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "06A2", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "misfires_cyl1_avg", "name": "Misfires, cylinder 1, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "misfires_cyl1_last", "name": "Misfires, cylinder 1, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "raw_7e0_06a2", "name": "Misfire self-test, cylinder 1", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "06A3", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "misfires_cyl2_avg", "name": "Misfires, cylinder 2, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "misfires_cyl2_last", "name": "Misfires, cylinder 2, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "raw_7e0_06a3", "name": "Misfire self-test, cylinder 2", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "06A4", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "misfires_cyl3_avg", "name": "Misfires, cylinder 3, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "misfires_cyl3_last", "name": "Misfires, cylinder 3, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "raw_7e0_06a4", "name": "Misfire self-test, cylinder 3", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "06A5", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "misfires_cyl4_avg", "name": "Misfires, cylinder 4, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "misfires_cyl4_last", "name": "Misfires, cylinder 4, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
+        { "key": "raw_7e0_06a5", "name": "Misfire self-test, cylinder 4", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0601", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0601", "name": "Self-test: Air-fuel sensor before the catalyst", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0602", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0602", "name": "Self-test: Oxygen sensor after the catalyst", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0621", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0621", "name": "Self-test: Catalyst", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0631", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0631", "name": "Self-test: Exhaust gas recirculation", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0635", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0635", "name": "Self-test: Valve timing", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0639", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0639", "name": "Self-test: Fuel vapor system, cap or large leak", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "063A", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_063a", "name": "Self-test: Fuel vapor system, 2.3 mm leak", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "063B", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_063b", "name": "Self-test: Fuel vapor system, 1 mm leak", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "063C", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_063c", "name": "Self-test: Fuel vapor system, 0.5 mm leak", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "063D", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_063d", "name": "Self-test: Fuel vapor purge flow", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0641", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0641", "name": "Self-test: Heater of the air-fuel sensor", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0642", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0642", "name": "Self-test: Heater of the oxygen sensor", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "0681", "tier": "once", "status": "candidate",
+      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "signals": [
+        { "key": "raw_7e0_0681", "name": "Self-test: Fuel system", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2101", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Calculated load, Vehicle load, Mass air flow, Manifold absolute pressure, Intake air, Atmosphere pressure, Coolant temp, Engine speed, Vehicle speed, and more.",
+      "signals": [
+        { "key": "raw_7e0_2101", "name": "Engine overview, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2103", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 and 2015 Prius v and the 2015 and 2018 Auris hybrid. Others refused it. In it: Short FT B1S1, Long FT B1S1, Ignition timing advance, EVAP purge duty.",
+      "signals": [
+        { "key": "raw_7e0_2103", "name": "Fuel trims, timing, and purge, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2104", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 and 2015 Prius v and the 2015 and 2018 Auris hybrid. Others refused it. In it: Target air-fuel ratio, AF lambda, bank 1 sensor 1, Air fuel sensor voltage, bank 1 sensor 1, Air fuel sensor current, bank 1 sensor 1, O2S, bank 1 sensor 2.",
+      "signals": [
+        { "key": "raw_7e0_2104", "name": "Air-fuel ratio and sensors, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2106", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 and 2015 Prius v and the 2015 and 2018 Auris hybrid. Others refused it. In it: MIL, Number of emission DTC, Complete parts monitor available?, Fuel system monitor available?, Misfire monitor available?, EGR/VVT monitor available?, O2S heater monitor available?, O2S monitor available?, A/C monitor available?, and more.",
+      "signals": [
+        { "key": "raw_7e0_2106", "name": "Self-test status, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2124", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Communication with HV, Communication with brake, Communication with air conditioner, Communication with valvematic.",
+      "signals": [
+        { "key": "raw_7e0_2124", "name": "Links to other ECUs, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2125", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Power steering, Stop light, Cruise control live brake cancel, Starter signal, Starter control, Electrical load signal 1, Electrical load signal 2, Shift SW status, parking, Shift SW status, reverse, and more.",
+      "signals": [
+        { "key": "raw_7e0_2125", "name": "Engine ECU inputs, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2137", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Initial engine coolant temperature, Initial intake air temperature, Knock correct learn value, Knock adjust, Knock feedback, Evaporative purge flow, IG OFF elapsed time, Dist battery cable disconnect, Immobilizer communication on, and more.",
+      "signals": [
+        { "key": "raw_7e0_2137", "name": "Start conditions, knock learning, and fuel cut, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2139", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Acoustic control induction system vacuum switching valve on, Evaporative purge vacuum switching valve on, Fuel pump/speed status on, Variable valve timing control status 1 on, Torque converter and TE1 on, Electric fan motor on, Accessory relay on, Starter relay on.",
+      "signals": [
+        { "key": "raw_7e0_2139", "name": "Engine ECU outputs, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "213A", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Valvematic, target angle, Purge cut vacuum switching valve duty, A/F heater duty bank 1 sensor 1, O2 heater current val bank 1 sensor 2, O2 heater b1s2.",
+      "signals": [
+        { "key": "raw_7e0_213a", "name": "Purge and sensor heaters, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "213C", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Injection volume per 10 injections, cylinder 1, Injection duration for cylinder 1, Total fuel trim, bank 1.",
+      "signals": [
+        { "key": "raw_7e0_213c", "name": "Injected fuel and total trim, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2141", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Throttle sensor open position 1, Throttle sensor open position 2, Accelerator fully close learn 1, Accelerator fully close learn 2, Throttle position command, Accelerator position, +BM voltage, Accelerator sensor out, number 1, Accelerator sensor out, number 2, and more.",
+      "signals": [
+        { "key": "raw_7e0_2141", "name": "Throttle and accelerator details, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2144", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Variable valve timing aim angle 1, Variable valve timing oil control valve duty 1, Variable valve timing change angle 1.",
+      "signals": [
+        { "key": "raw_7e0_2144", "name": "Valve timing, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2145", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Misfire RPM, Misfire load, Cylinder #1 misfire count, Cylinder #2 misfire count, Cylinder #3 misfire count, Cylinder #4 misfire count, All cylinders misfire count, Ignition trigger count, Misfire margin.",
+      "signals": [
+        { "key": "raw_7e0_2145", "name": "Misfire counts per cylinder, live, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2147", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2015 and 2018 Auris hybrid. In it: Exhaust gas recirculation step position.",
+      "signals": [
+        { "key": "raw_7e0_2147", "name": "Exhaust gas recirculation valve, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2154", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Engine speed of cylinder 1, Engine speed of cylinder 2, Engine speed of cylinder 3, Engine speed of cylinder 4, Average engine speed of all cylinders.",
+      "signals": [
+        { "key": "raw_7e0_2154", "name": "Engine speed per cylinder, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "21B2", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v. Others refused it. In it: Knock adjust, Knock feedback.",
+      "signals": [
+        { "key": "raw_7e0_21b2", "name": "Knock correction, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "21C1", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2015 and 2018 Auris hybrid. In it: Cylinder number, Destination, Model year.",
+      "signals": [
+        { "key": "raw_7e0_21c1", "name": "Engine type, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "21E1", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Codes, include history.",
+      "signals": [
+        { "key": "raw_7e0_21e1", "name": "Number of stored codes, engine, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "21E3", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Check mode on, Vehicle speed sensor test result, incomplete, Misfire test result, incomplete, OXS1, A/FS2 test result, incomplete, A/F test results 1, incomplete.",
+      "signals": [
+        { "key": "raw_7e0_21e3", "name": "Check mode results, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2121", "tier": "once", "status": "candidate",
+      "source": "OBDb, for the 2010 Prius and the 2011 Lexus CT 200h. All Prius v and Aurises refused it. In it: Cruise control speed.",
+      "signals": [
+        { "key": "raw_7e0_2121", "name": "Cruise control speed, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E0", "command": "2151", "tier": "once", "status": "candidate",
+      "source": "OBDb, for the 2012 Prius. All Prius v and Aurises refused it. In it: Previous trip distance, Variable valve timing oil temperature, Engine oil temperature.",
+      "signals": [
+        { "key": "raw_7e0_2151", "name": "Previous trip and oil temperatures, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2101", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Calculated load, Manifold air pressure, Intake air temperature, Ambient temperature, Atmosphere pressure, Engine coolant temperature, Engine speed, Vehicle speed, Engine run time, and more.",
+      "signals": [
+        { "key": "raw_7e2_2101", "name": "Hybrid overview, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2121", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Cruise control vehicle speed, Cruise control remembered vehicle speed, Cruise operation status, Cruise control, Cruise resume and accelerate switch, SET/COAST switch, Cancel switch.",
+      "signals": [
+        { "key": "raw_7e2_2121", "name": "Cruise control, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2141", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v. In it: Shift sensor main, Shift sensor sub, Shift sensor select main, Shift sensor select sub, Auxiliary battery temperature, Engine rev, sensor, Park position switch terminal voltage.",
+      "signals": [
+        { "key": "raw_7e2_2141", "name": "Shift lever sensors, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2170", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Inverter MG1 temperature, Inverter MG1 temperature at ignition on, Inverter MG1 temperature max, MG1 gate status.",
+      "signals": [
+        { "key": "raw_7e2_2170", "name": "Inverter, generator side, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2174", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Boost converter temperature, upper, Boost converter temperature, lower, Boost converter temperature at ignition on, Boost converter temperature max, Converter gate status, Input over-voltage to converter, Input over-voltage to inverter, Vl-voltage before boosting, Vh-voltage after boosting.",
+      "signals": [
+        { "key": "raw_7e2_2174", "name": "Boost converter, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2175", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Prohibit DC/DC converter signal, A/C gate status, Water pump running, Inverter water pump revolution, Inverter coolant temperature.",
+      "signals": [
+        { "key": "raw_7e2_2175", "name": "Inverter coolant and pump, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2178", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: MG1 inverter shutdown, MG1 inverter fail, MG2 inverter shutdown, MG2 inverter fail.",
+      "signals": [
+        { "key": "raw_7e2_2178", "name": "Inverter faults, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2179", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: DC/DC converter, target pulse duty, Water pump run control duty, Converter shutdown, Converter fail.",
+      "signals": [
+        { "key": "raw_7e2_2179", "name": "DC/DC converter, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "217C", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: MG1 carrier frequency, MG2 carrier frequency.",
+      "signals": [
+        { "key": "raw_7e2_217c", "name": "Inverter frequencies, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2181", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Battery block 1 voltage, Battery block 2 voltage, Battery block 3 voltage, Battery block 4 voltage, Battery block 5 voltage, Battery block 6 voltage, Battery block 7 voltage, Battery block 8 voltage, Battery block 9 voltage, and more.",
+      "signals": [
+        { "key": "raw_7e2_2181", "name": "Voltage of every battery block, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2195", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v. In it: Internal resistance R01, Internal resistance R02, Internal resistance R03, Internal resistance R04, Internal resistance R05, Internal resistance R06, Internal resistance R07, Internal resistance R08, Internal resistance R09, and more.",
+      "signals": [
+        { "key": "raw_7e2_2195", "name": "Resistance of every battery block, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "2198", "tier": "slow", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v. In it: Battery pack current, High voltage battery charge control, kw, High voltage battery discharge control, kw, Delta SOC, SOC at ignition on, SOC max, SOC min.",
+      "signals": [
+        { "key": "raw_7e2_2198", "name": "Battery current, limits, and charge range, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "219B", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Engine control module control mode, driving control mode=1,current sensor offset mode=2,external charge control mode=3,power supply end mode=4, Cooling fan mode 1, Standby blower request status, Short circuit wave highest value.",
+      "signals": [
+        { "key": "raw_7e2_219b", "name": "Battery control modes, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7E2", "command": "21E1", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v. In it: Number of current code, Number of history code.",
+      "signals": [
+        { "key": "raw_7e2_21e1", "name": "Number of stored codes, hybrid, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2103", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015, 2017, and 2018 Auris hybrid. In it: Front right wheel speed, Front left wheel speed, Rear right wheel speed, Rear left wheel speed.",
+      "signals": [
+        { "key": "raw_7b0_2103", "name": "Wheel speeds, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2105", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Deceleration, Deceleration 2.",
+      "signals": [
+        { "key": "raw_7b0_2105", "name": "Deceleration, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2106", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Yaw rate, sensor 1, Yaw rate, sensor 2.",
+      "signals": [
+        { "key": "raw_7b0_2106", "name": "Yaw rate, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2107", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Wheel cylinder pressure.",
+      "signals": [
+        { "key": "raw_7b0_2107", "name": "Brake pressure sensor, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "211D", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Reservoir warning, Main idle.",
+      "signals": [
+        { "key": "raw_7b0_211d", "name": "Brake fluid warning and idle switch, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2121", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015, 2017, and 2018 Auris hybrid. In it: Vehicle speed.",
+      "signals": [
+        { "key": "raw_7b0_2121", "name": "Speed, from the brakes, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "213C", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Stop light relay.",
+      "signals": [
+        { "key": "raw_7b0_213c", "name": "Brake light relay, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "213D", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Anti-lock brake warning light, Brake warning light, Slip indicator light, Buzzer, Electronically controlled brake warning light.",
+      "signals": [
+        { "key": "raw_7b0_213d", "name": "Brake warning lamps, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2142", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Front right wheel acceleration, Front left wheel acceleration, Rear right wheel acceleration, Rear left wheel acceleration.",
+      "signals": [
+        { "key": "raw_7b0_2142", "name": "Wheel accelerations, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2146", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Zero point of deceleration, Zero point of deceleration 2, Zero point of yaw rate, degrees/sec.",
+      "signals": [
+        { "key": "raw_7b0_2146", "name": "Zero points of the motion sensors, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2158", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Regenerative braking cooperation.",
+      "signals": [
+        { "key": "raw_7b0_2158", "name": "Regenerative braking cooperation, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "215A", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Traction control, status, Traction control, engine status, Traction control, brake status, Front right wheel vehicle stability control status, Front left wheel vehicle stability control status, Rear right wheel vehicle stability control status, Rear left wheel vehicle stability control status.",
+      "signals": [
+        { "key": "raw_7b0_215a", "name": "Traction and stability control at work, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "215F", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Front right wheel ABS status, Front left wheel ABS status, Rear right wheel ABS status, Rear left wheel ABS status, Rear right wheel EBS status, Rear left wheel EBS status, Brake assist status, Predictive brake assist status.",
+      "signals": [
+        { "key": "raw_7b0_215f", "name": "ABS and brake assist at work, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "21A1", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Zero point of yaw rate.",
+      "signals": [
+        { "key": "raw_7b0_21a1", "name": "Zero point of the yaw rate, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "21A3", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Main relay a, solenoid current, Main relay r solenoid current, Service contactor solenoid current, Charge contactor current, Main connector solenoid current, Relay control solenoid current.",
+      "signals": [
+        { "key": "raw_7b0_21a3", "name": "Brake solenoid currents, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "21A6", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Inspection mode.",
+      "signals": [
+        { "key": "raw_7b0_21a6", "name": "Inspection mode of the brakes, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "21BC", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Hazard switch history.",
+      "signals": [
+        { "key": "raw_7b0_21bc", "name": "Hazard switch history, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "21BE", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Front right wheel speed?, Front left wheel speed?, Rear right wheel speed?, Rear left wheel speed?, Yaw rate, error?, Deceleration open, Master cylinder open, Stroke open, Front right wheel cylinder open, and more.",
+      "signals": [
+        { "key": "raw_7b0_21be", "name": "Open circuits in the brakes, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B0", "command": "2141", "tier": "once", "status": "candidate",
+      "source": "ScanGauge's list for the 2010-2015 Prius only: the force on the brake pedal, in units we couldn't work out.",
+      "signals": [
+        { "key": "raw_7b0_2141", "name": "Brake pedal force, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7B3", "command": "221004", "tier": "once", "status": "candidate",
+      "source": "OBDb, for the 2010-2015 Prius. All Prius v and Aurises refused it. In it: Steering angle.",
+      "signals": [
+        { "key": "raw_7b3_221004", "name": "Steering angle, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C0", "command": "2112", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Tail cancel SW, P-seatbelt buckle SW, Check engine SW, Oil pressure switch.",
+      "signals": [
+        { "key": "raw_7c0_2112", "name": "Dashboard switches and lamps, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C0", "command": "2113", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Battery voltage.",
+      "signals": [
+        { "key": "raw_7c0_2113", "name": "12 V battery, from the dashboard, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C0", "command": "2121", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Speed.",
+      "signals": [
+        { "key": "raw_7c0_2121", "name": "Speed, from the dashboard, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C0", "command": "2123", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Engine coolant temperature.",
+      "signals": [
+        { "key": "raw_7c0_2123", "name": "Coolant, from the dashboard, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C0", "command": "2141", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v. Others refused it. In it: Distance since oil change.",
+      "signals": [
+        { "key": "raw_7c0_2141", "name": "Distance since the oil change, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C0", "command": "2168", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v. Others refused it. In it: Rheostat.",
+      "signals": [
+        { "key": "raw_7c0_2168", "name": "Dashboard brightness, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C0", "command": "21A1", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Key remind sound.",
+      "signals": [
+        { "key": "raw_7c0_21a1", "name": "Key reminder setting, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C0", "command": "21A7", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Seat belt beep, driver, Seat belt beep, passenger, Seat belt beep, reminder.",
+      "signals": [
+        { "key": "raw_7c0_21a7", "name": "Seat belt beep settings, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C0", "command": "21AC", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Reverse beep.",
+      "signals": [
+        { "key": "raw_7c0_21ac", "name": "Reverse beep setting, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2122", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Ambient air temperature.",
+      "signals": [
+        { "key": "raw_7c4_2122", "name": "Outside temperature, from the climate control, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2124", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Solar sensor, driver side.",
+      "signals": [
+        { "key": "raw_7c4_2124", "name": "Sunlight sensor, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2126", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Engine coolant temperature.",
+      "signals": [
+        { "key": "raw_7c4_2126", "name": "Coolant, from the climate control, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2129", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v. Others refused it. In it: Set temperature, driver side.",
+      "signals": [
+        { "key": "raw_7c4_2129", "name": "Set temperature, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "213D", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Adjusted ambient temperature.",
+      "signals": [
+        { "key": "raw_7c4_213d", "name": "Outside temperature, adjusted, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2141", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Air mix servo target pulse, driver, Air mix servo, actual pulse, d.",
+      "signals": [
+        { "key": "raw_7c4_2141", "name": "Air mix flap, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2143", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Air outlet servo pulse, driver, Air outlet servo actual pulse, driver.",
+      "signals": [
+        { "key": "raw_7c4_2143", "name": "Air outlet flap, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2144", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Air inlet damper target pulse, Air inlet damper actual pulse.",
+      "signals": [
+        { "key": "raw_7c4_2144", "name": "Air inlet flap, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2149", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Compressor speed.",
+      "signals": [
+        { "key": "raw_7c4_2149", "name": "A/C compressor speed, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "214A", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Compressor, target speed.",
+      "signals": [
+        { "key": "raw_7c4_214a", "name": "A/C compressor target speed, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "214B", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Evaporator fin thermistor.",
+      "signals": [
+        { "key": "raw_7c4_214b", "name": "Evaporator temperature, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "214C", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Evaporator target temperature.",
+      "signals": [
+        { "key": "raw_7c4_214c", "name": "Evaporator target temperature, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7C4", "command": "2153", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Regulator pressure.",
+      "signals": [
+        { "key": "raw_7c4_2153", "name": "A/C refrigerant pressure, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "7D0", "command": "2162", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015, 2017, and 2018 Auris hybrid. In it: Parking brake.",
+      "signals": [
+        { "key": "raw_7d0_2162", "name": "Parking brake, from the media unit, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "780", "command": "2104", "tier": "once", "status": "candidate",
+      "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v. Others refused it. In it: Buckle switch, right side, Buckle switch, left side.",
+      "signals": [
+        { "key": "raw_780_2104", "name": "Seat belt buckles, undecoded", "raw": true }
+      ]
+    },
+    {
+      "header": "750", "sub_address": "2A", "command": "222021", "tier": "once", "status": "candidate",
+      "source": "OBDb, for the 2010-2015 Prius. All Prius v and Aurises refused it. In it: which wheel each tire sensor is on.",
+      "signals": [
+        { "key": "raw_750_2a_222021", "name": "Tire sensor positions, undecoded", "raw": true }
+      ]
+    },
+    {
       "header": "7E0", "command": "2128", "tier": "once", "status": "tried",
       "source": "OBDb only (CC BY-SA 4.0), no second definition found. Sources disagree on whether this car answers: the European 2015, 2017, and 2018 Auris do, in km, while the 2012, 2014, and 2015 Prius v don't. See CLAUDE.md.",
       "signals": [

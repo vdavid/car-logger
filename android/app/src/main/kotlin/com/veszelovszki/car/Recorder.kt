@@ -38,7 +38,8 @@ class Recorder(private val store: Store, private val parking: Parking) : PollerE
             "speed_kmh" -> reading.num?.let(parking::speed)
             Store.ODOMETER -> reading.num?.let(parking::odometer)
         }
-        AppState.show(ts, tier, believed)
+        // The page has no use for a whole undecoded answer, and there are a hundred of them.
+        AppState.show(ts, tier, believed.filterNot { it.isRaw })
     }
 
     override fun log(line: String) = AppState.log(line)

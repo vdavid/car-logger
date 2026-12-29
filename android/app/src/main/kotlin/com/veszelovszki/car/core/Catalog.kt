@@ -26,6 +26,11 @@ data class Signal(
     val nullRaw: Long? = null,
     /** The whole answer as hex text, for one we can't surely read. The numbers above don't count then. */
     val raw: Boolean = false,
+    /**
+     * Service 06 answers with records of nine bytes in no promised order. This picks one by its test ID and its unit's ID, `0B24`,
+     * and the bits count from its value: two bytes each for the value, the minimum, and the maximum.
+     */
+    val record: String? = null,
 )
 
 sealed interface Ask {
@@ -59,6 +64,7 @@ data class Catalog(val requests: List<Request>) {
         private val header = Regex("7[0-9A-F]{2}")
         private val canId = Regex("[0-9A-F]{3}")
         private val key = Regex("[a-z0-9_]{1,64}")
+        private val record = Regex("[0-9A-F]{4}")
 
         /** Throws on anything it doesn't understand: a catalog problem should fail a test, never a reading. */
         fun parse(json: String): Catalog {
@@ -90,14 +96,15 @@ data class Catalog(val requests: List<Request>) {
                 }
             }
             val status = Status.valueOf(json.getString("status"))
-            require((status == Status.standard) == (ask is Ask.Query && ask.command.startsWith("01"))) {
+            val isStandard = ask is Ask.Query && ask.command.startsWith("01")
+            require(if (isStandard) status == Status.standard || status == Status.candidate else status != Status.standard) {
                 "$ask can't be $status"
             }
-            val signals = json.getJSONArray("signals")
-            return Request(
-                ask, Tier.valueOf(json.getString("tier")), status,
-                List(signals.length()) { signal(signals.getJSONObject(it)) },
-            )
+            val array = json.getJSONArray("signals")
+            val signals = List(array.length()) { signal(array.getJSONObject(it)) }
+            val isSelfTest = ask is Ask.Query && ask.command.startsWith("06")
+            require(signals.all { it.raw || (it.record != null) == isSelfTest }) { "$ask: service 06, and only that, needs a record" }
+            return Request(ask, Tier.valueOf(json.getString("tier")), status, signals)
         }
 
         private fun signal(json: JSONObject): Signal {
@@ -118,6 +125,7 @@ data class Catalog(val requests: List<Request>) {
                 max = if (json.has("max")) json.getDouble("max") else null,
                 map = map?.keys()?.asSequence()?.associate { it.toLong() to map.getString(it) } ?: emptyMap(),
                 nullRaw = if (json.has("null_raw")) json.getLong("null_raw") else null,
+                record = if (json.has("record")) json.getString("record").also { require(record.matches(it)) { "bad record $it" } } else null,
             )
         }
     }
