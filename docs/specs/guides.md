@@ -22,6 +22,7 @@ The data and its tests are in `ui/src/guides/`. The screens are in `ui/src/guide
 2. Toyota's repair manual for the American Prius v 2012: same engine, transaxle, brakes, and body. Its battery is another one, in another place, so nothing about that carries over.
 3. The repair manual for the Prius 2019, for the screw-on oil filter. The American Prius v has an insert in a plastic cap. The screw-on filter's torque isn't confirmed for this car, so the filter's own print counts.
 4. A parts maker, for its part.
+5. Owners' sites, only where Toyota gives no number and the check is still worth doing (the 12 V readings on the car's display). The step's text says that they're from there. Never for a torque, a fluid, or anything that can hurt someone.
 
 The maintenance schedule is only known for the US, and each interval says so.
 

@@ -35,7 +35,9 @@
 	const away = $derived(live.phase !== undefined && live.phase !== 'live' && !live.driving);
 	const wide = new MediaQuery('orientation: landscape');
 	/** On its side the phone has room for one picture, and the map says more than the car. */
-	const bigMap = $derived(away && wide.current ? live.car?.parked?.spot : undefined);
+	const bigMap = $derived(
+		away && wide.current && live.phase !== 'car-silent' ? live.car?.parked?.spot : undefined
+	);
 	const within = $derived(inside && canLookInside);
 
 	const doors = $derived(openness(live.car, live.now));

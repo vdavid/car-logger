@@ -63,8 +63,8 @@ class LifecycleTest {
         return shadowOf(app).nextStartedService?.component?.className == CarService::class.java.name
     }
 
-    private fun waitFor(what: String, condition: () -> Boolean) {
-        val end = System.nanoTime() + 5_000_000_000
+    private fun waitFor(what: String, seconds: Int = 5, condition: () -> Boolean) {
+        val end = System.nanoTime() + seconds * 1_000_000_000L
         while (!condition()) {
             assertTrue("never: $what, but ${AppState.status}", System.nanoTime() < end)
             Thread.sleep(10)
@@ -101,6 +101,70 @@ class LifecycleTest {
         }
         assertEquals("You stopped it.", AppState.link.detail)
         service.destroy()
+    }
+
+    private fun logged(text: String) = AppState.lastLines(500).count { text in it }
+
+    @Test fun `Reconnect starts a stopped service, and says what came of it`() {
+        shadowOf(bluetooth).setEnabled(false)
+        AppState.setLink(Phase.STOPPED, "The car isn't nearby.")
+        assertTrue(CarService.reconnect(app))
+        val service = Robolectric.buildService(CarService::class.java, shadowOf(app).nextStartedService).create().startCommand(0, 1)
+        waitFor("Bluetooth off") { AppState.link.phase == Phase.BLUETOOTH_OFF }
+        assertFalse(AppState.reconnecting)
+        // Now it waits before the next try. A tap skips that, even right after the last one.
+        shadowOf(bluetooth).setEnabled(true)
+        service.startCommand(0, 2)
+        waitFor("not paired") { AppState.link.phase == Phase.NOT_PAIRED }
+        service.destroy()
+    }
+
+    @Test fun `two taps on Reconnect drop the connection once and make one new one`() {
+        val device = bluetooth.getRemoteDevice("00:11:22:33:44:01")
+        shadowOf(device).setName("OBDII")
+        shadowOf(bluetooth).setBondedDevices(setOf(device))
+        shadowOf(bluetooth).setEnabled(true)
+        val connected = logged("Connected over")
+        val asked = logged("Reconnecting:")
+        val service = Robolectric.buildService(CarService::class.java, Intent()).create().startCommand(0, 1)
+        waitFor("a connection") { logged("Connected over") == connected + 1 }
+        CarService.reconnect(app)
+        val tap = shadowOf(app).nextStartedService
+        service.withIntent(tap).startCommand(0, 2)
+        assertTrue(AppState.reconnecting)
+        assertTrue(JSONObject(AppState.toJson(2_000)).getJSONObject("link").getBoolean("reconnecting"))
+        assertEquals("Looking for the adapter.", AppState.link.detail)
+        service.startCommand(0, 3)
+        assertEquals(asked + 1, logged("Reconnecting:"))
+        waitFor("a new connection", seconds = 15) { logged("Connected over") == connected + 2 }
+        assertEquals("Found the adapter, getting it ready.", AppState.link.detail)
+        Thread.sleep(300)
+        assertEquals("no third one", connected + 2, logged("Connected over"))
+        service.destroy()
+        shadowOf(bluetooth).setBondedDevices(emptySet())
+        assertFalse(AppState.reconnecting)
+    }
+
+    @Test fun `a car that's on and silent has a state of its own, and may be driving`() {
+        val store = Store.open(File.createTempFile("silent", ".db").also { it.delete(); it.deleteOnExit() }) {}
+        val nowhere = object : Locator {
+            override fun listen(forMs: Long, onFix: (Fix) -> Unit) {}
+            override fun stop() {}
+        }
+        val recorder = Recorder(store, Parking(PhoneClock, nowhere, store.parking(), 0, null, store::save))
+        recorder.live(false)
+        assertEquals("Found the adapter, asking the car.", AppState.link.detail)
+        assertEquals(Phase.CONNECTING, AppState.link.phase)
+        recorder.silent(null)
+        assertEquals(Phase.CONNECTING, AppState.link.phase)
+        recorder.silent(true)
+        assertEquals("car-silent", JSONObject(AppState.toJson(2_000)).getJSONObject("link").getString("phase"))
+        assertTrue(AppState.mayBeDriving())
+        recorder.silent(false)
+        assertEquals(Phase.ADAPTER_ONLY, AppState.link.phase)
+        assertFalse(AppState.mayBeDriving())
+        AppState.setLink(Phase.STOPPED)
+        store.close()
     }
 
     private fun ride(type: Int = DetectedActivity.IN_VEHICLE, transition: Int = 0, ageMinutes: Long = 0): Boolean {

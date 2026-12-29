@@ -1,5 +1,14 @@
 [
 	{
+		"version": "0.11.1",
+		"notes": [
+			"There’s a Reconnect button wherever the app gets no data from the car. It starts from scratch at once, and says how far it is. A tap on the status at the top left leads to the settings, which have it too.",
+			"“The car is off” now shows only when it is. If the car is on and its data doesn’t come through, the app says that, and what helps.",
+			"Meanwhile it goes on trying, and starts fresh with the adapter every minute.",
+			"The 12 V battery check needs no tools any more: the guide reads the voltage on the car’s own display. The multimeter is the more exact way, for when those numbers look low."
+		]
+	},
+	{
 		"version": "0.11.0",
 		"notes": [
 			"Tap a maintenance task under Service to see how it’s done: what it takes, what to watch out for, and the parts and tools to tick off.",

@@ -45,6 +45,22 @@ export const sources = {
 	'rm-maintenance-mode': repair('inspection modes'),
 	'rm-air-filter': repair('engine removal, which has the air filter box'),
 	'rm-battery': repair('12 V battery'),
+	/** Of a Prius v that has the European one's display. It explains the hidden menu, and has no voltages. */
+	'rm-display': {
+		title: 'Toyota repair manual, Prius v 2015: navigation system, operation check',
+		url: undefined
+	},
+	/** Not Toyota's, and about an older Prius. Whatever cites it says so in its text: a test checks. */
+	'owners-12v': {
+		title:
+			'Prius owners’ sites: the 12 V check on the display, with numbers for the 2004–2009 Prius',
+		url: undefined
+	},
+	/** How much the cold matters. Another make than the car's battery, of a similar kind. */
+	'agm-manual': {
+		title: 'EnerSys, a battery maker: technical manual for Odyssey AGM batteries, 2021',
+		url: undefined
+	},
 	'rm-front-brake-check': repair('front brake inspection'),
 	'rm-rear-brake-check': repair('rear brake inspection'),
 	'rm-rear-brake-out': repair('rear brake removal'),

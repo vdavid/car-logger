@@ -2,6 +2,7 @@
 	import type { Live } from '../live.svelte';
 	import { driveLine, headline, lastDrive, needsHim, roughLine } from '../logic/parked';
 	import Notice from './Notice.svelte';
+	import Reconnect from './Reconnect.svelte';
 	import Row from './Row.svelte';
 	import SpotMap from './SpotMap.svelte';
 	import Tile from './Tile.svelte';
@@ -38,12 +39,12 @@
 			{#if head.note}<p>{head.note}</p>{/if}
 			{#if spotLine}<p>{spotLine}</p>{/if}
 		</div>
-		{#if head.canLook}
-			<button onclick={() => window.CarNative?.connect()}>Look for the car</button>
-		{/if}
+		{#if head.canReconnect}<Reconnect link={car.link} quiet />{/if}
 	</section>
 {/if}
-{#if map && spot}<div class={['map', { low: needsHim(live.phase) }]}><SpotMap {spot} /></div>{/if}
+{#if map && spot && live.phase !== 'car-silent'}<div class={['map', { low: needsHim(live.phase) }]}>
+		<SpotMap {spot} />
+	</div>{/if}
 {#if values.length}
 	<dl class="values">
 		{#each values as { label, icon, reading } (label)}<Tile
@@ -77,11 +78,6 @@
 	p {
 		color: var(--quiet);
 		font-size: 15px;
-	}
-	button {
-		padding: 0 14px;
-		background: var(--line);
-		color: var(--ink);
 	}
 	.map {
 		height: 190px;

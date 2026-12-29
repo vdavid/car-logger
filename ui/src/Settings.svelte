@@ -2,6 +2,7 @@
 	import type { CarState, Crm } from './bridge';
 	import * as format from './logic/format';
 	import { autoStartLine, locationLine, screenFor } from './logic/screen';
+	import Reconnect from './ui/Reconnect.svelte';
 	import Switch from './Switch.svelte';
 	import Icon from './ui/Icon.svelte';
 	import Sheet from './ui/Sheet.svelte';
@@ -37,9 +38,13 @@
 					<p>{screenFor(phase, driving).status}</p>
 					{#if car?.link.detail}<p class="quiet">{car.link.detail}</p>{/if}
 				</div>
-				{#if canStop && !driving}
-					<button class="second" onclick={() => native?.disconnect()}>Stop logging</button>
-				{/if}
+				<div class="buttons">
+					<!-- On the road too, while nothing comes in: a car that was lost there looks like driving for some minutes. -->
+					{#if phase && !(driving && phase === 'live')}<Reconnect link={car?.link} quiet />{/if}
+					{#if canStop && !driving}
+						<button class="second" onclick={() => native?.disconnect()}>Stop logging</button>
+					{/if}
+				</div>
 			</section>
 
 			<section class="marked">
@@ -191,6 +196,11 @@
 	.quiet {
 		color: var(--quiet);
 		font-size: 15px;
+	}
+	.buttons {
+		display: grid;
+		flex: none;
+		gap: 8px;
 	}
 	.second {
 		flex: none;

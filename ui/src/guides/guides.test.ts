@@ -129,6 +129,12 @@ describe('the guides', () => {
 			expect(weak.map(({ where }) => where)).toEqual([]);
 		});
 
+		it('says it in the text where a voltage comes from owners’ sites', () => {
+			for (const { expect: seen, source } of stepsOf(guide))
+				if (source?.includes('owners-12v') && /\d V/.test(seen?.good ?? ''))
+					expect(seen!.good).toMatch(/owners’ sites/);
+		});
+
 		it('cites only sources that exist', () => {
 			for (const { source } of claimsOf(guide))
 				for (const cite of source) {

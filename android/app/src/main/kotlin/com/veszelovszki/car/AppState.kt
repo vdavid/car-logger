@@ -17,7 +17,14 @@ import java.time.temporal.ChronoUnit
 
 /** The UI's words, with underscores for dashes. */
 enum class Phase {
-    NO_PERMISSION, BLUETOOTH_OFF, NOT_PAIRED, CONNECTING, ADAPTER_ONLY, LIVE, STOPPED;
+    NO_PERMISSION, BLUETOOTH_OFF, NOT_PAIRED, CONNECTING,
+
+    /** The car is off. */
+    ADAPTER_ONLY,
+
+    /** The car is on, and nothing from it gets through. */
+    CAR_SILENT, LIVE, STOPPED;
+
 
     val word = name.lowercase().replace('_', '-')
 }
@@ -63,6 +70,10 @@ object AppState {
     /** The running service's. */
     @Volatile var capture: Capture? = null
 
+    /** Someone tapped Reconnect, and nothing came of it yet. */
+    @Volatile var reconnecting = false
+        private set
+
     /** Whether the app starts by itself. Null until Android answered. */
     @Volatile var autoStart: AutoStart? = null
 
@@ -77,7 +88,7 @@ object AppState {
 
     /** The adapter can drop out on the road. A car that's off says so by being silent while the adapter answers. */
     fun mayBeDriving() = when (link.phase) {
-        Phase.LIVE -> true
+        Phase.LIVE, Phase.CAR_SILENT -> true
         Phase.ADAPTER_ONLY -> false
         else -> System.currentTimeMillis() - (store?.lastAnswerAt ?: 0) in 0..Store.TRIP_GAP_MS
     }
@@ -87,9 +98,24 @@ object AppState {
     fun setLink(phase: Phase, detail: String? = null) {
         val old = link
         if (old.phase == phase && old.detail == detail) return
+        if (phase != Phase.CONNECTING) reconnecting = false
         link = Link(phase, detail, if (old.phase == phase) old.since else System.currentTimeMillis())
         version++
         log(status)
+    }
+
+    @Synchronized
+    fun reconnect() {
+        setLink(Phase.CONNECTING, "Looking for the adapter.")
+        reconnecting = true
+        version++
+    }
+
+    /** The attempt is over, whatever came of it. */
+    @Synchronized
+    fun reconnected() {
+        if (reconnecting) version++
+        reconnecting = false
     }
 
     /** [ts] moves with every answer, also when the value stays. */
@@ -133,7 +159,7 @@ object AppState {
         val fuel = store?.takeIf { withSpot }?.fuel(refuels(), isLive = link.phase == Phase.LIVE)
         return Json.obj(
             "now" to now,
-            "link" to present("phase" to link.phase.word, "detail" to link.detail, "since" to link.since),
+            "link" to present("phase" to link.phase.word, "detail" to link.detail, "since" to link.since, "reconnecting" to reconnecting.takeIf { it }),
             "signals" to signals.filterValues { withRaw || !it.reading.isRaw }.mapValues { (_, live) ->
                 present(
                     "num" to live.reading.num, "text" to live.reading.text, "ts" to live.ts, "tier" to live.tier.name,

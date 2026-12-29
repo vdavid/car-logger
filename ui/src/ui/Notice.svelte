@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Live } from '../live.svelte';
+	import Reconnect from './Reconnect.svelte';
 
 	let { live }: { live: Live } = $props();
 	const message = $derived(live.words.message);
@@ -11,7 +12,9 @@
 		<h2>{message.title}</h2>
 		<p>{message.body}</p>
 		{#if detail}<p class="detail">{detail}</p>{/if}
-		{#if message.action}
+		{#if message.action?.call === 'reconnect'}
+			<div class="again"><Reconnect link={live.car?.link} /></div>
+		{:else if message.action}
 			{const { call, label } = $derived(message.action)}
 			<button onclick={() => window.CarNative?.[call]()}>{label}</button>
 		{/if}
@@ -36,7 +39,8 @@
 	.detail {
 		color: var(--quiet);
 	}
-	button {
+	button,
+	.again {
 		margin-top: 8px;
 	}
 </style>

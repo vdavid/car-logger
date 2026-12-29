@@ -98,7 +98,7 @@ app is on the screen. Otherwise it's a 404.
 - Native to page: `window.car.receive(state)` with the whole state, at most five times a second. `window.car.back()`: Android's Back, sent only
   while something is open that it can close (`settingsOpen(true)`). It closes one step: the Software page leads to the settings, and those out.
   `window.car.receiveSignalInfo(info)`: once after `ready()`, see "All readings".
-- Page to native: `window.CarNative.ready()`, `.connect()`, `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)` (right now, which
+- Page to native: `window.CarNative.ready()`, `.connect()`, `.reconnect()` (from scratch, whatever is going on; a second tap changes nothing), `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)` (right now, which
   the page decides from the state).
 - From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors' | 'iconDot', bool)` (kept on the phone, comes back in the state),
   `.sendNow()`, `.fixAutoStart()` (asks for the permission, or registers again), `.fixLocation()` (goes wherever `location`'s missing piece can be
@@ -114,8 +114,9 @@ app is on the screen. Otherwise it's a 404.
 interface CarState {
   now: number                       // ms, the phone's clock
   link: {
-    phase: 'no-permission' | 'bluetooth-off' | 'not-paired' | 'connecting' | 'adapter-only' | 'live' | 'stopped'
+    phase: 'no-permission' | 'bluetooth-off' | 'not-paired' | 'connecting' | 'adapter-only' | 'car-silent' | 'live' | 'stopped'
     detail?: string                 // plain words for the user
+    reconnecting?: true             // someone tapped Reconnect, and nothing came of it yet; `detail` says how far it is
     since: number
   }
   signals: Record<string, { num?: number; text?: string; ts: number; tier: 'fast' | 'medium' | 'slow' | 'once'; changed?: number }>
@@ -139,7 +140,8 @@ interface CarState {
 }
 ```
 
-`adapter-only` means the adapter answers and the car doesn't (ignition off).
+`adapter-only` means the adapter answers and the car doesn't (ignition off). `car-silent` is the same with a car that's on, by the adapter's voltage: the poller
+asks for it after each unanswered speed (`Poller.askVoltage`). Until that's sure, it's `connecting`. A silent car that's on may be moving, so the page treats it like a lost link.
 After an app start, `odometer_km` holds the last accepted reading from earlier runs, with its real `ts`, so it shows as old. So do the charge, the fuel, and what
 Service checks (`LAST_VALUES` in `Store.kt`). No other signal does. Raw signals and `changed` are left out of the state, except while All readings is open.
 

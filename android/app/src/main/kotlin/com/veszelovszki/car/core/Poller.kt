@@ -8,6 +8,12 @@ import java.io.IOException
 /** What the poller hears, on its own thread. `ts` is wall clock. */
 interface PollerEvents {
     fun live(isLive: Boolean)
+
+    /**
+     * The car isn't answering, and what the adapter's voltage says about it: on, off, or null for not sure yet. Comes after each unanswered
+     * question while the car isn't live, so soon after every `live(false)`.
+     */
+    fun silent(isCarOn: Boolean?) {}
     fun answered(ts: Long)
     fun readings(ts: Long, tier: Tier, readings: List<Reading>)
     fun log(line: String)
@@ -38,7 +44,7 @@ class Poller(
     private val candidates: Candidates = Candidates(),
     private val listenMs: Long = 300,
 ) {
-    enum class End { ADAPTER_GONE, CAR_ASLEEP, STOPPED }
+    enum class End { ADAPTER_GONE, CAR_ASLEEP, NO_DATA, STOPPED }
 
     /** [costMs] is what asking takes, setup included. It rises at once and falls slowly, so one quick answer doesn't make it look short. */
     private class Schedule(var costMs: Long) {
@@ -78,7 +84,16 @@ class Poller(
 
     /** Whether the car answers. Until it does, only the speed gets asked, and rarely: the adapter outlives the ignition. */
     private var live = false
+
+    /** Or since when it's off, if it was on and silent before. */
     private var silentSince = clock.mono()
+
+    /** What the adapter's voltage says while the car is silent. Null while that isn't sure. */
+    private var isCarOn: Boolean? = null
+
+    /** The last voltage was one that only a running car has. */
+    private var wasCharging = false
+    private var freshSince = clock.mono()
     private var liveSince = 0L
     private var lastHeard = 0L
     private var misses = 0
@@ -131,7 +146,7 @@ class Poller(
         session.isParked = { speedMisses == 0 && isParked(clock.mono()) }
     }
 
-    /** Returns once the adapter is gone, [stop] says so, or the car was silent for long and nobody's [watching]. */
+    /** Returns once the adapter is gone, [stop] says so, or the car was silent for long and nobody's [watching]. A car that's on gets longer. */
     fun run(stop: () -> Boolean, watching: () -> Boolean): End {
         events.live(false)
         try {
@@ -142,7 +157,11 @@ class Poller(
                     finish()
                     return End.STOPPED
                 }
-                if (!live && clock.mono() - silentSince >= ASLEEP_AFTER_MS && !watching()) return End.CAR_ASLEEP
+                val silentFor = clock.mono() - silentSince
+                if (!live && !watching()) {
+                    if (isCarOn != true && silentFor >= ASLEEP_AFTER_MS) return End.CAR_ASLEEP
+                    if (silentFor >= GIVE_UP_AFTER_MS) return End.NO_DATA
+                }
                 if (resetDue) {
                     resetDue = false
                     events.log("No speed since the last listen or candidate, resetting the adapter")
@@ -154,13 +173,39 @@ class Poller(
                     continue
                 }
                 val next = next()
-                if (next == null) idle() else ask(batch(next))
+                if (next == null) idle() else {
+                    ask(batch(next))
+                    if (!live) askVoltage()
+                }
             }
         } catch (e: IOException) {
             events.log("Lost the adapter: ${e.message}")
             session.close()
             return End.ADAPTER_GONE
         }
+    }
+
+    /**
+     * A car that's off and one whose data doesn't come through both look silent. The voltage tells them apart: only a running car charges
+     * its 12 V battery. While it runs, the adapter may be what's stuck, so it gets a fresh start now and then.
+     */
+    private fun askVoltage() {
+        // Someone works on the adapter by hand, so it gets only the speed, and a filter of theirs may be all that's silent.
+        if (session.manualSetups > 0) return events.silent(null)
+        val volts = session.send("ATRV").lines.singleOrNull()?.let(VOLTAGE::matchEntire)?.groupValues?.get(1)?.toDouble()
+        val isCharging = volts != null && volts >= CHARGING_V
+        // The battery keeps some of its charging voltage for a moment after the car is switched off, so once isn't enough.
+        val isOn = if (!isCharging) false else if (wasCharging) true else null
+        wasCharging = isCharging
+        val now = clock.mono()
+        if (isCarOn == true && isOn == false) silentSince = now
+        if (isOn != isCarOn) events.log("The car is silent, and the adapter measures ${volts ?: "no voltage"}")
+        isCarOn = isOn
+        events.silent(isOn)
+        if (isOn != true || now - freshSince < FRESH_START_EVERY_MS) return
+        events.log("The car is on and silent, resetting the adapter")
+        session.initialize()
+        freshSince = clock.mono()
     }
 
     /** Not past the moment when the speed is due. */
@@ -221,6 +266,7 @@ class Poller(
         val speedEvery = when {
             live -> catalog.speed.tier.intervalMs
             now - silentSince < EAGER_FOR_MS -> EAGER_PROBE_MS
+            isCarOn != false -> STUCK_PROBE_MS
             else -> LAZY_PROBE_MS
         }
         if (schedules.getValue(catalog.speed).lastRun.let { it == null || now - it >= speedEvery }) return catalog.speed
@@ -546,6 +592,9 @@ class Poller(
         stillSince = null
         suspects.clear()
         silentSince = clock.mono()
+        freshSince = silentSince
+        isCarOn = null
+        wasCharging = false
         events.live(false)
     }
 
@@ -595,6 +644,17 @@ class Poller(
         const val SILENT_AFTER_MS = 8_000L
         /** Then the adapter gets let go, for the sake of both batteries. */
         const val ASLEEP_AFTER_MS = 600_000L
+        /** Then a car that's on, by the voltage, gets let go too. */
+        const val GIVE_UP_AFTER_MS = 3_600_000L
+        const val STUCK_PROBE_MS = 10_000L
+        const val FRESH_START_EVERY_MS = 60_000L
+
+        /**
+         * David's adapter reads 1.1 to 1.5 V too much. So a resting battery, 12.8 V at most, shows up to 14.3 V, and a running car, 13.6 V at
+         * least, shows 14.7 V or more, mostly over 15. An exact adapter would make a running car look off, which is what the app always said.
+         */
+        const val CHARGING_V = 14.8
+        val VOLTAGE = Regex("([0-9]{1,2}\\.[0-9])V")
         const val MAX_BACKOFF_MS = 600_000L
         const val HANDS_ON_MS = 60_000L
         const val MAX_REFUSED_SETUPS = 3

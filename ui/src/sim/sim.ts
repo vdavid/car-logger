@@ -16,6 +16,13 @@ export function install() {
 	const start = Date.now() - Number(query.get('from') ?? 0) * 1000;
 	const settings: CarState['settings'] = { keepScreenOn: true, learnDoors: true, iconDot: true };
 	let readingsOpen = false;
+	/** When Reconnect was tapped. What comes out of it is the scene again. */
+	let tapped = -Infinity;
+	const steps = [
+		'Looking for the adapter.',
+		'Found the adapter, getting it ready.',
+		'Found the adapter, asking the car.'
+	];
 	/** These stand still in the middle of their last half minute, so their clock does too. */
 	const past = name === 'drive' ? Math.floor(held ?? 0) : name.startsWith('fuel-') ? 40 : 0;
 	const paused = held !== undefined && past ? Date.now() : undefined;
@@ -28,6 +35,8 @@ export function install() {
 		const state = scene(held ?? (now - start) / 1000, now);
 		if (!state) return;
 		const more = readingsOpen ? withRaw(state) : state;
+		const detail = steps[Math.floor((Date.now() - tapped) / 2000)];
+		if (detail) more.link = { phase: 'connecting', detail, since: tapped, reconnecting: true };
 		window.car?.receive({ ...more, settings: { ...settings } });
 	};
 	const snoozed: Record<string, number> = {};
@@ -60,6 +69,10 @@ export function install() {
 			setInterval(send, held === undefined ? 200 : 1000);
 		},
 		connect: log('connect'),
+		reconnect() {
+			console.info('CarNative.reconnect()');
+			if (Date.now() - tapped > 6000) tapped = Date.now();
+		},
 		disconnect: log('disconnect'),
 		openBluetoothSettings: log('openBluetoothSettings'),
 		setKeepScreenOn: (on) => console.info(`CarNative.setKeepScreenOn(${on})`),

@@ -7,7 +7,10 @@ export interface Screen {
 	message?: {
 		title: string;
 		body: string;
-		action?: { label: string; call: keyof Pick<CarNative, 'connect' | 'openBluetoothSettings'> };
+		action?: {
+			label: string;
+			call: keyof Pick<CarNative, 'connect' | 'reconnect' | 'openBluetoothSettings'>;
+		};
 	};
 }
 
@@ -40,14 +43,24 @@ const screens: Record<Phase, Screen> = {
 		status: 'Connecting',
 		message: {
 			title: 'Looking for the car',
-			body: 'The app keeps trying. The numbers show up as soon as the adapter answers.'
+			body: 'The app keeps trying. The numbers show up as soon as the adapter answers.',
+			action: { label: 'Reconnect', call: 'reconnect' }
 		}
 	},
 	'adapter-only': {
 		status: 'Car is off',
 		message: {
 			title: 'The car is off',
-			body: 'The adapter answers, the car doesn’t. Start the car, and the numbers come in.'
+			body: 'The adapter answers, the car doesn’t. Start the car, and the numbers come in.',
+			action: { label: 'Reconnect', call: 'reconnect' }
+		}
+	},
+	'car-silent': {
+		status: 'Car is on, no data',
+		message: {
+			title: 'The car is on, but its data doesn’t come through',
+			body: 'Unplug the adapter, wait ten seconds, and plug it in again, firmly. Then switch the car off and on. The app keeps trying meanwhile.',
+			action: { label: 'Reconnect', call: 'reconnect' }
 		}
 	},
 	live: { status: 'Connected' },
@@ -56,7 +69,7 @@ const screens: Record<Phase, Screen> = {
 		message: {
 			title: 'The car isn’t connected',
 			body: 'The app looks for it when you open the app, and when the phone notices you’re driving.',
-			action: { label: 'Look for the car', call: 'connect' }
+			action: { label: 'Reconnect', call: 'reconnect' }
 		}
 	}
 };

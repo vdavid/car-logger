@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Why there's no connection. [message] is for the log. [detail] is for David, if the phase alone doesn't say it all. */
 class LinkFailure(val phase: Phase, message: String, val detail: String? = null) : IOException(message)
@@ -16,8 +17,12 @@ class LinkFailure(val phase: Phase, message: String, val detail: String? = null)
 class AdapterConnector(private val context: Context) {
     @Volatile private var current: BluetoothSocket? = null
 
+    /** Counts calls of [close], so an attempt notices one and doesn't go on with its next way to connect. */
+    private val closes = AtomicInteger()
+
     /** Blocks until connected. Throws [LinkFailure]. */
     fun connect(): BluetoothSocket {
+        val before = closes.get()
         val bluetooth = context.getSystemService(BluetoothManager::class.java)?.adapter
             ?: throw LinkFailure(Phase.BLUETOOTH_OFF, "This phone has no Bluetooth")
         if (!bluetooth.isEnabled) throw LinkFailure(Phase.BLUETOOTH_OFF, "Bluetooth is off")
@@ -44,6 +49,7 @@ class AdapterConnector(private val context: Context) {
             try {
                 socket = open()
                 current = socket
+                if (closes.get() != before) throw IOException("cut short")
                 socket.connect()
                 AppState.log("Connected over $label")
                 return socket
@@ -51,6 +57,7 @@ class AdapterConnector(private val context: Context) {
                 failure = "$label: ${e.message ?: e.javaClass.simpleName}"
                 AppState.log("Connecting over $failure")
                 try { socket?.close() } catch (_: IOException) {}
+                if (closes.get() != before) throw LinkFailure(Phase.CONNECTING, "Connecting was cut short")
             }
         }
         throw LinkFailure(
@@ -59,8 +66,9 @@ class AdapterConnector(private val context: Context) {
         )
     }
 
-    /** Also interrupts a blocked [connect]. */
+    /** Also ends a [connect] that's under way. */
     fun close() {
+        closes.incrementAndGet()
         try { current?.close() } catch (_: IOException) {}
         current = null
     }

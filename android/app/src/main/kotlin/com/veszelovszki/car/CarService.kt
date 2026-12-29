@@ -57,6 +57,9 @@ class CarService : Service() {
     @Volatile private var stopAsked = false
     @Volatile private var hopeUntil = 0L
 
+    /** Whatever the worker is at gets dropped, and it begins again at once. Set ahead of closing the connection. */
+    @Volatile private var startOver = false
+
     /** Set once the car has answered, so a search that finds nothing costs no fetch. */
     @Volatile private var drove: Car? = null
 
@@ -118,11 +121,34 @@ class CarService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        if (intent?.action == RECONNECT) {
+            reconnect()
+            return START_STICKY
+        }
         stopAsked = false
         hope()
         retryNow.release()
         if (worker == null) work()
         return START_STICKY
+    }
+
+    /**
+     * A new Bluetooth connection and a reset adapter, right now. On the main thread. There's only ever one worker, and a second tap changes nothing
+     * until something came of the first. Returns whether it began.
+     */
+    private fun reconnect(): Boolean {
+        if (destroyed || AppState.reconnecting && !stopAsked) return false
+        AppState.log("Reconnecting: someone asked for it")
+        stopAsked = false
+        hope()
+        AppState.reconnect()
+        startOver = true
+        if (worker == null) work()
+        else {
+            connector.close()
+            retryNow.release()
+        }
+        return true
     }
 
     override fun onDestroy() {
@@ -152,7 +178,7 @@ class CarService : Service() {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "car:polling").also { it.acquire() }
         }
-        if (debugServer == null && BuildConfig.DEBUG_TOKEN.isNotEmpty()) debugServer = DebugServer(BuildConfig.DEBUG_TOKEN, journal).also { it.start() }
+        if (debugServer == null && BuildConfig.DEBUG_TOKEN.isNotEmpty()) debugServer = DebugServer(BuildConfig.DEBUG_TOKEN, journal) { main.post { reconnect() } }.also { it.start() }
         worker = thread(name = "adapter") {
             val ending = try {
                 val car = Car.get(this)
@@ -179,6 +205,7 @@ class CarService : Service() {
     private fun finish(ending: String) {
         if (destroyed) return
         worker = null
+        if (startOver && !stopAsked) return work() // Someone asked while it was ending.
         AppState.setLink(Phase.STOPPED, ending)
         if (!stopSelfResult(lastStartId)) return work()
         UploadJob.schedule(this)
@@ -190,29 +217,42 @@ class CarService : Service() {
         val pace = RetryPace()
         while (true) {
             var badSetup = false
+            startOver = false
             try {
-                when (runSession(car, pace::ready)) {
+                val end = runSession(car, pace::ready)
+                if (!startOver) when (end) {
                     Poller.End.STOPPED -> return DISCONNECTED
                     Poller.End.CAR_ASLEEP -> return "The car is off."
+                    Poller.End.NO_DATA -> return "The car was on, but its data didn't come through."
                     Poller.End.ADAPTER_GONE -> AppState.setLink(Phase.CONNECTING, "The adapter stopped answering.")
                 }
             } catch (e: LinkFailure) {
                 AppState.log(e.message.orEmpty())
-                AppState.setLink(e.phase, e.detail)
+                if (!startOver) AppState.setLink(e.phase, e.detail)
             } catch (e: IOException) {
                 badSetup = true
-                AppState.setLink(Phase.CONNECTING, "The adapter answered something odd.")
+                if (!startOver) AppState.setLink(Phase.CONNECTING, "The adapter answered something odd.")
                 AppState.log("Setup failed: ${e.message}")
             } catch (e: RuntimeException) {
-                AppState.setLink(Phase.CONNECTING, "Something in the app broke. The text log says what.")
+                if (!startOver) AppState.setLink(Phase.CONNECTING, "Something in the app broke. The text log says what.")
                 AppState.log(e.stackTraceToString())
             }
             if (stopAsked) return DISCONNECTED
+            if (startOver) {
+                pace.ready()
+                continue
+            }
+            AppState.reconnected()
             // Our own attempt also raises ACL_CONNECTED. Forget those, or a failing adapter gets hammered.
             retryNow.drainPermits()
             val hopeMs = if (MainActivity.isVisible) Long.MAX_VALUE else maxOf(0, hopeUntil - PhoneClock.mono())
-            retryNow.tryAcquire(minOf(if (badSetup) pace.afterBadSetup() else pace.afterNoConnection(), hopeMs), TimeUnit.MILLISECONDS)
+            // A tap right before that line lost its permit, and still doesn't wait.
+            if (!startOver) retryNow.tryAcquire(minOf(if (badSetup) pace.afterBadSetup() else pace.afterNoConnection(), hopeMs), TimeUnit.MILLISECONDS)
             if (stopAsked) return DISCONNECTED
+            if (startOver) {
+                pace.ready()
+                continue
+            }
             if (PhoneClock.mono() >= hopeUntil && !MainActivity.isVisible) {
                 // Keep a reason the user can act on. Otherwise the car is simply away.
                 return when (AppState.link.phase) {
@@ -296,16 +336,22 @@ class CarService : Service() {
     companion object {
         private const val DISCONNECTED = "You stopped it."
         private const val STOP = "com.veszelovszki.car.STOP"
+        private const val RECONNECT = "com.veszelovszki.car.RECONNECT"
         private const val HOPE_MS = 5 * 60_000L
 
         @Volatile var isRunning = false
             private set
 
         /** Returns whether Android allowed it. */
-        fun start(context: Context, why: String): Boolean {
+        fun start(context: Context, why: String): Boolean = start(context, why, null)
+
+        /** From scratch, whether it runs or not. */
+        fun reconnect(context: Context): Boolean = start(context, "Reconnect was tapped", RECONNECT)
+
+        private fun start(context: Context, why: String, action: String?): Boolean {
             AppState.log("Starting: $why")
             return try {
-                context.startForegroundService(Intent(context, CarService::class.java))
+                context.startForegroundService(Intent(context, CarService::class.java).setAction(action))
                 true
             } catch (e: IllegalStateException) { // ForegroundServiceStartNotAllowedException is one.
                 AppState.log("Android refused a background start: ${e.message}")

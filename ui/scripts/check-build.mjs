@@ -43,7 +43,7 @@ await page.addInitScript(() => {
 	window.calls = [];
 	window.CarNative = Object.fromEntries(
 		[
-			'ready connect disconnect openBluetoothSettings setKeepScreenOn',
+			'ready connect reconnect disconnect openBluetoothSettings setKeepScreenOn',
 			'saveSetting settingsOpen readingsOpen sendNow fixAutoStart openLog',
 			'fixLocation openDirections openMapCredit openLink snooze unsnooze fixIconDot saveProgress'
 		]
@@ -116,7 +116,7 @@ await send(
 await page.getByText('Parked 1 h ago').waitFor();
 await page.getByRole('button', { name: 'Walking directions' }).click();
 await page.getByRole('button', { name: '© OpenStreetMap contributors' }).click();
-await page.getByRole('button', { name: 'Look for the car' }).click();
+await page.getByRole('button', { name: 'Reconnect' }).click();
 if (tiles < 1 || tiles > 6) problems.push(`${tiles} map tiles`);
 await send('bluetooth-off');
 await page.waitForSelector('[data-ready=true]');
@@ -131,7 +131,9 @@ for (let i = 0; i < 10; i++) {
 const drawn = (await page.evaluate(() => window.frames3d)) - before;
 if (drawn) problems.push(`${drawn} draws on a still car`);
 if (!before) problems.push('Nothing was drawn');
-await page.getByRole('button', { name: 'Settings' }).click();
+if (await page.getByRole('button', { name: 'Reconnect' }).count())
+	problems.push('Reconnect shows while the car answers');
+await page.getByRole('button', { name: 'Connected' }).click();
 const settings = await page.locator('dialog').innerText();
 if (!/Software\s+0\.4\.0/.test(settings)) problems.push('No version');
 if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
@@ -697,10 +699,18 @@ const everything = Object.assign(
 await draws(everything);
 expect('Drive, reduced motion', await draws(everything), 0, 0);
 expect('Power, reduced motion', await power(everything), 1, 4);
+// Off the road, every way of getting nothing from the car has the button, on both screens.
+for (const phase of ['adapter-only', 'connecting', 'car-silent', 'stopped'])
+	for (const screen of ['Drive', 'Car']) {
+		await page.locator('nav').getByRole('button', { name: screen }).click();
+		await send(phase);
+		if ((await page.getByRole('button', { name: 'Reconnect' }).count()) !== 1)
+			problems.push(`${screen}, ${phase}: no Reconnect, or more than one`);
+	}
 const contexts = await page.evaluate(() => window.contexts);
 if (contexts !== 1) problems.push(`${contexts} WebGL contexts`);
 const expected =
-	'ready, setKeepScreenOn false, settingsOpen false, openDirections, openMapCredit, connect, openBluetoothSettings, setKeepScreenOn true, settingsOpen true, ' +
+	'ready, setKeepScreenOn false, settingsOpen false, openDirections, openMapCredit, reconnect, openBluetoothSettings, setKeepScreenOn true, settingsOpen true, ' +
 	'sendNow, fixAutoStart, fixLocation, openLog, disconnect, saveSetting keepScreenOn false, openLink https://svelte.dev, settingsOpen false';
 if (calls !== expected) problems.push(`Called: ${calls}`);
 await browser.close();

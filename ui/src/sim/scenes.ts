@@ -67,9 +67,9 @@ function make(
 	now: number,
 	phase: Phase,
 	values: Values = {},
-	more: Partial<CarState> & { age?: number; detail?: string } = {}
+	more: Partial<CarState> & { age?: number; detail?: string; reconnecting?: true } = {}
 ): CarState {
-	const { age = 0, detail, ...rest } = more;
+	const { age = 0, detail, reconnecting, ...rest } = more;
 	const signals = Object.fromEntries(
 		Object.entries(values).map(([key, value]): [string, Signal] => [
 			key,
@@ -82,7 +82,7 @@ function make(
 	);
 	return {
 		now,
-		link: { phase, since: now - 5000, detail },
+		link: { phase, since: now - 5000, detail, reconnecting },
 		signals,
 		upload: { pending: 0, lastSuccess: now - 4 * minute },
 		app: { version: releases[0].version, built: '2026-12-28' },
@@ -411,6 +411,17 @@ export const scenes: Record<string, SceneMaker> = {
 	connecting: (_, now) => make(now, 'connecting', ready, { age: 14 * hour }),
 	'adapter-only': (_, now) =>
 		make(now, 'adapter-only', ready, { age: 5 * minute, parked: square(now - 5 * minute, 9) }),
+	/** In READY, with the adapter stuck: the voltage gives it away. */
+	'car-silent': (_, now) =>
+		make(now, 'car-silent', ready, { age: 5 * minute, parked: square(now - 5 * minute, 9) }),
+	/** Right after a tap on Reconnect. */
+	reconnecting: (_, now) =>
+		make(now, 'connecting', ready, {
+			age: 5 * minute,
+			detail: 'Found the adapter, asking the car.',
+			reconnecting: true,
+			parked: square(now - 5 * minute, 9)
+		}),
 	/** Where the car is, and how it was: the screen without the car. */
 	parked: (_, now) =>
 		make(now, 'stopped', ready, { ...away, age: 3 * hour, parked: square(now - 3 * hour) }),

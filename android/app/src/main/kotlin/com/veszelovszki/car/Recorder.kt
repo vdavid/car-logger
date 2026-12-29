@@ -18,9 +18,22 @@ class Recorder(private val store: Store, private val parking: Parking) : PollerE
 
     override fun live(isLive: Boolean) {
         this.isLive = isLive
-        if (isLive) wasLive = true
-        if (isLive) parking.live() else parking.gone(wasLost = false)
-        AppState.setLink(if (isLive) Phase.LIVE else Phase.ADAPTER_ONLY)
+        if (isLive) {
+            wasLive = true
+            parking.live()
+            AppState.setLink(Phase.LIVE)
+        } else if (!wasLive) AppState.setLink(Phase.CONNECTING, "Found the adapter, asking the car.")
+        // Otherwise [silent] comes right away and knows more.
+    }
+
+    override fun silent(isCarOn: Boolean?) {
+        // A car that's on may well be moving, so that's like losing the adapter. It only counts right after the car was live.
+        parking.gone(wasLost = isCarOn != false)
+        when (isCarOn) {
+            true -> AppState.setLink(Phase.CAR_SILENT)
+            false -> AppState.setLink(Phase.ADAPTER_ONLY)
+            null -> AppState.setLink(Phase.CONNECTING, "The adapter answers, asking the car.")
+        }
     }
 
     /** The session is over. With [wasLost], the adapter went away by itself. */

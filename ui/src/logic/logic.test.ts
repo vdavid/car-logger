@@ -149,6 +149,8 @@ describe('driving or parked', () => {
 	it('stays on the driving screen when the link drops, for a while', () => {
 		expect(nextMode(driving(lostFor - 1), state({}, 'connecting'), now).driving).toBe(true);
 		expect(nextMode(driving(lostFor), state({}, 'connecting'), now).driving).toBe(false);
+		// Silent and on may well be moving. Off can't be.
+		expect(nextMode(driving(lostFor - 1), state({}, 'car-silent'), now).driving).toBe(true);
 		expect(nextMode(driving(0), state({}, 'adapter-only'), now).driving).toBe(false);
 	});
 });
@@ -160,6 +162,7 @@ describe('phase to screen', () => {
 		'not-paired',
 		'connecting',
 		'adapter-only',
+		'car-silent',
 		'stopped'
 	];
 	it('explains every phase but the live one', () => {
@@ -176,8 +179,8 @@ describe('phase to screen', () => {
 		expect(call('no-permission')).toBe('connect');
 		expect(call('bluetooth-off')).toBe('openBluetoothSettings');
 		expect(call('not-paired')).toBe('openBluetoothSettings');
-		expect(call('stopped')).toBe('connect');
-		expect(call('connecting')).toBeUndefined();
+		for (const phase of ['connecting', 'adapter-only', 'car-silent', 'stopped'] as const)
+			expect(call(phase)).toBe('reconnect');
 	});
 });
 

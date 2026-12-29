@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CarState, Phase, Spot } from '../bridge';
 import { circle, tilesFor, zoomFor } from './map';
-import { driveLine, headline, lastDrive, roughLine } from './parked';
+import { driveLine, headline, lastDrive, needsHim, roughLine } from './parked';
 import { lastKnown, read } from './reading';
 import { locationLine } from './screen';
 import type { Trip } from './trips';
@@ -33,16 +33,23 @@ const square = (radiusM = 10): Spot => ({ lat: 51.508, lon: -0.1281, radiusM });
 
 describe('the headline without the car', () => {
 	const parked = { at: now - 2 * hour };
-	it('says since when it’s parked, and offers to look only when nothing does', () => {
+	it('says since when it’s parked, and says what the app is up to, and has the button', () => {
 		expect(headline(state('stopped', { parked }), [], now)).toEqual({
 			title: 'Parked 2 h ago',
 			note: undefined,
-			canLook: true
+			canReconnect: true
 		});
 		expect(headline(state('connecting', { parked }), [], now)).toMatchObject({
 			note: 'Looking for the car',
-			canLook: false
+			canReconnect: true
 		});
+		const detail = 'Found the adapter, asking the car.';
+		const link = { phase: 'connecting' as const, since: now, detail };
+		expect(headline(state('connecting', { parked, link }), [], now)?.note).toBe(detail);
+		expect(headline(state('adapter-only', { parked }), [], now)?.note).toBe('The car is off');
+		// It has a message of its own, with the button.
+		expect(headline(state('car-silent', { parked }), [], now)).toBeUndefined();
+		expect(needsHim('car-silent')).toBe(true);
 		expect(headline(state('adapter-only', { parked: { at: now - 9000 } }), [], now)?.title).toBe(
 			'Parked just now'
 		);

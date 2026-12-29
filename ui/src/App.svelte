@@ -186,7 +186,10 @@
 
 <div class="app">
 	<header>
-		<p class={['status', { live: live.phase === 'live' }]}>{live.words.status}</p>
+		<!-- The settings have the whole story, and Reconnect. -->
+		<button class={['status', { live: live.phase === 'live' }]} onclick={() => (settings = 'open')}>
+			{live.words.status}
+		</button>
 		<Modes modes={live.modes} />
 		<button class="cog" aria-label="Settings" onclick={() => (settings = 'open')}>
 			<Icon name="settings" size={26} />
@@ -294,7 +297,12 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+		min-height: 48px;
+		padding: 0;
+		background: none;
 		color: var(--quiet);
+		font-weight: inherit;
+		pointer-events: auto;
 	}
 	.status::before {
 		width: 9px;

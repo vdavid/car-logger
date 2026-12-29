@@ -5,7 +5,10 @@ export type Phase =
 	| 'bluetooth-off'
 	| 'not-paired'
 	| 'connecting'
+	/** The adapter answers, and the car is off. */
 	| 'adapter-only'
+	/** By the adapter's voltage the car is on, and nothing from it gets through. */
+	| 'car-silent'
 	| 'live'
 	| 'stopped';
 
@@ -45,7 +48,8 @@ export type Setting = 'keepScreenOn' | 'learnDoors' | 'iconDot';
 export interface CarState {
 	/** Milliseconds, the phone's clock. */
 	now: number;
-	link: { phase: Phase; detail?: string; since: number };
+	/** `reconnecting`: someone tapped Reconnect, and nothing came of it yet. */
+	link: { phase: Phase; detail?: string; since: number; reconnecting?: true };
 	signals: Record<string, Signal>;
 	upload: { pending: number; lastSuccess?: number; error?: string; sending?: boolean };
 	trip?: { id: string; startedAt: number; startKm?: number };
@@ -130,6 +134,8 @@ export interface Attention {
 export interface CarNative {
 	ready(): void;
 	connect(): void;
+	/** Starts over: a new Bluetooth connection, a reset adapter, and a question to the car. A second tap changes nothing. */
+	reconnect(): void;
 	disconnect(): void;
 	openBluetoothSettings(): void;
 	setKeepScreenOn(on: boolean): void;

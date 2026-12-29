@@ -231,6 +231,14 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun connect() = runOnUiThread { if (canConnect()) this@MainActivity.connect() else askPermission() }
 
+        /** From scratch, also while something is under way. */
+        @JavascriptInterface fun reconnect() = runOnUiThread {
+            if (canConnect()) {
+                disconnected = false
+                CarService.reconnect(this@MainActivity)
+            } else askPermission()
+        }
+
         @JavascriptInterface fun disconnect() = runOnUiThread {
             disconnected = true
             CarService.stop(this@MainActivity)

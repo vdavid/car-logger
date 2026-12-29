@@ -22,6 +22,7 @@ import kotlin.concurrent.thread
 /**
  * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
  * `CANDIDATES` says how every untried request did so far. `REQX <sub-address> <hex>` asks an ECU behind 750 that the catalog has.
+ * `RECONNECT` does what the app's button does: a new Bluetooth connection, a reset adapter, and a question to the car. `STATUS` says how it goes.
  * An answer that could identify the car or its keys comes only with `SHOW` in front: `SHOW REQ 7E0 0902`. It never gets into the logs. That's
  * service 09, and whatever of 21 and 22 the catalog doesn't list as harmless. The airbag computer, 780, gets asked only while the car is parked.
  *
@@ -32,6 +33,8 @@ class DebugServer(
     private val token: String,
     private val journal: Journal,
     private val port: Int = 27418,
+    /** Starts over from Bluetooth on, like the page's button. */
+    private val onReconnect: () -> Unit,
 ) : Closeable {
     private val server = ServerSocket()
     private var rawHeader = FUNCTIONAL
@@ -97,6 +100,10 @@ class DebugServer(
                 "REQ" -> answer(*ask(show) { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "REQX" -> answer(*ask(show) { it.requestBehind750(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "LISTEN" -> answer(*listen(argument))
+                "RECONNECT" -> {
+                    onReconnect()
+                    answer("OK")
+                }
                 "QUIT" -> return answer("OK")
                 else -> answer("ERR unknown command")
             }

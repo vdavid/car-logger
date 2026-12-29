@@ -23,7 +23,7 @@ const at = {
 };
 const all = [
 	'real-driving real-parked real-driving@energy real-driving@energy+tap real-driving@trips real-parked@trips+first real-parked@service',
-	'starting no-permission not-paired connecting adapter-only bluetooth-off away-stopped away-stopped@drive away-stopped@energy away-stopped@service',
+	'starting no-permission not-paired connecting reconnecting adapter-only car-silent car-silent@car car-silent+settings bluetooth-off away-stopped away-stopped@drive away-stopped@energy away-stopped@service',
 	'parked parked-looking parked-no-tiles parked-rough parked-no-spot parked-no-location parked-faults parked-faults@service parked@service lost-for-good fresh',
 	'city@drive motorway fault fault@service link-lost link-lost@energy stale-values everything everything@energy open-tailgate open-all',
 	'energy-standing@energy energy-electric@energy energy-engine@energy energy-engine-charging@energy energy-both@energy',
@@ -52,6 +52,8 @@ const all = [
 			'switch to winter tires,step=corners/fl/tighten',
 			'switch to winter tires,step=corners/rr/wheel-off',
 			'coolant level check,step=engine-tank',
+			'12V battery check,step=open-menu',
+			'12V battery check,step=read-load',
 			'12V battery check,step=measure',
 			'cabin filter,step=filter-out',
 			'bulb check,step=brake'
@@ -94,7 +96,7 @@ for (const [shape, width, height] of [
 			// Drive's road view takes its time.
 			await page.waitForTimeout(3200);
 		} else await page.waitForSelector('main > *');
-		if (guide?.has('step')) {
+		if (guide && guide.has('step')) {
 			await page.waitForSelector('[data-ready=true]', { timeout: 20_000 });
 			await page.waitForTimeout(1600);
 		}

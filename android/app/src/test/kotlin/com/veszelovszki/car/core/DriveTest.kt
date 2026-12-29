@@ -92,12 +92,14 @@ class DriveTest {
     private lateinit var elm: FakeElm
     private lateinit var session: ElmSession
     private val live = mutableListOf<Boolean>()
+    private val silent = mutableListOf<Boolean?>()
     private val stored = mutableListOf<Triple<Long, String, Double?>>()
     private var onReadings: (before: Boolean) -> Unit = {}
     private val log = mutableListOf<String>()
 
     private val events = object : PollerEvents {
         override fun live(isLive: Boolean) { live += isLive }
+        override fun silent(isCarOn: Boolean?) { silent += isCarOn }
         override fun answered(ts: Long) = store.answered(ts)
         override fun readings(ts: Long, tier: Tier, readings: List<Reading>) {
             onReadings(true)
@@ -108,7 +110,7 @@ class DriveTest {
     }
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
-        elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, setups, keepsFilters = keepsFilters)
+        elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, { setups(it) }, keepsFilters = keepsFilters)
         session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses, asks.plain, quirks)
         try {
             session.initialize()
@@ -178,6 +180,92 @@ class DriveTest {
         val quiet = elm.sent.filter { !it.second.startsWith("AT") }.takeLast(40)
         assertTrue("only the speed", quiet.all { it.second == "010D" })
         assertTrue("${asked("010D")}", asked("010D") < 60 + 20 + 24 + 25 + 5)
+    }
+
+    /** The adapter answers, and nothing from the car gets through. */
+    private fun mute(volts: () -> String) {
+        setups = { if (it == "ATRV") volts() else if (it.startsWith("AT")) null else "UNABLE TO CONNECT" }
+    }
+
+    @Test fun `a car that's on and silent isn't called off, and the adapter starts fresh now and then`() {
+        open()
+        mute { "15.7V" }
+        connect(stop = forSeconds(300))
+        assertEquals("one reading could be left over from a car that was just switched off", listOf(null, true), silent.take(2))
+        assertFalse("$silent", false in silent || null in silent.drop(1))
+        assertTrue("resets ${asked("ATZ")}", asked("ATZ") in 4..6)
+        assertTrue("speed ${asked("010D")}", asked("010D") in 25..50)
+        assertTrue("only the speed", elm.sent.all { it.second.startsWith("AT") || it.second == "010D" })
+    }
+
+    @Test fun `a low, missing, or odd voltage means off, and resets nothing`() {
+        open()
+        for (volts in listOf("12.4V", "14.5V", "?", "OK", "0.0V")) {
+            silent.clear()
+            mute { volts }
+            connect(stop = forSeconds(200))
+            assertEquals(volts, setOf<Boolean?>(false), silent.toSet())
+            assertEquals(volts, 1, asked("ATZ"))
+        }
+    }
+
+    @Test fun `a fresh start that helps makes the car live`() {
+        open()
+        setups = { command ->
+            when {
+                command == "ATRV" -> "15.7V"
+                command.startsWith("AT") || asked("ATZ") >= 2 -> null
+                else -> "CAN ERROR"
+            }
+        }
+        connect(stop = forSeconds(150))
+        assertEquals(listOf(false, true), live)
+        assertEquals("the car answers, so there's no reason for another", 2, asked("ATZ"))
+    }
+
+    @Test fun `a car that goes silent on the road is on, and one that's switched off is off`() {
+        open()
+        speed = 50
+        connect {
+            if (seconds > 60) mute { "15.6V" }
+            seconds >= 120
+        }
+        assertEquals(listOf(false, true, false), live)
+        assertEquals(listOf(null, true), silent.take(2))
+
+        silent.clear()
+        setups = { null }
+        val before = seconds
+        connect {
+            if (seconds > before + 60) mute { "14.0V" }
+            seconds >= before + 100
+        }
+        assertEquals(setOf<Boolean?>(false), silent.toSet())
+    }
+
+    @Test fun `a silent car that's on gets more patience, and not forever`() {
+        open()
+        mute { "15.7V" }
+        val before = seconds
+        assertEquals(Poller.End.NO_DATA, connect { false })
+        assertTrue("${seconds - before} s", seconds - before in 3_600..3_700)
+
+        // Ten minutes from when it was switched off, not from when it went silent.
+        val again = seconds
+        mute { if (seconds - again < 1_200) "15.7V" else "12.5V" }
+        assertEquals(Poller.End.CAR_ASLEEP, connect { false })
+        assertTrue("${seconds - again} s", seconds - again in 1_800..1_840)
+    }
+
+    @Test fun `a silent car doesn't undo what someone sets up by hand`() {
+        open()
+        mute { "15.7V" }
+        var done = false
+        connect {
+            if (!done && seconds > 20) { session.send("ATSP6"); done = true }
+            seconds >= 75
+        }
+        assertEquals(1, asked("ATZ"))
     }
 
     @Test fun `David's adapter stays live for a whole drive, lights and all`() {

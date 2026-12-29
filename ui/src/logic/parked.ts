@@ -14,19 +14,21 @@ import {
 } from './trips';
 
 /** These need David. In any other phase, waiting is fine. */
-const troubles: Phase[] = ['no-permission', 'bluetooth-off', 'not-paired'];
+const troubles: Phase[] = ['no-permission', 'bluetooth-off', 'not-paired', 'car-silent'];
 export const needsHim = (phase: Phase | undefined) => !!phase && troubles.includes(phase);
 
 export interface Headline {
 	title: string;
 	note?: string;
-	/** Nothing looks for the car, so there's a button for it. */
-	canLook: boolean;
+	/** No other message has the button for it. */
+	canReconnect: boolean;
 }
 
 /** “Parked” takes the phone's word for it. A car that was lost on the road is only somewhere. */
 export function headline(car: CarState, trips: Trip[], now: number): Headline | undefined {
 	const { phase, detail } = car.link;
+	// Someone's in it, so where it stood is no news.
+	if (phase === 'car-silent') return undefined;
 	const seen = lastSeen(car, trips);
 	const trouble = needsHim(phase);
 	const since = (ts: number) => (now - ts < 60_000 ? 'just now' : ago(now - ts));
@@ -41,11 +43,11 @@ export function headline(car: CarState, trips: Trip[], now: number): Headline | 
 		note: trouble
 			? undefined
 			: phase === 'connecting'
-				? 'Looking for the car'
-				: phase === 'stopped'
-					? (firstTime(known) ?? detail)
-					: firstTime(known),
-		canLook: phase === 'stopped'
+				? (detail ?? 'Looking for the car')
+				: phase === 'adapter-only'
+					? 'The car is off'
+					: (firstTime(known) ?? detail),
+		canReconnect: !trouble
 	};
 }
 const firstTime = (known: string | undefined) =>
