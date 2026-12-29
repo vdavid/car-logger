@@ -16,9 +16,9 @@ David's wish (2026-12-29): whatever the car tells is visible on the model, live:
 
 All optional. Text values unless noted.
 
-- Windows: `window_fl_pct`, `window_fr_pct`, `window_rl_pct`, `window_rr_pct`: number, 0 is closed and 100 is open. The car most likely tells quarters only, so a value may be a step, and words say "a quarter open", never "23%".
+- Windows: `window_fl_pct`, `window_fr_pct`, `window_rl_pct`, `window_rr_pct`: number, 0 is closed and 100 is open. A value may come in coarse steps, so words say "a quarter open", never "23%".
 - Belts: `belt_driver`, `belt_passenger`, `belt_2l`, `belt_2c`, `belt_2r`, `belt_3l`, `belt_3r`: `on`, `off`. Left and right are the car's own. This is a left-hand-drive car with seven seats.
-- People: `seat_passenger`: `occupied`, `empty`. No other seat has a sensor. Someone buckled in is there, and on the road the driver is.
+- People: `seat_passenger`: `occupied`, `empty`. No other seat is known to have a sensor. Someone buckled in is there, and on the road the driver is.
 - Lamps: `lights` (`off`, `position`, `low`, `high`), `fog_front`, `fog_rear`, `brake_lights`, `cabin_light` (`on`, `off`), `turn` (`off`, `left`, `right`, `hazard`). The reverse light follows `gear` = `R`.
 - Locks: `locks`: `locked`, `unlocked`.
 - Wipers: `wiper_front`, `wiper_rear`: `on`, `off`.
@@ -76,7 +76,7 @@ interface LivingCar {
 
 ## Timing
 
-A turn signal lasts a few seconds and a belt should show within two. The poller's medium tier (10 s) is too slow for that. If the dashboard's switch request (7C0 `2112`) answers on this car, it carries belts, doors, turn signals, and the parking brake in one go, and it should then join the fast tier. Decide after the car test.
+A turn signal lasts a few seconds and a belt should show within two. The poller's medium tier (10 s) is too slow for that. A request that turns out to carry several of these at once should join the fast tier. Decide after the car test.
 
 ## Pieces
 

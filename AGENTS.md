@@ -13,6 +13,7 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
 
 ## Rules
 
+- **Nothing from Techstream's data goes into this repo**: no request, name, bit position, or hint that we only know from there, also not in docs, tests, or commit messages, and not after it worked on the car either. David wants to publish only what's clearly legal. Public sources (OBDb, opendbc) and what we find by listening to the car are fine. The app gets the rest from a private, gitignored file. (David, 2026-12-29)
 - **Working on a copy for another car?** Start with the README's "Make it yours". "This car" and "David's" in the docs are then about his car, and what it answered is a hint for yours.
 - **One car, one adapter, one phone.** This is David's own tool: his 2019 Prius Plus, his adapter named `OBDII`, his Pixel. Hardcode what's
   true for them. No profiles, other cars, other adapters, or plug-in points. Settings hold only what David himself switches.
