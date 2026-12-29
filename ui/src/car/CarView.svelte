@@ -2,24 +2,39 @@
 	import { onMount, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { openings, type Openness, type OpeningNode } from '../logic/doors';
-	import { drivingView, energyView, viewOf } from './camera';
+	import type { LivingCar } from '../logic/living';
+	import { cabinView, drivingView, energyView, viewOf } from './camera';
 	import type { EnergyPicture } from './hybrid';
 	import { placeLabels, type Anchor, type Label } from './labels';
+	import type { Places } from './places';
 	import type { CarScene, ModelCredit } from './scene';
 
-	export type Pose = 'drive' | 'car' | 'energy';
+	export type Pose = 'drive' | 'car' | 'cabin' | 'energy';
 
 	interface Props {
 		pose: Pose;
 		/** Off the road only, a button may show. */
 		driving: boolean;
 		doors: Record<OpeningNode, Openness>;
+		/** What the sensors say about lamps, windows, belts, and the rest. */
+		state: LivingCar;
 		energy: EnergyPicture;
 		/** The light on the floor. */
 		floor?: string;
 		credit: ModelCredit | null;
+		/** Where wheels, doors, windows, and seats are in the picture, for labels. */
+		places?: Places;
 	}
-	let { pose, driving, doors, energy, floor, credit = $bindable() }: Props = $props();
+	let {
+		pose: givenPose,
+		driving,
+		doors,
+		state: living,
+		energy,
+		floor,
+		credit = $bindable(),
+		places = $bindable({})
+	}: Props = $props();
 
 	let box: HTMLDivElement;
 	let scene = $state.raw<CarScene | null>(null);
@@ -39,11 +54,31 @@
 		import.meta.env.DEV && !new URLSearchParams(location.search).has('plate')
 			? ''
 			: (import.meta.env.VITE_PLATE ?? '');
+	/**
+	 * For stills in the dev server: `&t=8` holds blinking and wiping still too, `&pose=cabin` picks a pose, and
+	 * `&view=145,12` looks from there, in degrees.
+	 */
+	const query = new URLSearchParams(import.meta.env.DEV ? location.search : '');
+	const held = query.get('t');
+	const wantedView = query
+		.get('view')
+		?.split(',')
+		.map((d) => (Number(d) * Math.PI) / 180);
 
 	const reduced = () => prefersReducedMotion.current;
 	const calm = () => driving || reduced();
+	const pose = $derived((query.get('pose') as Pose | null) ?? givenPose);
+	const usual = $derived(
+		pose === 'drive'
+			? drivingView
+			: pose === 'car'
+				? viewOf(doors)
+				: pose === 'cabin'
+					? cabinView(wide)
+					: energyView(near, wide)
+	);
 	const home = $derived(
-		pose === 'drive' ? drivingView : pose === 'car' ? viewOf(doors) : energyView(near, wide)
+		wantedView ? { ...usual, azimuth: wantedView[0], elevation: wantedView[1] } : usual
 	);
 	const name = (anchors: Anchor[]) =>
 		(labels = placeLabels(anchors, box.clientWidth, box.clientHeight));
@@ -93,7 +128,9 @@
 					width: box.clientWidth,
 					height: box.clientHeight,
 					signal: abort.signal,
-					onmove: name
+					onmove: name,
+					onplaces: (next) => (places = next),
+					hold: held === null ? undefined : Number(held)
 				});
 				if (abort.signal.aborted) return made.dispose();
 				credit = made.credit;
@@ -119,6 +156,9 @@
 	const doorsKey = $derived(openings.map(({ node }) => doors[node]).join());
 	const homeKey = $derived(JSON.stringify(home));
 	const energyKey = $derived(JSON.stringify(energy));
+	// The wheels turn where there's time to look at them.
+	const life = $derived(pose === 'car' ? living : { ...living, steering: 0 });
+	const lifeKey = $derived(JSON.stringify(life));
 	$effect(() => {
 		void doorsKey;
 		scene?.setDoors(
@@ -126,6 +166,15 @@
 			untrack(calm)
 		);
 	});
+	$effect(() => {
+		void lifeKey;
+		scene?.setLiving(
+			untrack(() => life),
+			untrack(calm),
+			reduced()
+		);
+	});
+	$effect(() => scene?.setCabin(pose === 'cabin', untrack(reduced)));
 	$effect(() => {
 		scene?.setLook(pose === 'energy' ? 'glass' : 'painted');
 		if (pose !== 'energy') near = false;

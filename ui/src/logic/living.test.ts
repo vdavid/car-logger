@@ -1,0 +1,114 @@
+import { expect, test } from 'vitest';
+import type { CarState, Phase, Tier } from '../bridge';
+import { livingCar } from './living';
+
+const now = 1_800_000_000_000;
+function car(
+	values: Record<string, number | string>,
+	{ age = 0, phase = 'live' as Phase, driving = false, tier = 'fast' as Tier } = {}
+) {
+	const signals = Object.fromEntries(
+		Object.entries(values).map(([key, value]) => [
+			key,
+			{ ...(typeof value === 'number' ? { num: value } : { text: value }), ts: now - age, tier }
+		])
+	);
+	const state = { now, link: { phase, since: now }, signals } as unknown as CarState;
+	return livingCar(state, now, driving);
+}
+const nothing = {
+	windows: {},
+	lamps: {},
+	turn: 'off',
+	seats: {},
+	wipers: { front: false, rear: false },
+	steering: 0
+};
+
+test('a car that tells nothing shows nothing', () => {
+	expect(car({})).toEqual(nothing);
+	expect(livingCar(null, now, false)).toEqual(nothing);
+});
+
+test('old values and a lost link show nothing', () => {
+	const all = {
+		window_fl_pct: 50,
+		lights: 'high',
+		turn: 'left',
+		belt_2l: 'on',
+		wiper_front: 'on',
+		steering_deg: 90,
+		brake_lights: 'on',
+		gear: 'R',
+		seat_passenger: 'occupied'
+	};
+	expect(car(all, { age: 6000 })).toEqual(nothing);
+	expect(car(all, { phase: 'connecting' })).toEqual(nothing);
+	expect(car(all, { phase: 'connecting', driving: true })).toEqual(nothing);
+});
+
+test('windows go from 0 to 1 and stay in there', () => {
+	expect(
+		car({ window_fl_pct: 25, window_fr_pct: 0, window_rl_pct: 120, window_rr_pct: -3 }).windows
+	).toEqual({ fl: 0.25, fr: 0, rl: 1, rr: 0 });
+});
+
+test('each beam includes the smaller ones', () => {
+	expect(car({ lights: 'off' }).lamps).toEqual({ position: false, low: false, high: false });
+	expect(car({ lights: 'position' }).lamps).toEqual({ position: true, low: false, high: false });
+	expect(car({ lights: 'low' }).lamps).toEqual({ position: true, low: true, high: false });
+	expect(car({ lights: 'high' }).lamps).toEqual({ position: true, low: true, high: true });
+	expect(car({ lights: 'constructor' }).lamps).toEqual({});
+});
+
+test('the reverse light follows the gear, the others their own key', () => {
+	expect(car({ gear: 'R', brake_lights: 'on' }).lamps).toEqual({ reverse: true, brake: true });
+	expect(car({ gear: 'D', fog_front: 'on', fog_rear: 'off', cabin_light: 'on' }).lamps).toEqual({
+		reverse: false,
+		fogFront: true,
+		fogRear: false,
+		cabin: true
+	});
+	expect(car({ brake_lights: 'maybe' }).lamps).toEqual({});
+});
+
+test('turn signals', () => {
+	for (const turn of ['off', 'left', 'right', 'hazard']) expect(car({ turn }).turn).toBe(turn);
+	expect(car({ turn: 'both' }).turn).toBe('off');
+});
+
+test('someone buckled in is there, and an open belt alone is nobody', () => {
+	const { seats } = car({ belt_2l: 'on', belt_2r: 'off', gear: 'D' });
+	expect(seats).toEqual({
+		'2l': { person: true, belt: 'on', nags: false },
+		'2r': { person: false, belt: 'off', nags: false }
+	});
+});
+
+test('on the road the driver is there', () => {
+	expect(car({ speed_kmh: 30 }, { driving: true }).seats).toEqual({
+		driver: { person: true, belt: 'unknown', nags: false }
+	});
+	expect(car({ speed_kmh: 30, belt_driver: 'off' }, { driving: true }).seats.driver?.nags).toBe(
+		true
+	);
+});
+
+test('a belt nags in motion or in a driving gear only', () => {
+	const nags = (more: Record<string, number | string>) =>
+		car({ seat_passenger: 'occupied', belt_passenger: 'off', ...more }).seats.passenger?.nags;
+	expect(nags({})).toBe(false);
+	expect(nags({ speed_kmh: 0, gear: 'P' })).toBe(false);
+	expect(nags({ speed_kmh: 0, gear: 'N' })).toBe(false);
+	expect(nags({ speed_kmh: 0, gear: 'D' })).toBe(true);
+	expect(nags({ speed_kmh: 0, gear: 'R' })).toBe(true);
+	expect(nags({ speed_kmh: 3 })).toBe(true);
+	expect(nags({ speed_kmh: 3, belt_passenger: 'on' })).toBe(false);
+	expect(nags({ speed_kmh: 3, seat_passenger: 'empty' })).toBe(false);
+});
+
+test('the front wheels turn less than the steering wheel, and only so far', () => {
+	expect(car({ steering_deg: 150 }).steering).toBe(10);
+	expect(car({ steering_deg: -790 }).steering).toBe(-38);
+	expect(Object.is(car({ steering_deg: -1 }).steering, 0)).toBe(true);
+});

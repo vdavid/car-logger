@@ -1,6 +1,7 @@
 import type { CarState, Phase, Signal, Tier, TripSummary } from '../bridge';
 import { openings } from '../logic/doors';
 import { releases } from '../logic/notes';
+import { living } from './living';
 
 type Values = Record<string, number | string>;
 
@@ -385,6 +386,13 @@ export const scenes: Record<string, SceneMaker> = {
 		state.signals.odometer_km.ts -= 25 * minute;
 		return state;
 	},
+	...Object.fromEntries(
+		Object.entries(living).map(([name, values]): [string, SceneMaker] => [
+			`live-${name}`,
+			(t, now) =>
+				make(now, 'live', { ...ready, ...closed, ...values(t) }, { trip: trip(now, t, 6) })
+		])
+	),
 	'offline-queue': (t, now) =>
 		make(
 			now,

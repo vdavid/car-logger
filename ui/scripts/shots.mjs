@@ -14,7 +14,10 @@ const at = {
 	motorway: 12,
 	fault: 14,
 	'link-lost': 13,
-	'crm-driving': 14
+	'crm-driving': 14,
+	// Mid-blink.
+	'live-hazard': 0.2,
+	'live-road-brake': 0.2
 };
 const all = [
 	'real-driving real-parked real-driving@energy real-driving@energy+tap real-driving@trips real-parked@trips+first real-parked@service',
@@ -25,6 +28,7 @@ const all = [
 	'energy-braking@energy energy-coasting@energy energy-warming-up@energy energy-standing-charging@energy energy-stale@energy',
 	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-driving+settings settings-trouble+settings',
 	'crm-due@service crm-due@service+rest crm-fine@service crm-long@service+log crm-quiet@service+log crm-old@service crm-old@trips+fuel crm-due@trips crm-due@trips+fuel',
+	'live-windows-50 live-lights-low live-lights-high live-hazard live-steering live-road@drive live-road-brake@drive live-road-high@drive',
 	'crm-due@trips+first crm-empty@service crm-driving@service crm-driving@trips crm-due+settings crm-empty+settings'
 ].flatMap((line) => line.split(' '));
 

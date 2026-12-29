@@ -95,6 +95,13 @@ export function doors(parts) {
 	const gateBox = bounds(get('tailgate', 'body'));
 	open.push({ name: 'tailgate', origin: [0, gateBox.max[1], gateBox.max[2]], hinge: [1, 0, 0], openAngle: 78 * degrees });
 
+	// The walls and the roof are their own part, so the app can take them off and leave the seats.
+	const cabin = [...splitByPiece(fixed.get('interior'), (_, id) => id).values()].map(weld);
+	const { lining = [], interior = [] } = Object.groupBy(cabin, (sheet) => (isLining(bounds([sheet])) ? 'lining' : 'interior'));
+	for (const [name, sheets] of [['lining', lining], ['interior', interior]])
+		if (sheets.length) fixed.set(name, concat(sheets));
+		else fixed.delete(name);
+
 	const [lid] = get('hood', 'body');
 	const under = insideHood(lid);
 	give('hood', 'inner-hood', under.inner);
@@ -104,6 +111,8 @@ export function doors(parts) {
 	return { fixed, open: open.map((part) => ({ ...part, meshes: taken.get(part.name) })) };
 }
 
+/** Reaches the roof or a wall. The headrests end below, and the dashboard is wide but ahead. */
+const isLining = ({ min, max }) => max[1] > 1.42 || (Math.max(-min[0], max[0]) > 0.66 && min[2] < -0.1);
 /** The black frames of both windows of one side, one sheet from the front pane to the rear one. */
 const isWindowFrame = ({ min, max }) => min[2] < -1.2 && min[2] > -1.4 && max[2] > 0.7 && max[2] < 0.9 && min[1] > 0.9 && min[0] * max[0] > 0;
 /** The thin seal around all of one side's windows. */

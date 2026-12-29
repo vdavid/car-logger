@@ -5,6 +5,7 @@
 	import { Live } from './live.svelte';
 	import { openness } from './logic/doors';
 	import { pictureOf } from './logic/energy';
+	import { livingCar } from './logic/living';
 	import { choose, screenNames, type ScreenName } from './logic/navigate';
 	import Car from './screens/Car.svelte';
 	import Drive from './screens/Drive.svelte';
@@ -68,7 +69,7 @@
 	}
 
 	/** The 3D car keeps its pose while a screen without it is open. */
-	let pose = $state<'drive' | 'car' | 'energy'>('car');
+	let pose = $state<'drive' | 'car' | 'cabin' | 'energy'>('car');
 	$effect.pre(() => {
 		if (screen === 'drive' || screen === 'car' || screen === 'energy') pose = screen;
 	});
@@ -92,6 +93,7 @@
 	bind:this={view}
 	bind:credit
 	{pose}
+	state={livingCar(live.car, live.now, live.driving)}
 	{energy}
 	{floor}
 	driving={live.driving}

@@ -49,6 +49,25 @@ export function energyView(near: boolean, wide: boolean): View {
 			};
 }
 
+/** Into the open cabin, from above and ahead, so every seat shows its front. A wide box gets the car lying across it. */
+export function cabinView(wide: boolean): View {
+	return wide
+		? {
+				azimuth: 62 * degrees,
+				elevation: 56 * degrees,
+				zoom: 1,
+				at: [0, 0.7, -0.35],
+				span: [3.9, 2.35]
+			}
+		: {
+				azimuth: 14 * degrees,
+				elevation: 57 * degrees,
+				zoom: 1,
+				at: [0, 0.65, -0.3],
+				span: [2.5, 3.75]
+			};
+}
+
 /** Parked, the car turns to show what's open: its right side, or its back. Otherwise it stays. */
 export function viewOf(doors: Record<OpeningNode, Openness>): View {
 	const open = (...nodes: OpeningNode[]) => nodes.some((node) => doors[node] === 'open');

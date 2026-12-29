@@ -40,7 +40,7 @@ const looks = [
 	[/^lights-front/, std('#f2f4f7', 0.25)], [/^lights-rear/, std('#b3202a', 0.25)],
 	[/^body/, new T.MeshPhysicalMaterial({ color: '#5c6672', metalness: 0.2, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 })],
 	[/^(rim|chrome)/, std('#b9bcc2', 0.3, 0.8)], [/^(alloy|brake|bezel)/, std('#5e5c5a', 0.45, 0.6)], [/^badge/, std('#2f6fc4', 0.3, 0.5)],
-	[/^interior/, std('#4a4540', 1)], [/^tire/, std('#141414', 0.95)], [/^/, std('#1b1b1c', 0.75)]
+	[/^(interior|lining)/, std('#4a4540', 1)], [/^tire/, std('#141414', 0.95)], [/^/, std('#1b1b1c', 0.75)]
 ];
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const files = {};
@@ -57,7 +57,7 @@ const draw = async ({ file, from, at = [0, 0.75, 0], fov = 28, open = {}, only, 
 		if (!node.isMesh) return;
 		node.material = looks.find(([name]) => name.test(node.name))[1];
 		for (const [name, color] of Object.entries(paint)) if (new RegExp(name).test(node.name)) node.material = std(color, 0.6);
-		if (/winter/.test(node.name) || (only && !new RegExp(only).test(node.name)) || (hide && new RegExp(hide).test(node.name))) node.visible = false;
+		if (/winter|^(lamp|person|edge|interior-row3)/.test(node.name) || (only && !new RegExp(only).test(node.name)) || (hide && new RegExp(hide).test(node.name))) node.visible = false;
 	});
 	const camera = new T.PerspectiveCamera(fov, width / height, 0.05, 60);
 	camera.position.set(...from);

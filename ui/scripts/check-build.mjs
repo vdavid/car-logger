@@ -68,7 +68,10 @@ const send = (phase, more = {}, parked = undefined) =>
 	page.evaluate(
 		([phase, more, parked]) => {
 			const now = Date.now();
-			const fast = Object.entries(more).map(([key, num]) => [key, { num, ts: now, tier: 'fast' }]);
+			const fast = Object.entries(more).map(([key, value]) => [
+				key,
+				{ [typeof value === 'number' ? 'num' : 'text']: value, ts: now, tier: 'fast' }
+			]);
 			window.car.receive({
 				now,
 				link: { phase, since: now },
@@ -88,10 +91,10 @@ const send = (phase, more = {}, parked = undefined) =>
 	);
 /** How often the 3D car is drawn in two seconds of steady driving. */
 const driving = { speed_kmh: 60, rpm: 1800, hv_current_a: -30 };
-const draws = async () => {
+const draws = async (more = {}) => {
 	const before = await page.evaluate(() => window.frames3d);
 	for (let i = 0; i < 10; i++) {
-		await send('live', driving);
+		await send('live', { ...driving, ...more });
 		await page.waitForTimeout(200);
 	}
 	return (await page.evaluate(() => window.frames3d)) - before;
@@ -166,6 +169,26 @@ if (!(await page.locator('nav [aria-current]').innerText()).includes('Drive'))
 	problems.push('Setting off doesn’t open Drive');
 await page.waitForTimeout(1500);
 expect('Drive', await draws(), 0, 0);
+// What repeats on the painted car draws while it does, and only then. The first draws are the change itself.
+const repeating = {
+	'turn signal': [{ turn: 'left' }, 8, 32],
+	wipers: [{ wiper_front: 'on' }, 20, 65],
+	'belt reminder': [{ seat_passenger: 'occupied', belt_passenger: 'off' }, 20, 65]
+};
+for (const [what, [values, least, most]] of Object.entries(repeating)) {
+	await draws(values);
+	expect(`Drive, ${what}`, await draws(values), least, most);
+	await draws();
+	expect(`Drive, after the ${what}`, await draws(), 0, 0);
+}
+await draws({ lights: 'high', brake_lights: 'on', window_fl_pct: 50, belt_driver: 'on' });
+expect(
+	'Drive, all lit',
+	await draws({ lights: 'high', brake_lights: 'on', window_fl_pct: 50, belt_driver: 'on' }),
+	0,
+	0
+);
+await draws();
 await open('Energy');
 expect('Energy', await draws(), 20, 75);
 await hide(true);
@@ -210,6 +233,10 @@ if (await has('Service log')) problems.push('An odd answer shows something');
 await page.emulateMedia({ reducedMotion: 'reduce' });
 await open('Energy');
 expect('Energy, reduced motion', await draws(), 0, 1);
+await open('Drive');
+const all = Object.assign({}, ...Object.values(repeating).map(([values]) => values));
+await draws(all);
+expect('Drive, reduced motion', await draws(all), 0, 0);
 const contexts = await page.evaluate(() => window.contexts);
 if (contexts !== 1) problems.push(`${contexts} WebGL contexts`);
 const expected =

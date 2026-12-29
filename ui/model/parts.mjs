@@ -59,7 +59,7 @@ export const carLengthM = 4.615;
 export const bPillarZ = 0.0;
 
 /** The page loads this on a phone too. */
-export const budgetBytes = 4 * 1024 * 1024;
+export const budgetBytes = 2.6 * 1024 * 1024;
 
 /** From the download's license.txt; travels inside the built file, and the page shows it from there. */
 export const credit = {

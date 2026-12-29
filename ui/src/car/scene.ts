@@ -1,6 +1,7 @@
 /**
  * The WebGL half of `CarView.svelte`, behind a dynamic import. It draws a frame only when something changed. The one
- * exception is the glass car while energy flows, at 30 frames a second.
+ * exceptions, at 30 frames a second or less, are energy flowing in the glass car, and on the painted one a turn
+ * signal, wipers, and a belt that reminds.
  */
 import {
 	ACESFilmicToneMapping,
@@ -8,13 +9,16 @@ import {
 	CanvasTexture,
 	Color,
 	DirectionalLight,
+	Group,
 	Mesh,
 	MeshBasicMaterial,
 	MeshPhysicalMaterial,
 	MeshStandardMaterial,
 	PerspectiveCamera,
+	Plane,
 	PlaneGeometry,
 	PMREMGenerator,
+	PointLight,
 	Scene,
 	Vector3,
 	WebGLRenderer,
@@ -24,6 +28,8 @@ import {
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { openings, type Openness, type OpeningNode } from '../logic/doors';
+import { corners, type LivingCar } from '../logic/living';
+import { blink, frameMs, nag, wipe } from '../logic/rhythm';
 import {
 	distance,
 	ease,
@@ -35,6 +41,9 @@ import {
 } from './camera';
 import { anchors, createHybrid, glass, type EnergyPicture, type Hybrid } from './hybrid';
 import type { Anchor } from './labels';
+import { createLamps } from './lamps';
+import { createPeople } from './people';
+import { createPlaces, type Places } from './places';
 import { createPlates } from './plate';
 import modelUrl from '../../model/prius-plus.glb?url';
 
@@ -55,6 +64,10 @@ export interface CarScene {
 	/** `jump` skips the easing. */
 	setView(view: View, jump: boolean): void;
 	setDoors(doors: Record<OpeningNode, Openness>, jump: boolean): void;
+	/** `jump` skips the easing, `still` stops everything that repeats. */
+	setLiving(state: LivingCar, jump: boolean, still: boolean): void;
+	/** The roof comes off, for a look at the seats. */
+	setCabin(open: boolean, jump: boolean): void;
 	/** Black paint, or glass with the hybrid system inside. */
 	setLook(look: Look): void;
 	/** `still` stops the flows from moving. */
@@ -67,9 +80,6 @@ export interface CarScene {
 
 export type Look = 'painted' | 'glass';
 
-/** Milliseconds between two frames of a flow. */
-const flowFrame = 1000 / 30;
-
 interface Options {
 	canvas: HTMLCanvasElement;
 	/** What's on the license plates; '' leaves them blank. */
@@ -80,17 +90,35 @@ interface Options {
 	signal: AbortSignal;
 	/** After each frame that moved the camera, in the glass look: where the lit parts are in the picture. */
 	onmove: (anchors: Anchor[]) => void;
+	/** After each frame that moved the camera or a door, in the painted look. */
+	onplaces: (places: Places) => void;
+	/** Holds everything that repeats at this many seconds in, for stills. */
+	hold?: number;
 }
 
-interface Hinged {
+/** Turns around its hinge: a door, a pane on its curve, a wiper. */
+interface Turning {
 	node: Object3D;
 	axis: Vector3;
 	angle: number;
-	/** Its dark back, and the frame it leaves on the car. Closed, they show as a thin line, so they're hidden. */
-	insides: Object3D[];
 	open: number;
 	goal: number;
 }
+interface Hinged extends Turning {
+	/** Its dark back, and the frame it leaves on the car. Closed, they show as a thin line, so they're hidden. */
+	insides: Object3D[];
+}
+const turnTo = ({ node, axis, angle }: Turning, open: number) =>
+	node.quaternion.setFromAxisAngle(axis, angle * open);
+
+const noLife: LivingCar = {
+	windows: {},
+	lamps: {},
+	turn: 'off',
+	seats: {},
+	wipers: { front: false, rear: false },
+	steering: 0
+};
 
 /** Throws when WebGL isn't available or the model can't be loaded, with nothing left behind. */
 export async function createCarScene(options: Options): Promise<CarScene> {
@@ -116,6 +144,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 
 	try {
 		renderer.toneMapping = ACESFilmicToneMapping;
+		renderer.localClippingEnabled = true;
 		const studio = createStudio(renderer);
 		owned.push(studio);
 		scene.environment = studio.texture;
@@ -133,15 +162,18 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		const glassMaterials = createGlass();
 		owned.push(...Object.values(materials), ...Object.values(glassMaterials));
 		const skins: Skin[] = [];
+		const lampMeshes: Mesh[] = [];
 		gltf.scene.traverse((node) => {
 			if (!(node instanceof Mesh)) return;
 			owned.push(node.geometry, node.material);
+			if (node.name.startsWith('lamp-')) return void lampMeshes.push(node);
+			if (node.name === 'person') return;
 			const kind = kindOf(node);
 			node.material = materials[kind];
 			node.renderOrder = drawOrder[kind] ?? 0;
 			if (/-summer(-|_|$)/.test(node.name)) node.visible = false;
 			// Insides show with their open door only, in the painted car.
-			else if (kind !== 'inner' && kind !== 'opening')
+			else if (kind !== 'inner' && kind !== 'opening' && kind !== 'edge')
 				skins.push(skinOf(node, kind, glassMaterials));
 		});
 		// Only the nearest skin shows: its depth goes in after everything inside, or dozens of sheets add up to fog.
@@ -154,22 +186,33 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		}
 		scene.add(gltf.scene);
 
+		const find = (name: string) => gltf.scene.getObjectByName(name);
+		const turning = (name: string): Turning | undefined => {
+			const node = find(name);
+			const { hinge, openAngle } = node?.userData ?? {};
+			if (!node || !Array.isArray(hinge) || typeof openAngle !== 'number') return;
+			const axis = new Vector3().fromArray(hinge).normalize();
+			return { node, axis, angle: openAngle, open: 0, goal: 0 };
+		};
 		const hinged = new Map<OpeningNode, Hinged>();
 		for (const { node: name } of openings) {
-			const node = gltf.scene.getObjectByName(name);
-			const { hinge, openAngle } = node?.userData ?? {};
-			if (!node || !Array.isArray(hinge) || typeof openAngle !== 'number') continue;
-			hinged.set(name, {
-				node,
-				axis: new Vector3().fromArray(hinge).normalize(),
-				angle: openAngle,
-				insides: [`inner-${name}`, `opening-${name}`]
-					.map((inside) => gltf.scene.getObjectByName(inside))
-					.filter((inside) => inside !== undefined),
-				open: 0,
-				goal: 0
-			});
+			const part = turning(name);
+			const insides = [`inner-${name}`, `opening-${name}`]
+				.map(find)
+				.filter((inside) => inside !== undefined);
+			if (part) hinged.set(name, { ...part, insides });
 		}
+		const panes = corners.map((corner) => ({
+			corner,
+			part: turning(`window-${corner}`),
+			edge: find(`edge-window-${corner}`)
+		}));
+		const wipers = [
+			{ end: 'front', part: turning('wiper-left') },
+			{ end: 'front', part: turning('wiper-right') },
+			{ end: 'rear', part: turning('wiper-rear') }
+		] as const;
+		const thirdRow = [find('interior-row3-l'), find('interior-row3-r')];
 
 		const ground = createGround();
 		owned.push(...ground.owned);
@@ -182,11 +225,39 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		scene.updateMatrixWorld(true);
 		hinged.get('tailgate')?.node.attach(plates.rear);
 
+		const wheels = steerable(gltf.scene);
+		const lamps = createLamps(gltf.scene, lampMeshes);
+		owned.push(lamps);
+		scene.add(lamps.floor);
+		const figure = find('person');
+		const people = figure instanceof Mesh ? createPeople(figure) : undefined;
+		if (people) {
+			owned.push(people);
+			scene.add(people.group);
+		}
+		const placesOf = createPlaces(gltf.scene);
+		// Always there, since a light that comes and goes would rebuild every material.
+		const cabinLight = new PointLight('#ffd2a0', 0, 3.2, 1.6);
+		cabinLight.position.set(0, 1.42, -0.35);
+		scene.add(cabinLight);
+
 		let look: Look = 'painted';
 		let hybrid: Hybrid | undefined;
 		let picture: EnergyPicture = { flows: {}, lit: {}, kw: 0 };
 		let still = false;
 		let floor: string | undefined;
+		let life = noLife;
+		/** Reduced motion: lamps are lit without blinking, and nothing swings. */
+		let calm = false;
+		/** When each of them started, by the page's clock. */
+		const since = { turn: 0, nag: 0, wipe: 0 };
+		/** The seats whose belts remind. */
+		let nagging: string[] = [];
+		let steering = 0;
+		/** 1 with the roof off. */
+		let cut = 0;
+		let cutGoal = 0;
+		const setCut = createCut(materials);
 
 		let view = options.view;
 		let goal = options.view;
@@ -197,10 +268,43 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		let last = 0;
 
 		const pose = () => {
-			for (const { node, axis, angle, insides, open } of hinged.values()) {
-				node.quaternion.setFromAxisAngle(axis, angle * open);
-				for (const inside of insides) inside.visible = open > 0 && look === 'painted';
+			const painted = look === 'painted';
+			for (const part of hinged.values()) {
+				turnTo(part, part.open);
+				// With the roof off, they're what's between a door's skin and its lining.
+				for (const inside of part.insides) inside.visible = (part.open > 0 || cut > 0) && painted;
 			}
+			for (const { part, edge } of panes) {
+				if (part) turnTo(part, part.open);
+				// Closed, it's in its seal, and right down, in the door.
+				if (part && edge) edge.visible = part.open > 0 && part.open < 1 && painted;
+			}
+			for (const wheel of wheels) wheel.rotation.y = (steering * Math.PI) / 180;
+			for (const seat of thirdRow) if (seat) seat.visible = cut > 0 && painted;
+			for (const { part } of wipers) if (part) part.node.visible = cut === 0;
+			setCut(cut);
+			if (people) people.group.visible = painted;
+		};
+		/** Poses what repeats, and says in how many milliseconds it looks different. */
+		const beat = (now: number): number => {
+			const painted = look === 'painted';
+			const runs = painted && !calm;
+			let wait = Infinity;
+			const play = <T extends { next: number }>(rhythm: (ms: number) => T, start: number): T => {
+				const one = rhythm(options.hold === undefined ? now - start : options.hold * 1000);
+				wait = Math.min(wait, one.next);
+				return one;
+			};
+			const signals = life.turn !== 'off';
+			lamps.set(life, signals ? (runs ? play(blink, since.turn).level : 1) : 0, painted);
+			for (const { end, part } of wipers) {
+				if (!part) continue;
+				if (life.wipers[end] && runs && cut === 0) part.open = play(wipe, since.wipe).angle;
+				turnTo(part, part.open);
+			}
+			people?.set(life.seats, nagging.length && runs ? play(nag, since.nag).worn : 0);
+			cabinLight.intensity = life.lamps.cabin && painted ? 2.6 : 0;
+			return options.hold === undefined ? wait : Infinity;
 		};
 		const step = (elapsed: number): boolean => {
 			let moving = false;
@@ -217,6 +321,11 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			away = next(away, distance(goal, size.width, size.height));
 			at = at.map((value, axis) => next(value, (goal.at ?? middle)[axis]));
 			for (const part of hinged.values()) part.open = next(part.open, part.goal);
+			for (const { part } of panes) if (part) part.open = next(part.open, part.goal);
+			for (const { end, part } of wipers)
+				if (part && (!life.wipers[end] || calm || cut > 0)) part.open = next(part.open, 0);
+			steering = next(steering, life.steering);
+			cut = next(cut, cutGoal);
 			return moving;
 		};
 		let moved = true;
@@ -231,6 +340,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			const flowing = glassy && !!hybrid && !still && hybrid.flowing();
 			last = moving || fading || flowing ? now : 0;
 			pose();
+			const beats = beat(now);
 
 			const flat = Math.cos(view.elevation) * away;
 			camera.position.set(
@@ -241,11 +351,17 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			camera.lookAt(at[0], at[1], at[2]);
 			camera.updateMatrixWorld();
 			renderer.render(scene, camera);
-			if (glassy && (moving || moved)) options.onmove(project());
+			if (moving || moved) {
+				if (glassy) options.onmove(project());
+				else options.onplaces(placesOf(camera, size.width, size.height, cutGoal === 1));
+			}
 			moved = moving;
 			if (moving) invalidate();
-			// Drawing on every screen refresh would drain the phone for flows nobody could tell apart.
-			else if (fading || flowing) timer = window.setTimeout(invalidate, flowFrame - 6);
+			else {
+				// Drawing on every screen refresh would drain the phone for movements nobody could tell apart.
+				const wait = Math.min(beats, fading || flowing ? frameMs : Infinity);
+				if (wait < Infinity) timer = window.setTimeout(invalidate, wait - 6);
+			}
 		};
 		const spot = new Vector3();
 		const project = (): Anchor[] =>
@@ -310,6 +426,7 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 					hybrid.set(picture, true);
 				}
 				if (hybrid) hybrid.group.visible = glassy;
+				if (glassy) options.onplaces({});
 				for (const skin of skins) wear(skin, glassy);
 				plates.front.visible = plates.rear.visible = !glassy;
 				paintFloor();
@@ -336,6 +453,30 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				}
 				invalidate();
 			},
+			setLiving(next, jump, stopped) {
+				const now = performance.now();
+				const nags = Object.entries(next.seats).flatMap(([seat, { nags }]) => (nags ? seat : []));
+				// Someone new without a belt starts the reminder again. One less doesn't.
+				if (nags.some((seat) => !nagging.includes(seat))) since.nag = now;
+				nagging = nags;
+				if (life.turn === 'off') since.turn = now;
+				if (!life.wipers.front && !life.wipers.rear) since.wipe = now;
+				life = next;
+				calm = stopped;
+				for (const { corner, part } of panes) {
+					if (!part) continue;
+					part.goal = next.windows[corner] ?? 0;
+					if (jump) part.open = part.goal;
+				}
+				if (jump) steering = next.steering;
+				invalidate();
+			},
+			setCabin(open, jump) {
+				cutGoal = open ? 1 : 0;
+				if (jump) cut = cutGoal;
+				moved = true;
+				invalidate();
+			},
 			turn(dx, dy) {
 				goal = turned(goal, dx, dy);
 				invalidate();
@@ -348,6 +489,47 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 	}
 }
 
+/** Puts each front wheel, tire and all, on an upright axis through its middle. */
+function steerable(car: Object3D): Object3D[] {
+	return ['fl', 'fr'].map((corner) => {
+		const parts = car.children.filter(
+			({ name }) =>
+				/^(tire|brake|rim|chrome|trim|bezel|alloy)-/.test(name) && name.endsWith(`-${corner}`)
+		);
+		const wheel = new Group();
+		wheel.position.set(corner === 'fl' ? 0.74 : -0.74, 0.32, 1.416);
+		car.add(wheel);
+		wheel.updateMatrixWorld(true);
+		for (const part of parts) wheel.attach(part);
+		return wheel;
+	});
+}
+
+/** Cuts the car open above the window line, between the mirrors. 0 leaves it whole, 1 takes the roof off. */
+function createCut(materials: Record<Kind, Material>) {
+	// The window line climbs a little toward the rear.
+	const top = new Plane(new Vector3(0, -1, -0.036).normalize());
+	const inside = 0.735;
+	// Only what's behind all four goes: above, between the sides, and not the hood.
+	const planes = [
+		top,
+		new Plane(new Vector3(1, 0, 0), -inside),
+		new Plane(new Vector3(-1, 0, 0), -inside),
+		new Plane(new Vector3(0, 0, 1), -1.22)
+	];
+	let active = false;
+	return (cut: number) => {
+		top.constant = 1.75 - 0.695 * cut;
+		if (active === cut > 0) return;
+		active = cut > 0;
+		for (const material of Object.values(materials)) {
+			if (material === materials.interior) continue;
+			material.clippingPlanes = active ? planes : null;
+			material.clipIntersection = true;
+		}
+	};
+}
+
 const kinds = [
 	'body',
 	'glass',
@@ -356,13 +538,15 @@ const kinds = [
 	'brake',
 	'tire',
 	'interior',
+	'lining',
 	'chrome',
 	'lens',
 	'bezel',
 	'badge',
 	'trim',
 	'inner',
-	'opening'
+	'opening',
+	'edge'
 ] as const;
 type Kind = (typeof kinds)[number] | 'glassRear' | 'lensRed' | 'lightFront' | 'lightRear';
 
@@ -376,6 +560,7 @@ function kindOf(mesh: Mesh): Kind {
 	if (name.includes('lens-red')) return 'lensRed';
 	if (name.includes('lights-front')) return 'lightFront';
 	if (name.includes('lights-rear')) return 'lightRear';
+	if (name.startsWith('interior-door')) return 'lining';
 	const words = name.split(/[-_]/);
 	return kinds.find((kind) => words[0] === kind) ?? 'trim';
 }
@@ -416,6 +601,7 @@ const glassKinds: Partial<Record<Kind, keyof ReturnType<typeof createGlass>>> = 
 	lensRed: 'redLamp',
 	lightRear: 'redLamp',
 	interior: 'seats',
+	lining: 'seats',
 	tire: 'tire',
 	rim: 'rim',
 	alloy: 'rim',
@@ -423,6 +609,7 @@ const glassKinds: Partial<Record<Kind, keyof ReturnType<typeof createGlass>>> = 
 };
 
 function skinOf(mesh: Mesh, kind: Kind, materials: ReturnType<typeof createGlass>): Skin {
+	// Not the doors' lining, nor the third row, which is folded away unless the roof is off.
 	const name = mesh.name.startsWith('interior-') ? undefined : glassKinds[kind];
 	return {
 		mesh,
@@ -480,8 +667,17 @@ function createMaterials() {
 		inner: new MeshStandardMaterial({ color: '#101113', roughness: 1 }),
 		opening: new MeshStandardMaterial({ color: '#101113', roughness: 1 }),
 		interior: new MeshStandardMaterial({ color: '#4b4843', roughness: 1 }),
-		// Not lit: nothing tells us whether the lights are on.
-		lightFront: new MeshStandardMaterial({ color: '#d8dfe4', roughness: 0.25 }),
+		// Cut glass is bright along its edge.
+		edge: new MeshStandardMaterial({
+			color: '#a9c0bd',
+			roughness: 0.3,
+			emissive: '#8fb0ac',
+			emissiveIntensity: 0.35
+		}),
+		// The cabin's walls and roof: like the seats, but they go when the roof does.
+		lining: new MeshStandardMaterial({ color: '#4b4843', roughness: 1 }),
+		// Unlit lamps. `lamps.ts` lays the light over them.
+		lightFront: new MeshStandardMaterial({ color: '#62696e', roughness: 0.3 }),
 		lightRear: new MeshStandardMaterial({ color: '#8f1015', roughness: 0.3 })
 	} satisfies Record<Kind, unknown>;
 }
