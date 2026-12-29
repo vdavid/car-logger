@@ -8,6 +8,8 @@
 		type ServiceEntry
 	} from '../logic/crm';
 	import { number } from '../logic/format';
+	import { kindIcon } from '../logic/icons';
+	import Icon from './Icon.svelte';
 	import Heading from './Heading.svelte';
 	import More from './More.svelte';
 
@@ -30,7 +32,8 @@
 		{#each shown as entry, i (i)}
 			{const comment = $derived(entry.comment && commentText(entry.comment))}
 			{const cut = $derived(!!comment && isLong(comment) && !whole.includes(i))}
-			<li>
+			<li class="marked">
+				<Icon name={kindIcon(entry.category)} />
 				<b>{categoryName(entry.category)}</b>
 				{#if entry.cost !== undefined}<span>{costText(entry.cost, entry.currency)}</span>{/if}
 				<p>{[entry.on, kmText(entry)].filter(Boolean).join(', ')}</p>

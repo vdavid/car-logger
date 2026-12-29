@@ -122,7 +122,6 @@ if (drawn) problems.push(`${drawn} draws on a still car`);
 if (!before) problems.push('Nothing was drawn');
 await page.getByRole('button', { name: 'Settings' }).click();
 const settings = await page.locator('dialog').innerText();
-if (!settings.includes('CC BY 4.0')) problems.push('No credit in the settings');
 if (!/Software\s+0\.4\.0/.test(settings)) problems.push('No version');
 if (process.argv[2]) await page.screenshot({ path: process.argv[2] });
 for (const name of ['Send now', 'Allow it', 'Turn it on', 'Text log', 'Stop logging'])
@@ -141,6 +140,18 @@ for (const leave of [back, () => page.getByRole('button', { name: 'Back' }).clic
 	if ((await dialogs.count()) !== 1)
 		problems.push('Back doesn’t lead from Software to the settings');
 }
+// CC BY asks for the 3D car's credit, and most of the others for their license's text.
+await page.getByRole('button', { name: 'Acknowledgements' }).click();
+const thanks = await dialogs.last().innerText();
+for (const text of ['Nieve5677', 'CC BY 4.0', 'Tabler Icons', 'Pictogrammers', 'OBDb'])
+	if (!thanks.includes(text)) problems.push(`Not in the acknowledgements: ${text}`);
+await page.getByRole('button', { name: 'SIL Open Font License' }).click();
+if (!(await dialogs.last().innerText()).includes('PERMISSION & CONDITIONS'))
+	problems.push('No license text in the acknowledgements');
+await back();
+await page.waitForTimeout(100);
+if ((await dialogs.count()) !== 1)
+	problems.push('Back doesn’t lead from the acknowledgements to the settings');
 await back();
 if (await dialogs.count()) problems.push('Back leaves the settings open');
 const calls = await page.evaluate(() => window.calls.join(', '));

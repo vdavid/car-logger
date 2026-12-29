@@ -83,35 +83,47 @@
 			{#if canLookInside}
 				<Segments
 					options={[
-						{ value: 'outside', label: 'Outside' },
-						{ value: 'inside', label: 'Inside' }
+						{ value: 'outside', label: 'Outside', icon: 'car' },
+						{ value: 'inside', label: 'Inside', icon: 'armchair-2' }
 					]}
 					chosen={inside ? 'inside' : 'outside'}
 					onchoose={(side) => (inside = side === 'inside')}
 				/>
 			{/if}
 			{#if within}
-				<dl class={['tiles', { under: canLookInside }]}>
-					<Tile label="Cabin" reading={live.get('cabin_c')} unit="°C" />
-					<Tile label="Set to" reading={live.get('set_c')} unit="°C" decimals={1} />
+				<dl class={['tiles', 'within', { under: canLookInside }]}>
+					<Tile label="Cabin" icon="armchair-2" reading={live.get('cabin_c')} unit="°C" />
+					<Tile
+						label="Set to"
+						icon="adjustments"
+						reading={live.get('set_c')}
+						unit="°C"
+						decimals={1}
+					/>
 					<Tile
 						label="Fan"
+						icon="car-fan"
 						reading={fan}
 						value={fan.kind !== 'missing' && fan.num === 0 ? 'Off' : undefined}
 					/>
-					<Tile label="A/C" reading={live.get('ac_w')} unit="W" />
+					<Tile label="A/C" icon="snowflake" reading={live.get('ac_w')} unit="W" />
 					{#each frontSeats as { key, place, name } (key)}
-						{#if !placed(place)}<Tile label={name} reading={seats[key]} unit="°C" />{/if}
+						{#if !placed(place)}<Tile
+								label={name}
+								icon="car-seat-heater"
+								reading={seats[key]}
+								unit="°C"
+							/>{/if}
 					{/each}
 				</dl>
 			{:else}
 				<dl class={['tiles', { under: canLookInside }]}>
-					<Tile label="Outside" reading={live.get('outside_c')} unit="°C" />
+					<Tile label="Outside" icon="temperature" reading={live.get('outside_c')} unit="°C" />
 					{#if !canLookInside}
-						<Tile label="Cabin" reading={live.get('cabin_c')} unit="°C" />
+						<Tile label="Cabin" icon="armchair-2" reading={live.get('cabin_c')} unit="°C" />
 					{/if}
-					<Tile label="Battery" reading={live.get('hv_soc_pct')} unit="%" />
-					<Tile label="Fuel" reading={live.get('fuel_pct')} unit="%" />
+					<Tile label="Battery" icon="battery-3" reading={live.get('hv_soc_pct')} unit="%" />
+					<Tile label="Fuel" icon="gas-station" reading={live.get('fuel_pct')} unit="%" />
 				</dl>
 				{#if wheelsPlaced}
 					{#if tireAge}<p class="tire-age">Tires read {ago(tireAge)}</p>{/if}
@@ -205,6 +217,10 @@
 			grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
 			gap: 12px 20px;
 			padding: 14px 0;
+		}
+		/* “Passenger’s seat” is long. */
+		.within {
+			grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
 		}
 		.tires {
 			grid-template-columns: 1fr 1fr;

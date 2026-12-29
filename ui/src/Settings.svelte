@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { CarState, Crm } from './bridge';
-	import type { ModelCredit } from './car/scene';
 	import * as format from './logic/format';
 	import { autoStartLine, locationLine, screenFor } from './logic/screen';
 	import Switch from './Switch.svelte';
+	import Icon from './ui/Icon.svelte';
 	import Sheet from './ui/Sheet.svelte';
 
 	interface Props {
@@ -13,11 +13,11 @@
 		now: number;
 		/** On the road, the buttons that ask for something are gone. */
 		driving: boolean;
-		credit: ModelCredit | null;
 		onsoftware: () => void;
+		onacknowledgements: () => void;
 		onclose: () => void;
 	}
-	let { car, crm, now, driving, credit, onsoftware, onclose }: Props = $props();
+	let { car, crm, now, driving, onsoftware, onacknowledgements, onclose }: Props = $props();
 
 	const native = window.CarNative;
 	const phase = $derived(car?.link.phase);
@@ -30,7 +30,8 @@
 <Sheet title="Settings" {onclose}>
 	<div class="columns">
 		<div>
-			<section>
+			<section class="marked">
+				<Icon name="bluetooth" />
 				<div class="words">
 					<h3>Car</h3>
 					<p>{screenFor(phase, driving).status}</p>
@@ -41,7 +42,8 @@
 				{/if}
 			</section>
 
-			<section>
+			<section class="marked">
+				<Icon name="cloud-up" />
 				<div class="words">
 					<h3>Upload</h3>
 					<p>{car?.upload.sending ? 'Sending now' : (upload?.main ?? format.dash)}</p>
@@ -57,7 +59,8 @@
 				{/if}
 			</section>
 
-			<section>
+			<section class="marked">
+				<Icon name="power" />
 				<div class="words">
 					<h3>Starting by itself</h3>
 					<p>{autoStart.text}</p>
@@ -67,7 +70,8 @@
 				{/if}
 			</section>
 
-			<section>
+			<section class="marked">
+				<Icon name="map-pin" />
 				<div class="words">
 					<h3>Parking spot</h3>
 					<p>{location.text}</p>
@@ -78,7 +82,8 @@
 			</section>
 
 			{#if crm}
-				<section>
+				<section class="marked">
+					<Icon name="tool" />
 					<div class="words">
 						<h3>Maintenance and costs</h3>
 						<p>
@@ -96,12 +101,14 @@
 			{#if car}
 				<Switch
 					label="Keep the screen on"
+					icon="sun"
 					note="While the car is on"
 					on={car.settings.keepScreenOn}
 					onchange={(on) => native?.saveSetting('keepScreenOn', on)}
 				/>
 				<Switch
 					label="Listen to the car"
+					icon="ear"
 					note={car.settings.learnDoors && car.learningPaused
 						? 'Something went wrong. The next try is on your next drive.'
 						: 'For road signs, doors, and gears. It sends nothing.'}
@@ -113,6 +120,7 @@
 				{const blocked = $derived(car.settings.iconDot && car.canShowDot === false)}
 				<Switch
 					label="Dot on the app’s icon"
+					icon="bell"
 					note={blocked
 						? 'This needs notifications with dots, and the phone doesn’t allow them for this app.'
 						: 'When maintenance is overdue'}
@@ -124,22 +132,18 @@
 				{/if}
 			{/if}
 			{#if !driving}
-				<button class="row" onclick={() => native?.openLog()}>
+				<button class="row marked" onclick={() => native?.openLog()}>
+					<Icon name="file-text" />
 					Text log
-					<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-						<path d="M9 5l7 7-7 7" />
-					</svg>
+					<Icon name="chevron-right" />
 				</button>
 			{/if}
 			{#if car}
-				<button class="row" disabled={driving} onclick={onsoftware}>
+				<button class="row marked" disabled={driving} onclick={onsoftware}>
+					<Icon name="versions" />
 					Software
 					<span class="version">{car.app.version}</span>
-					{#if !driving}
-						<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-							<path d="M9 5l7 7-7 7" />
-						</svg>
-					{/if}
+					{#if !driving}<Icon name="chevron-right" />{/if}
 				</button>
 			{/if}
 		</div>
@@ -152,14 +156,15 @@
 				generator and the motor.
 			</p>
 		</div>
-		<div class="credit">
-			{#if credit}
-				<p>
-					3D model: “{credit.title}” by {credit.author}, {credit.license}. Changes: {credit.changes}.
-					{credit.source}
-				</p>
-			{/if}
-		</div>
+		{#if !driving}
+			<div>
+				<button class="row marked last" onclick={onacknowledgements}>
+					<Icon name="heart-handshake" />
+					Acknowledgements
+					<Icon name="chevron-right" />
+				</button>
+			</div>
+		{/if}
 	</div>
 </Sheet>
 
@@ -170,14 +175,8 @@
 		font-size: 15px;
 		font-weight: 400;
 	}
-	svg {
-		fill: none;
-		stroke: currentcolor;
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-	}
 	section {
+		--icon-top: calc(50% - 11px);
 		display: flex;
 		align-items: center;
 		gap: 20px;
@@ -206,6 +205,7 @@
 		color: var(--old);
 	}
 	.row {
+		--icon-top: calc(50% - 11px);
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -222,24 +222,17 @@
 		margin-left: auto;
 		color: var(--quiet);
 	}
-	.row svg {
-		stroke: var(--quiet);
+	.last {
+		color: var(--quiet);
 	}
 	.about {
 		display: grid;
 		align-content: start;
 		gap: 10px;
-		padding: 16px 0 0;
+		padding: 16px 0;
 		border-top: 1px solid var(--line);
 		color: var(--quiet);
 		font-size: 15px;
-	}
-	.credit {
-		padding-top: 10px;
-		color: var(--quiet);
-		font-size: 15px;
-		overflow-wrap: anywhere;
-		user-select: text;
 	}
 
 	@media (orientation: landscape) {
@@ -247,10 +240,6 @@
 			display: grid;
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			column-gap: 40px;
-		}
-		.credit {
-			padding-top: 16px;
-			border-top: 1px solid var(--line);
 		}
 	}
 </style>

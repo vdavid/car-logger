@@ -1,14 +1,15 @@
 /** Temperatures of the parts in Energy's glass car, for the names there. */
 
+import type { IconName } from './icons';
 import type { Reading } from './reading';
 import { number } from './format';
 
 /** `part` is the part's name in the picture (`anchors` in `car/hybrid.ts`). */
-export const partTemperatures = [
-	{ key: 'hv_battery_c', part: 'Battery' },
-	{ key: 'inverter_c', part: 'Inverter' },
-	{ key: 'mg2_c', part: 'Motor' },
-	{ key: 'mg1_c', part: 'Generator' }
+export const partTemperatures: { key: string; part: string; icon: IconName }[] = [
+	{ key: 'hv_battery_c', part: 'Battery', icon: 'battery-3' },
+	{ key: 'inverter_c', part: 'Inverter', icon: 'cpu' },
+	{ key: 'mg2_c', part: 'Motor', icon: 'circuit-motor' },
+	{ key: 'mg1_c', part: 'Generator', icon: 'circuit-generator' }
 ];
 
 /** Live ones only. The picture has no room for an age, so an old one keeps its tile. */

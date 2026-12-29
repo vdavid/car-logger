@@ -52,21 +52,23 @@
 				{#if known}<PowerBar {power} />{/if}
 			</section>
 			<dl>
-				<Tile label="Charge" reading={live.get('hv_soc_pct')} unit="%" />
+				<Tile label="Charge" icon="battery-3" reading={live.get('hv_soc_pct')} unit="%" />
 				<Tile
 					label="Engine"
+					icon="engine"
 					reading={rpm}
 					value={rpm.kind !== 'missing' && rpm.num ? number(Math.round(rpm.num / 10) * 10) : 'Off'}
 					unit={turning ? 'rpm' : undefined}
 				/>
 				<Tile
 					label="Coolant"
+					icon="temperature"
 					reading={coolant}
 					unit="°C"
 					warn={coolant.kind !== 'missing' && (coolant.num ?? 0) >= hotCoolant}
 				/>
-				{#each temperatures as { key, part } (key)}
-					<Tile label={part} reading={live.get(key)} unit="°C" />
+				{#each temperatures as { key, part, icon } (key)}
+					<Tile label={part} {icon} reading={live.get(key)} unit="°C" />
 				{/each}
 			</dl>
 		{/if}

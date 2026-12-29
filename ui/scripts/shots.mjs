@@ -1,5 +1,5 @@
 // Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [shot ...]`.
-// A shot is `scene@screen+action`: without `@screen` the app picks it. Actions: `settings` opens them, `software` opens their Software page, `tap` taps the car
+// A shot is `scene@screen+action`: without `@screen` the app picks it. Actions: `settings` opens them, `software` opens their Software page, `thanks` their Acknowledgements (`license`: with one license's text), `tap` taps the car
 // (Energy's close-up), `first` opens the newest trip that ended, `fuel` switches Trips to Fuel, `costs` opens its cost per km (`costtires`, `costparking`: with that part unfolded, `costyears`: at the end), `rest` unfolds Service's other maintenance, `log` shows the
 // whole service log, `inside` switches Car to its inside, and `readings` opens All readings, `row` with one row and one group's raw answers unfolded, `find` with a search.
 import { mkdirSync } from 'node:fs';
@@ -24,7 +24,7 @@ const all = [
 	'city@drive motorway fault fault@service link-lost link-lost@energy stale-values everything everything@energy open-tailgate open-all',
 	'energy-standing@energy energy-electric@energy energy-engine@energy energy-engine-charging@energy energy-both@energy',
 	'energy-braking@energy energy-coasting@energy energy-warming-up@energy energy-standing-charging@energy energy-stale@energy',
-	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-driving+settings settings-trouble+settings',
+	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-parked+thanks real-parked+license real-driving+settings settings-trouble+settings',
 	'crm-due@service crm-due@service+rest crm-fine@service crm-long@service+log crm-quiet@service+log crm-old@service crm-old@trips+fuel crm-due@trips crm-due@trips+fuel crm-due@trips+costs crm-due@trips+costtires crm-due@trips+costparking crm-due@trips+costyears',
 	'living-parked living-parked+inside living-open living-open+inside living-window living-old-tires living-parked@energy road-left road-lamps road-belt road-belts',
 	'sign-limit sign-over sign-all sign-no-overtaking',
@@ -64,9 +64,12 @@ for (const [shape, width, height] of [
 		} else await page.waitForSelector('main > *');
 		// A blinking arrow could be caught while it's dark.
 		await page.addStyleTag({ content: '.arrow { animation: none !important }' });
-		if (action === 'settings' || action === 'software')
+		if (['settings', 'software', 'thanks', 'license'].includes(action))
 			await page.getByRole('button', { name: 'Settings' }).click();
 		if (action === 'software') await page.getByRole('button', { name: 'Software' }).click();
+		if (action === 'thanks' || action === 'license')
+			await page.getByRole('button', { name: 'Acknowledgements' }).click();
+		if (action === 'license') await page.getByRole('button', { name: 'MIT' }).first().click();
 		if (action === 'first') await page.locator('.trip').first().click();
 		if (action === 'fuel') await page.getByRole('button', { name: 'Fuel', exact: true }).click();
 		if (action?.startsWith('cost')) {

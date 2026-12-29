@@ -17,12 +17,10 @@
 	<header>
 		<form method="dialog">
 			{#if back}
-				<button class="back" aria-label="Back"><Icon name="back" /></button>
+				<button class="back" aria-label="Back"><Icon name="chevron-left" size={28} /></button>
 			{:else}
 				<button class="close" aria-label="Close">
-					<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
-						<path d="M5 5l14 14M19 5L5 19" />
-					</svg>
+					<Icon name="x" size={28} />
 				</button>
 			{/if}
 		</form>
@@ -73,12 +71,5 @@
 	form:has(.close) {
 		order: 1;
 		margin: 0 -16px 0 auto;
-	}
-	svg {
-		fill: none;
-		stroke: currentcolor;
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 </style>

@@ -69,6 +69,19 @@ button {
 	font: inherit;
 	font-weight: 600;
 }
+/* A row with an icon at the left of its first line. */
+.marked {
+	position: relative;
+	padding-left: 36px !important;
+}
+.marked > .icon {
+	color: var(--quiet);
+}
+.marked > .icon:first-child {
+	position: absolute;
+	top: var(--icon-top, 16px);
+	left: 0;
+}
 .old {
 	color: var(--old) !important;
 }

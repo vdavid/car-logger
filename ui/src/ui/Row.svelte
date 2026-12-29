@@ -1,18 +1,22 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import type { IconName } from '../logic/icons';
+	import Icon from './Icon.svelte';
 
 	interface Props {
 		label: string;
+		icon?: IconName;
 		value: string;
 		note?: string | Snippet;
 		old?: boolean;
 		warn?: boolean;
 		children?: Snippet;
 	}
-	let { label, value, note, old = false, warn = false, children }: Props = $props();
+	let { label, icon, value, note, old = false, warn = false, children }: Props = $props();
 </script>
 
-<div class="row">
+<div class={['row', { marked: icon }]}>
+	{#if icon}<Icon name={icon} />{/if}
 	<dt>{label}</dt>
 	<dd class={{ old, warn }}>{value}</dd>
 	{#if note}

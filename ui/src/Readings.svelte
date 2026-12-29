@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { Live } from './live.svelte';
+	import { groupIcon } from './logic/icons';
 	import { columnsOf, rawLine, readingsOf } from './logic/readings';
+	import Icon from './ui/Icon.svelte';
 	import More from './ui/More.svelte';
 	import Sheet from './ui/Sheet.svelte';
 
@@ -45,7 +47,7 @@
 			<div>
 				{#each column as group (group.name)}
 					<section>
-						<h3>{group.name}</h3>
+						<h3><i><Icon name={groupIcon(group.name)} /></i>{group.name}</h3>
 						{#each group.rows as row (row.key)}
 							<button
 								class="row"
@@ -118,9 +120,15 @@
 		padding-top: 26px;
 	}
 	h3 {
+		display: flex;
+		align-items: center;
+		gap: 12px;
 		padding-bottom: 8px;
 		font-size: 22px;
 		font-weight: 600;
+	}
+	i {
+		color: var(--quiet);
 	}
 	.row {
 		display: grid;
