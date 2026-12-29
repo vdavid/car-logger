@@ -107,6 +107,20 @@ interface Hinged extends Turning {
 const turnTo = ({ node, axis, angle }: Turning, open: number) =>
 	node.quaternion.setFromAxisAngle(axis, angle * open);
 
+/** Folds one of the model's seats, 0 upright to 1 flat: its back turns and sinks, its cushion and headrest shift. */
+function folding(seat: Object3D) {
+	const parts: ((t: number) => void)[] = [];
+	seat.traverse((node) => {
+		const { hinge, openAngle, move } = node.userData;
+		const axis = Array.isArray(hinge) && new Vector3().fromArray(hinge);
+		const way = Array.isArray(move) && new Vector3().fromArray(move);
+		const from = node.position.clone();
+		if (axis) parts.push((t) => node.quaternion.setFromAxisAngle(axis, openAngle * t));
+		if (way) parts.push((t) => node.position.copy(from).addScaledVector(way, t));
+	});
+	return (t: number) => parts.forEach((part) => part(t));
+}
+
 const noLife: LivingCar = {
 	windows: {},
 	lamps: {},
@@ -159,8 +173,18 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		owned.push(...Object.values(materials), ...Object.values(glassMaterials));
 		const skins: Skin[] = [];
 		const lampMeshes: Mesh[] = [];
+		// The workshop's parts bring their own colors, and cost nothing until something shows their group.
+		const workshop = new Map<string, Object3D>();
+		const ours = new Set<Object3D>();
+		gltf.scene.traverse((node) => {
+			if (!node.userData.workshop) return;
+			workshop.set(node.name, node);
+			node.visible = false;
+			node.traverse((part) => ours.add(part));
+		});
 		gltf.scene.traverse((node) => {
 			if (!(node instanceof Mesh)) return;
+			if (ours.has(node)) return void owned.push(node.geometry, node.material);
 			owned.push(node.geometry, node.material);
 			if (node.name.startsWith('lamp-')) return void lampMeshes.push(node);
 			if (node.name === 'person') return;
@@ -208,7 +232,9 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			{ end: 'front', part: turning('wiper-right') },
 			{ end: 'rear', part: turning('wiper-rear') }
 		] as const;
-		const thirdRow = [find('interior-row3-l'), find('interior-row3-r')];
+		const thirdRow = [find('seat-3l'), find('seat-3r')].map((seat) => (seat ? folding(seat) : undefined));
+
+		const bay = ['workshop-bay', 'workshop-cowl'].map((name) => workshop.get(name));
 
 		const ground = createGround();
 		owned.push(...ground.owned);
@@ -276,13 +302,16 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 				// With the roof off, they're what's between a door's skin and its lining.
 				for (const inside of part.insides) inside.visible = (part.open > 0 || cut > 0) && painted;
 			}
+			const bayOpen = painted && (hinged.get('hood')?.open ?? 0) > 0;
+			for (const group of bay) if (group) group.visible = bayOpen;
 			for (const { part, edge } of panes) {
 				if (part) turnTo(part, part.open);
 				// Closed, it's in its seal, and right down, in the door.
 				if (part && edge) edge.visible = part.open > 0 && part.open < 1 && painted;
 			}
 			for (const wheel of wheels) wheel.rotation.y = (steering * Math.PI) / 180;
-			for (const seat of thirdRow) if (seat) seat.visible = cut > 0 && painted;
+			// It's folded into the boot floor, and only stands up to show who could sit there.
+			for (const fold of thirdRow) fold?.(1 - cut);
 			for (const { part } of wipers) if (part) part.node.visible = cut === 0;
 			setCut(cut);
 			if (people) people.group.visible = painted;
@@ -526,7 +555,7 @@ function steerable(car: Object3D): Object3D[] {
 	return ['fl', 'fr'].map((corner) => {
 		const parts = car.children.filter(
 			({ name }) =>
-				/^(tire|brake|rim|chrome|trim|bezel|alloy)-/.test(name) && name.endsWith(`-${corner}`)
+				name === `wheel-${corner}` || name === `brake-${corner}`
 		);
 		const wheel = new Group();
 		wheel.position.set(corner === 'fl' ? 0.74 : -0.74, 0.32, 1.416);
@@ -641,8 +670,10 @@ const glassKinds: Partial<Record<Kind, keyof ReturnType<typeof createGlass>>> = 
 };
 
 function skinOf(mesh: Mesh, kind: Kind, materials: ReturnType<typeof createGlass>): Skin {
-	// Not the doors' lining, nor the third row, which is folded away unless the roof is off.
-	const name = mesh.name.startsWith('interior-') ? undefined : glassKinds[kind];
+	// Not the doors' lining, nor the third row, which is folded away.
+	const name = /^interior-(door|(seat|back|headrest)-3)/.test(mesh.name)
+		? undefined
+		: glassKinds[kind];
 	return {
 		mesh,
 		painted: mesh.material as Material,

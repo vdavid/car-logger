@@ -15,11 +15,11 @@ import { seats, type LivingCar, type Seat, type SeatState } from '../logic/livin
 export const places: Record<Seat, { at: [number, number, number]; size: number }> = {
 	driver: { at: [0.374, 0.59, 0.13], size: 1 },
 	passenger: { at: [-0.374, 0.59, 0.13], size: 1 },
-	'2l': { at: [0.4, 0.645, -0.88], size: 0.94 },
-	'2c': { at: [0, 0.69, -0.86], size: 0.9 },
-	'2r': { at: [-0.4, 0.645, -0.88], size: 0.94 },
-	'3l': { at: [0.33, 0.62, -1.68], size: 0.82 },
-	'3r': { at: [-0.33, 0.62, -1.68], size: 0.82 }
+	'2l': { at: [0.435, 0.65, -0.885], size: 0.94 },
+	'2c': { at: [0, 0.645, -0.885], size: 0.9 },
+	'2r': { at: [-0.435, 0.65, -0.885], size: 0.94 },
+	'3l': { at: [0.255, 0.68, -1.53], size: 0.82 },
+	'3r': { at: [-0.255, 0.68, -1.53], size: 0.82 }
 };
 
 const halfWidth = 0.021;

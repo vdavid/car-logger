@@ -10,15 +10,18 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { meshopt } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
-import { bounds, concat, smoothNormals, splitByPiece, transform, weld } from './geometry.mjs';
+import { bounds, clip, concat, smoothNormals, splitByPiece, transform, weld } from './geometry.mjs';
 import { doors, setLooser } from './doors.mjs';
 import { facelift } from './facelift.mjs';
-import { lampPatches, paneEdge, paneTravel, shortLamps, thirdRow, thirdRowSeat, wipers } from './living.mjs';
+import { fogLens, lampPatches, paneEdge, paneTravel, plateLamps, shortLamps, wipers } from './living.mjs';
 import { readObj } from './obj.mjs';
 import { belt, person } from './person.mjs';
 import { bPillarZ, budgetBytes, carLengthM, credit, maxErrorMm, ownRimErrorMm, rules } from './parts.mjs';
 import { rims } from './rims.mjs';
+import { bootTrim, seats, withoutBench, withoutTub } from './seats.mjs';
+import { box, put } from './shapes.mjs';
 import { moved } from './solid.mjs';
+import { flap, flapHole, materials, valve, workshop } from './workshop.mjs';
 
 const { values, positionals } = parseArgs({
 	allowPositionals: true,
@@ -120,7 +123,7 @@ async function build(found) {
 	const { pieces: changed, repeated } = values.original ? { pieces: placed, repeated: [] } : rims(shortLamps(facelift(placed)));
 	const living = !values.closed && !values.original;
 	const lamps = living ? lampPatches(changed) : [];
-	const seat = living ? simplify(weld(thirdRowSeat(changed)), 4) : null;
+	const redFilm = living ? fogLens(changed) : null;
 	const { rest, found: swinging } = living ? wipers(changed) : { rest: changed, found: [] };
 	for (const { part, split, mesh } of rest) {
 		if (mesh.indices.length === 0) continue;
@@ -146,23 +149,72 @@ async function build(found) {
 	);
 	setLooser((mesh) => simplify(mesh, 3, ['LockBorder']));
 	const { fixed, open } = values.closed ? { fixed: simplified, open: [] } : doors(simplified);
+	if (living) {
+		const { boot, sill } = bootTrim();
+		fixed.set('interior', withoutBench(fixed.get('interior')));
+		fixed.set('lining', weld(concat([withoutTub(fixed.get('lining')), boot])));
+		// The flat sheet under the whole car: its front is the engine's cover, the rest hides what's under the cabin.
+		const under = clip(fixed.get('trim'), [[0, 1, 0, 0.235], [1, 0, 0, 0.6], [-1, 0, 0, 0.6], [0, 0, -1, 1.95]]);
+		const cover = clip(under.inside, [[0, 0, -1, -1.36], [0, 0, 1, 2.14]]);
+		fixed.set('trim', concat([weld(under.outside), sill]));
+		const [x0, x1, z0, z1] = flapHole;
+		fixed.set('under-cover', weld(clip(cover.inside, [[-1, 0, 0, -x0], [1, 0, 0, x1], [0, 0, -1, -z0], [0, 0, 1, z1]]).outside));
+		fixed.set('trim-floor', weld(cover.outside));
+		fixed.set('lens-red', concat([fixed.get('lens-red'), redFilm]));
+	}
 	const byName = ([a], [b]) => a.localeCompare(b);
-	for (const [name, mesh] of [...fixed].sort(byName)) scene.addChild(document.createNode(name).setMesh(write(name, mesh)));
+	// The guides point at a wheel, the dashboard, or the windshield as a whole, by a name of its own.
+	const wheel = living ? wheelNodes(document, scene) : null;
+	let tire;
+	let cover;
+	for (const [name, mesh] of [...fixed].sort(byName)) {
+		const corner = /^tire-(..)$/.exec(name)?.[1];
+		if (wheel && corner) {
+			// The source's four tires are the same one, so it's in the file once, and mirrored on the right.
+			tire ??= write('tire', moved(simplified.get('tire-fl'), (p) => p.map((value, k) => value - wheel.fl.center[k])));
+			wheel[corner].node.addChild(document.createNode(name).setMesh(tire).setScale([corner[1] === 'l' ? 1 : -1, 1, 1]));
+		}
+		else if (living && name === 'interior') apart(name, mesh, 'dashboard', ({ max }) => max[2] > 1.2);
+		else if (living && name === 'glass-front') apart(name, mesh, 'windshield', ({ min, max }) => min[0] < 0 && max[0] > 0, 'glass-windshield');
+		else if (name === 'under-cover') scene.addChild((cover = document.createNode(name).setExtras({ out: [0, -0.4, 0] })).addChild(document.createNode(`trim-${name}`).setMesh(write(`trim-${name}`, mesh))));
+		else scene.addChild(document.createNode(name).setMesh(write(name, mesh)));
+	}
+	/** Puts the sheets that `ours` picks into a node of their own, `<rule>-<part>` in it, so their material stays. */
+	function apart(name, mesh, part, ours, child = `${name}-${part}`) {
+		const sheets = [...splitByPiece(mesh, (_, id) => id).values()].map(weld);
+		const { yes = [], no = [] } = Object.groupBy(sheets, (sheet) => (ours(bounds([sheet])) ? 'yes' : 'no'));
+		if (!yes.length || !no.length) throw new Error(`${part}: found ${yes.length} sheets in ${name}, and ${no.length} others`);
+		scene.addChild(document.createNode(name).setMesh(write(name, concat(no))));
+		scene.addChild(document.createNode(part).addChild(document.createNode(child).setMesh(write(child, concat(yes)))));
+	}
 	const from = (mesh, origin) => moved(mesh, (p) => p.map((value, k) => value - origin[k]));
 	const lampNode = ({ name, shape, mesh }, origin) => document.createNode(name).setExtras({ shape }).setMesh(write(name, from(mesh, origin)));
-	for (const lamp of lamps.filter(({ node }) => !node)) scene.addChild(lampNode(lamp, [0, 0, 0]));
-	for (const { name, origin, hinge, openAngle, mesh } of swinging)
-		scene.addChild(
-			document
-				.createNode(name)
-				.setTranslation(origin)
-				.setExtras({ hinge, openAngle })
-				.addChild(document.createNode(`trim-${name}`).setMesh(write(`trim-${name}`, simplify(weld(from(mesh, origin)), 1))))
-		);
-	if (seat) {
-		const shared = write('interior-row3', seat);
-		for (const [letter, side] of [['l', 1], ['r', -1]])
-			scene.addChild(document.createNode(`interior-row3-${letter}`).setMesh(shared).setTranslation([thirdRow.at[0] * side, ...thirdRow.at.slice(1)]));
+	for (const [end, name] of [[1, 'lamps-front'], [-1, 'lamps-rear']]) {
+		const group = document.createNode(name);
+		for (const lamp of lamps.filter(({ node, mesh }) => !node && mesh.positions[2] * end > 0)) group.addChild(lampNode(lamp, [0, 0, 0]));
+		if (group.listChildren().length) scene.addChild(group);
+	}
+	const swings = ({ name, origin, hinge, openAngle, mesh }, parent) =>
+		document
+			.createNode(name)
+			.setTranslation(origin.map((value, k) => value - parent[k]))
+			.setExtras({ hinge, openAngle })
+			.addChild(document.createNode(`trim-${name}`).setMesh(write(`trim-${name}`, simplify(weld(from(mesh, origin)), 1))));
+	const onGate = ({ name }) => name === 'wiper-rear';
+	for (const wiper of swinging.filter((one) => !onGate(one))) scene.addChild(swings(wiper, [0, 0, 0]));
+	if (living) {
+		const shared = new Map();
+		const once = (name, mesh) => shared.get(mesh) ?? shared.set(mesh, write(name, mesh)).get(mesh);
+		for (const { name, row, origin, extras, base, back, headrest } of seats()) {
+			const part = (one, mesh) => document.createNode(one.name).setExtras(one.extras).setMesh(mesh);
+			const hinged = document
+				.createNode(back.name)
+				.setTranslation(back.origin)
+				.setExtras(back.extras)
+				.addChild(document.createNode(back.child).setMesh(once(`interior-row${row}-back`, back.mesh)))
+				.addChild(part(headrest, once(`interior-row${row}-headrest`, headrest.mesh)));
+			scene.addChild(document.createNode(name).setTranslation(origin).setExtras(extras).addChild(part(base, once(`interior-row${row}-seat`, base.mesh))).addChild(hinged));
+		}
 	}
 	// One person for all seats; the app puts copies where someone sits.
 	if (living) scene.addChild(document.createNode('person').setExtras(belt()).setMesh(write('person', simplify(weld(person()), 1.2))));
@@ -180,14 +232,23 @@ async function build(found) {
 				door.addChild(node);
 			} else door.addChild(document.createNode(child).setMesh(write(child, from(mesh, origin))));
 		}
+		if (living && name === 'tailgate') {
+			const mesh = concat(plateLamps.map((at) => put(box([0.045, 0.01, 0.014], 0.003), at.map((value, k) => value - origin[k]))));
+			door.addChild(document.createNode('lamps-plate').addChild(document.createNode('lens-lamps-plate').setMesh(write('lens-lamps-plate', mesh))));
+		}
+		if (name === 'tailgate') for (const wiper of swinging.filter(onGate)) door.addChild(swings(wiper, origin));
 		for (const lamp of lamps.filter(({ node }) => node === name)) door.addChild(lampNode(lamp, origin));
 		scene.addChild(door);
 	}
 	for (const { name, mesh, places } of repeated) {
 		const shared = write(name, simplify(weld(mesh), ownRimErrorMm));
 		for (const place of places)
-			scene.addChild(document.createNode(`${name}-${place.name}`).setMesh(shared).setMatrix(place.matrix));
+			if (wheel) {
+				const matrix = place.matrix.map((value, k) => (k > 11 && k < 15 ? value - wheel[place.name].center[k - 12] : value));
+				wheel[place.name].node.addChild(document.createNode(`${name}-${place.name}`).setMesh(shared).setMatrix(matrix));
+			} else scene.addChild(document.createNode(`${name}-${place.name}`).setMesh(shared).setMatrix(place.matrix));
 	}
+	if (living) addWorkshop(document, buffer, scene, [[cover, flap, [0, 0, 0]], [wheel.fl.node, valve, wheel.fl.center]]);
 	if (!values.uncredited)
 		document.getRoot().getAsset().extras = {
 			...credit,
@@ -201,6 +262,65 @@ async function build(found) {
 		console.error(`Over the ${budgetBytes / 1024 / 1024} MB budget: loosen maxErrorMm in parts.mjs`);
 		process.exit(1);
 	}
+}
+
+/** One node per wheel at its middle, which takes the rim and the tire along. */
+function wheelNodes(document, scene) {
+	return Object.fromEntries(
+		[['fl', 1, 1.422], ['fr', -1, 1.422], ['rl', 1, -1.46], ['rr', -1, -1.46]].map(([corner, side, z]) => {
+			const center = [0.7445 * side, 0.3415, z];
+			const node = document.createNode(`wheel-${corner}`).setTranslation(center).setExtras({ out: [0.35 * side, 0, 0] });
+			scene.addChild(node);
+			return [corner, { node, center }];
+		})
+	);
+}
+
+/** The guides' parts, with their colors in the file. Each part is a node at its own place, and each group one above them. `always`
+ * are parts of the car itself: `[parent, part, the parent's place]`. */
+function addWorkshop(document, buffer, scene, always) {
+	const looks = new Map();
+	const look = (name) => {
+		if (!looks.has(name)) {
+			const [color, roughness, metalness, opacity = 1] = materials[name];
+			const linear = [1, 3, 5].map((k) => parseInt(color.slice(k, k + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+			const material = document.createMaterial(name).setBaseColorFactor([...linear, opacity]).setRoughnessFactor(roughness).setMetallicFactor(metalness);
+			if (opacity < 1) material.setAlphaMode('BLEND');
+			looks.set(name, material);
+		}
+		return looks.get(name);
+	};
+	const made = new Map();
+	const meshOf = ({ name, key = name, looks: list }) => {
+		if (made.has(key)) return made.get(key);
+		const mesh = document.createMesh(name);
+		for (const [material, shape] of list) {
+			const { positions, normals, indices } = simplify(weld(shape), 0.12);
+			const accessor = (type, array) => document.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+			mesh.addPrimitive(document.createPrimitive().setAttribute('POSITION', accessor('VEC3', positions)).setAttribute('NORMAL', accessor('VEC3', normals)).setIndices(accessor('SCALAR', indices)).setMaterial(look(material)));
+		}
+		made.set(key, mesh);
+		return mesh;
+	};
+	const node = (part) => {
+		const { name, at, mirror, parts = [] } = part;
+		const extras = Object.fromEntries(['out', 'hinge', 'openAngle', 'approximate', 'tells', 'marks', 'raised', 'notForLifting'].filter((key) => part[key] !== undefined).map((key) => [key, part[key]]));
+		const own = document.createNode(name).setTranslation(at).setExtras(extras);
+		// Its own node, since packing the file moves and scales whatever holds a mesh.
+		const shape = document.createNode(`look-${name}`).setMesh(meshOf(part));
+		if (mirror) shape.setScale([-1, 1, 1]);
+		own.addChild(shape);
+		for (const smaller of parts) own.addChild(node(smaller));
+		return own;
+	};
+	for (const { name, replaces, parts } of workshop()) {
+		const group = document.createNode(name).setExtras({ workshop: true, ...(replaces && { replaces }) });
+		for (const part of parts) group.addChild(node(part));
+		scene.addChild(group);
+	}
+	for (const [parent, part, origin] of always) parent.addChild(node({ ...part, at: part.at.map((value, k) => value - origin[k]) }));
+	const faces = [...made.values()].reduce((sum, mesh) => sum + mesh.listPrimitives().reduce((all, one) => all + one.getIndices().getCount() / 3, 0), 0);
+	console.log(`workshop               ${faces.toLocaleString('en').padStart(9)} faces`);
 }
 
 /** Meters, wheels on y = 0, centered, front toward +z (so the car's left is +x). */

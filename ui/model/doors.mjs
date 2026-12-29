@@ -209,7 +209,8 @@ function insideTailgate(all, body, windowFrame) {
 	const opening = walls(
 		// Below, it reaches across the gap to the bumper.
 		ring(edge, view, ([x, y]) => [x, y < 0.75 ? y - 0.012 : y, -(nearestDepth(skin, x, y) - 0.014)]),
-		([x, y, z]) => [x * 0.92, y < 0.8 ? 0.76 : y - 0.02, z + 0.2]
+		// The boot's own floor and trim start right behind the sill, so down there it stays short.
+		([x, y, z]) => [x * 0.92, y < 0.8 ? 0.7 : y - 0.02, z + 0.07 + Math.max(0, Math.min(1, (y - 0.85) / 0.15)) * 0.13]
 	);
 	return { inner, opening };
 }
@@ -218,8 +219,9 @@ function insideHood(lid) {
 	const view = { u: 0, v: 2, depth: 1, sign: 1 };
 	const skin = silhouette([lid], view);
 	const edge = outline(skin);
-	const bottom = 0.62;
-	const inward = ([x, z]) => [x * 0.93, 1.72 + (z - 1.72) * 0.93];
+	// Deep enough for the engine, and just inside of the front wheels.
+	const bottom = 0.23;
+	const inward = ([x, z]) => [Math.max(-0.61, Math.min(0.61, x * 0.98)), 1.72 + (z - 1.72) * 0.97];
 	const inner = thick(lid, view, (p) => p[1] - 0.025);
 	const tub = walls(
 		ring(edge, view, ([x, z]) => [x, nearestDepth(skin, x, z) - 0.002, z]),

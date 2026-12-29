@@ -2,6 +2,8 @@
  * The abstract person who sits in the seats, faceless on purpose, and the way a belt runs over them. Meters from the
  * middle of the hips: up is `+y`, ahead `+z`, and `+x` is toward the door for someone on the car's left.
  */
+import { nets, slopeOf } from './nets.mjs';
+
 const mix = (a, b, t) => a + (b - a) * t;
 const both = (make) => [1, -1].map(make);
 const limb = (a, b, ra, rb = ra) => (p) => {
@@ -36,61 +38,10 @@ export function skin(p) {
 	}
 	return d;
 }
-const slope = (p) => {
-	const g = [0, 1, 2].map((k) => skin(p.map((v, i) => v + (i === k ? 1e-3 : 0))) - skin(p.map((v, i) => v - (i === k ? 1e-3 : 0))));
-	const length = Math.hypot(...g) || 1;
-	return g.map((v) => v / length);
-};
+const slope = slopeOf(skin);
 
-/** Surface nets: one vertex in each cell the skin runs through, one square across each edge it cuts. */
 export function person(cell = 0.017) {
-	const from = [-0.34, -0.3, -0.24];
-	const size = [0.68, 1.14, 0.86].map((s) => Math.ceil(s / cell) + 1);
-	const at = (i, j, k) => i + size[0] * (j + size[1] * k);
-	const values = new Float32Array(size[0] * size[1] * size[2]);
-	for (let k = 0; k < size[2]; k++)
-		for (let j = 0; j < size[1]; j++)
-			for (let i = 0; i < size[0]; i++) values[at(i, j, k)] = skin([i, j, k].map((n, axis) => from[axis] + n * cell));
-	const ids = new Map();
-	const positions = [];
-	const normals = [];
-	const corners = Array.from({ length: 8 }, (_, n) => [n & 1, (n >> 1) & 1, n >> 2]);
-	for (let k = 0; k < size[2] - 1; k++)
-		for (let j = 0; j < size[1] - 1; j++)
-			for (let i = 0; i < size[0] - 1; i++) {
-				const inside = corners.map(([a, b, c]) => values[at(i + a, j + b, k + c)] < 0);
-				if (inside.every((v) => v === inside[0])) continue;
-				let p = [i, j, k].map((n, axis) => from[axis] + (n + 0.5) * cell);
-				// Down the slope onto the skin itself.
-				for (let step = 0; step < 4; step++) {
-					const d = skin(p);
-					const n = slope(p);
-					p = p.map((v, axis) => v - n[axis] * d);
-				}
-				ids.set(at(i, j, k), positions.length / 3);
-				positions.push(...p);
-				normals.push(...slope(p));
-			}
-	const indices = [];
-	for (let k = 1; k < size[2] - 1; k++)
-		for (let j = 1; j < size[1] - 1; j++)
-			for (let i = 1; i < size[0] - 1; i++)
-				for (const axis of [0, 1, 2]) {
-					const step = [0, 0, 0];
-					step[axis] = 1;
-					const here = values[at(i, j, k)] < 0;
-					if (here === values[at(i + step[0], j + step[1], k + step[2])] < 0) continue;
-					const [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
-					const cellAt = (a, b) => {
-						const n = [i, j, k];
-						n[u] -= a;
-						n[v] -= b;
-						return ids.get(at(...n));
-					};
-					const [a, b, c, d] = [cellAt(0, 0), cellAt(1, 0), cellAt(1, 1), cellAt(0, 1)];
-					indices.push(...(here ? [a, b, c, a, c, d] : [a, c, b, a, d, c]));
-				}
-	return { positions: Float32Array.from(positions), normals: Float32Array.from(normals), indices: Uint32Array.from(indices) };
+	return nets(skin, { from: [-0.34, -0.3, -0.24], size: [0.68, 1.14, 0.86].map((s) => Math.ceil(s / cell) + 1), cell, settle: 4 });
 }
 
 const rounded = (values) => values.map((v) => Math.round(v * 1000) / 1000);

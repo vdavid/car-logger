@@ -188,7 +188,7 @@ function floorMaterial() {
 				light += vec3(1., .93, .8) * beam(at.x, d, 1.25, .5, 1.3) * fog * .5;
 				light += vec3(.8, .88, 1.) * pool(vec2(sign(at.x) * .76, 2.35), vec2(.35, .3)) * position * .12;
 				light += vec3(1., .04, .03) * pool(vec2(sign(at.x) * .62, -2.75), vec2(.75, .6)) * tail * .26;
-				light += vec3(.92, .95, 1.) * pool(vec2(sign(at.x) * .55, -2.95), vec2(.8, .85)) * reverse * .4;
+				light += vec3(.92, .95, 1.) * pool(vec2(-.55, -2.95), vec2(.8, .85)) * reverse * .4;
 				vec3 amber = vec3(1., .42, .03) * .2;
 				light += amber * (pool(vec2(.75, 2.5), vec2(.6, .5)) + pool(vec2(.8, -2.6), vec2(.6, .5))) * left;
 				light += amber * (pool(vec2(-.75, 2.5), vec2(.6, .5)) + pool(vec2(-.8, -2.6), vec2(.6, .5))) * right;
