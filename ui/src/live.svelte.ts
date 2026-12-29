@@ -39,7 +39,7 @@ export class Live {
 	words = $derived(screenFor(this.phase, this.driving));
 	troubles = $derived(troublesOf(this.car, this.now));
 	/** What the 3D car shows of itself. */
-	life = $derived(livingCar(this.car, this.now));
+	life = $derived(livingCar(this.car, this.now, this.driving));
 	belts = $derived(beltWarning(this.life.seats));
 	telltales = $derived(telltalesOf(this.car, this.now));
 	/** The live current; an old one says nothing about now. */

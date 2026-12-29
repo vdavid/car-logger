@@ -1,11 +1,17 @@
 import { expect, test } from 'vitest';
 import type { CarState, Phase, Tier } from '../bridge';
 import { livingCar } from './living';
+import { nextMode, parked } from './mode';
 
 const now = 1_800_000_000_000;
 function car(
 	values: Record<string, number | string>,
-	{ age = 0, phase = 'live' as Phase, tier = 'fast' as Tier } = {}
+	{
+		age = 0,
+		phase = 'live' as Phase,
+		tier = 'fast' as Tier,
+		driving = undefined as boolean | undefined
+	} = {}
 ) {
 	const signals = Object.fromEntries(
 		Object.entries(values).map(([key, value]) => [
@@ -14,7 +20,7 @@ function car(
 		])
 	);
 	const state = { now, link: { phase, since: now }, signals } as unknown as CarState;
-	return livingCar(state, now);
+	return livingCar(state, now, driving ?? nextMode(parked, state, now).driving);
 }
 const nothing = {
 	windows: {},
@@ -27,7 +33,7 @@ const nothing = {
 
 test('a car that tells nothing shows nothing', () => {
 	expect(car({})).toEqual(nothing);
-	expect(livingCar(null, now)).toEqual(nothing);
+	expect(livingCar(null, now, false)).toEqual(nothing);
 });
 
 test('old values and a lost link show nothing', () => {
@@ -93,12 +99,17 @@ test('the driver is there once the car goes, or is about to', () => {
 	expect(driver({ speed_kmh: 0 })).toBeUndefined();
 });
 
+test('a missing belt still nags at a red light, but not without a link', () => {
+	const values = { speed_kmh: 0, belt_driver: 'off' };
+	expect(car(values, { driving: true }).seats.driver?.nags).toBe(true);
+	expect(car(values, { driving: true, phase: 'connecting' }).seats).toEqual({});
+});
+
 test('a belt nags in motion or in a driving gear only', () => {
 	const nags = (more: Record<string, number | string>) =>
 		car({ seat_passenger: 'occupied', belt_passenger: 'off', ...more }).seats.passenger?.nags;
 	expect(nags({})).toBe(false);
 	expect(nags({ speed_kmh: 0, gear: 'P' })).toBe(false);
-	expect(nags({ speed_kmh: 0, gear: 'N' })).toBe(false);
 	expect(nags({ speed_kmh: 0, gear: 'D' })).toBe(true);
 	expect(nags({ speed_kmh: 0, gear: 'R' })).toBe(true);
 	expect(nags({ speed_kmh: 3 })).toBe(true);

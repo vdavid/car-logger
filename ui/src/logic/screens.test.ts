@@ -6,6 +6,7 @@ import { carLine } from './carLine';
 import { openness } from './doors';
 import { partNotes } from './parts';
 import { livingCar } from './living';
+import { nextMode, parked } from './mode';
 import { openNotes, placeNotes, tireNotes } from './places';
 import { read } from './reading';
 import { columnsOf, rawLine, readingsOf } from './readings';
@@ -83,8 +84,10 @@ describe('the line under the car', () => {
 });
 
 describe('belts', () => {
-	const warning = (state: CarState) => beltWarning(livingCar(state, now).seats);
-	const parkedLine = (state: CarState) => beltLine(livingCar(state, now).seats)?.text;
+	const seats = (state: CarState) =>
+		livingCar(state, now, nextMode(parked, state, now).driving).seats;
+	const warning = (state: CarState) => beltWarning(seats(state));
+	const parkedLine = (state: CarState) => beltLine(seats(state))?.text;
 	const off = { belt_driver: 'off', belt_passenger: 'off', seat_passenger: 'occupied' };
 	it('warns only on the way, and only about someone who is there', () => {
 		expect(warning(car({ ...off, speed_kmh: 0, gear: 'P' }))).toBeUndefined();

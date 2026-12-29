@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Mode } from './mode';
+import { parked, type Mode } from './mode';
 import { choose, firstScreen, justNow, navigate, type Navigation } from './navigate';
 
 const now = 10_000_000;
-const parked: Mode = { driving: false, at: 0 };
-const driving = (at = now): Mode => ({ driving: true, at });
+const driving = (at = now): Mode => ({ driving: true, at, heard: at, way: 'forward' });
 const settingOff = (nav: Navigation) => navigate(nav, parked, driving(), now);
 
 describe('setting off', () => {

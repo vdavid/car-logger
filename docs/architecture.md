@@ -226,7 +226,7 @@ More optional keys, none of them confirmed on the car yet. The 3D car shows most
 - `locks`: `locked`, `unlocked`.
 - `belt_driver`, `belt_passenger`, `belt_2l`, `belt_2c`, `belt_2r`, `belt_3l`, `belt_3r`: `on`, `off`. Left and right are the car's own.
 - `seat_passenger`: `occupied`, `empty`. No other seat is known to have a sensor. A belt warns only for someone who's there: the passenger by this key, the driver
-  once the car moves or is in `D`, `B`, or `R`.
+  while the page takes the car as driving, so at a red light too.
 - `lights` (`off`, `position`, `low`, `high`), `fog_front`, `fog_rear`, `brake_lights`, `cabin_light` (`on`, `off`), `turn` (`off`, `left`, `right`, `hazard`).
   The page blinks by its own clock. The reverse light follows `gear`.
 - `wiper_front`, `wiper_rear`: `on`, `off`.

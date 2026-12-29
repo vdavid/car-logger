@@ -71,7 +71,8 @@ export function underway(state: CarState | null, now: number): boolean {
 	return (liveNum(read(state, 'speed_kmh', now)) ?? 0) > 0 || ['D', 'B', 'R'].includes(gear ?? '');
 }
 
-export function livingCar(state: CarState | null, now: number): LivingCar {
+/** `driving` is the mode (`mode.ts`), which outlasts a red light: the driver is there, and the belts still matter. */
+export function livingCar(state: CarState | null, now: number, driving: boolean): LivingCar {
 	const num = (key: string) => liveNum(read(state, key, now));
 	const text = (key: string) => liveText(read(state, key, now));
 	const onOff = (key: string) => {
@@ -95,7 +96,7 @@ export function livingCar(state: CarState | null, now: number): LivingCar {
 	}
 	if (gear !== undefined) lamps.reverse = gear === 'R';
 
-	const going = underway(state, now);
+	const going = driving && state?.link.phase === 'live';
 	const passenger = text('seat_passenger');
 	const people: LivingCar['seats'] = {};
 	for (const { seat, key } of seats) {

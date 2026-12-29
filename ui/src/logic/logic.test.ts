@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CarState, Phase, Signal } from '../bridge';
 import { doorsLine, openness } from './doors';
 import { ago, dash, faults, number, numberOr, odometer, tripKm, upload } from './format';
-import { lostFor, nextMode, parked, stillFor } from './mode';
+import { lostFor, nextMode, parked, stillFor, type Mode } from './mode';
 import { barShare, packVolts } from './power';
 import { clock, liveFor, read, shownFor, type Reading } from './reading';
 import { autoStartLine, screenFor } from './screen';
@@ -125,7 +125,12 @@ describe('driving or parked', () => {
 		tier: 'fast',
 		...(typeof value === 'number' ? { num: value } : { text: value })
 	});
-	const driving = (ago: number) => ({ driving: true, at: now - ago });
+	const driving = (ago: number): Mode => ({
+		driving: true,
+		at: now - ago,
+		heard: now - ago,
+		way: 'forward'
+	});
 	it('drives when it moves or is in gear, and parks in P', () => {
 		expect(nextMode(parked, state({ speed_kmh: fast(3) }), now).driving).toBe(true);
 		expect(nextMode(parked, state({ speed_kmh: fast(0), gear: fast('D') }), now).driving).toBe(
