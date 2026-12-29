@@ -75,7 +75,8 @@ function make(
 		signals,
 		upload: { pending: 0, lastSuccess: now - 4 * minute },
 		app: { version: releases[0].version, built: '2026-12-28' },
-		settings: { keepScreenOn: true, learnDoors: true },
+		settings: { keepScreenOn: true, learnDoors: true, iconDot: true },
+		canShowDot: true,
 		autoStart: 'on',
 		location: 'on',
 		...rest
@@ -430,7 +431,7 @@ export const scenes: Record<string, SceneMaker> = {
 	'parked-live': (t, now) => make(now, 'live', { ...ready, ...closed }, { trip: trip(now, t, 23) }),
 	/** A connected CRM. `crm.ts` says what's in it, by the scene's name. */
 	...Object.fromEntries(
-		['due', 'fine', 'long', 'quiet'].map((name): [string, SceneMaker] => [
+		['due', 'snoozed', 'asleep', 'fine', 'long', 'quiet'].map((name): [string, SceneMaker] => [
 			`crm-${name}`,
 			(t, now) => make(now, 'live', real, { trip: trip(now, t, 23) })
 		])
@@ -442,6 +443,8 @@ export const scenes: Record<string, SceneMaker> = {
 				make(now, 'stopped', real, { ...away, age: 3 * hour, parked: square(now - 3 * hour) })
 		])
 	),
+	/** Android doesn't allow the dot on the icon. */
+	'crm-no-dot': (t, now) => make(now, 'live', real, { trip: trip(now, t, 23), canShowDot: false }),
 	'crm-driving': (t, now) => make(now, 'live', { ...real, ...city(t) }, { trip: trip(now, t, 6) }),
 	city: (t, now) => make(now, 'live', { ...ready, ...city(t) }, { trip: trip(now, t, 6) }),
 	motorway: (t, now) =>

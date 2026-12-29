@@ -1,4 +1,4 @@
-import type { CarState, Crm, SignalInfo, TripSummary } from './bridge';
+import type { Attention, CarState, Crm, SignalInfo, TripSummary } from './bridge';
 import { beltWarning } from './logic/belts';
 import { crmCar } from './logic/crm';
 import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/energy';
@@ -18,6 +18,8 @@ export class Live {
 	summaries = $state.raw<TripSummary[] | null>(null);
 	/** Null unless the owner connected a CRM. */
 	crm = $state.raw<Crm | null>(null);
+	/** What deserves a dot. The phone decides. */
+	attention = $state.raw<Attention>({ dots: [], snoozed: {} });
 	/** What it says about the car. An old copy, never a live value. */
 	records = $derived(crmCar(this.crm?.car));
 	/** What each signal is. Null until the phone has sent it, and without it there's no All readings. */

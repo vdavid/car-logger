@@ -109,6 +109,20 @@
 					onchange={(on) => native?.saveSetting('learnDoors', on)}
 				/>
 			{/if}
+			{#if car && crm}
+				{const blocked = $derived(car.settings.iconDot && car.canShowDot === false)}
+				<Switch
+					label="Dot on the app’s icon"
+					note={blocked
+						? 'This needs notifications with dots, and the phone doesn’t allow them for this app.'
+						: 'When maintenance is overdue'}
+					on={car.settings.iconDot}
+					onchange={(on) => native?.saveSetting('iconDot', on)}
+				/>
+				{#if blocked && !driving}
+					<button class="second fix" onclick={() => native?.fixIconDot()}>Allow it</button>
+				{/if}
+			{/if}
 			{#if !driving}
 				<button class="row" onclick={() => native?.openLog()}>
 					Text log
@@ -183,6 +197,10 @@
 		flex: none;
 		background: var(--line);
 		color: var(--ink);
+	}
+	/* Belongs to the switch above it. */
+	.fix {
+		margin: 0 0 14px;
 	}
 	.second:disabled {
 		color: var(--old);

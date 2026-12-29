@@ -27,9 +27,16 @@ class Car private constructor(context: Context) {
 
     val tiles = MapTiles(File(context.cacheDir, "tiles"), BuildConfig.VERSION_NAME, PhoneClock, AppState::log)
     val crm = CrmCopy(File(context.filesDir, "crm.json"), BuildConfig.CRM_URL, BuildConfig.CRM_CAR_TOKEN, PhoneClock, AppState::log)
+    val maintenance = MaintenanceWatch(context, crm)
     val parking = Parking(
         PhoneClock, PhoneLocator(context), store.parking(), store.lastAnswerAt, store.lastOdometer()?.second, ::save, AppState::touch,
     )
+
+    /** Blocks, see [CrmCopy.refresh]. */
+    fun refreshCrm(olderThanMs: Long) {
+        crm.refresh(olderThanMs, AppState::mayBeDriving)
+        maintenance.update()
+    }
 
     private fun save(parking: ParkingRecord) = try {
         store.save(parking)
@@ -62,6 +69,7 @@ class Car private constructor(context: Context) {
             AppState.tiles = it.tiles
             AppState.parking = it.parking
             AppState.crm = it.crm
+            AppState.maintenance = it.maintenance
             it.recall()
         }
     }

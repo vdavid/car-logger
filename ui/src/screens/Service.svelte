@@ -46,8 +46,8 @@
 	const sent = $derived(live.car ? upload(live.car.upload, live.now) : undefined);
 	const records = $derived(live.records);
 	const age = $derived(copyAge(live.crm, live.now));
-	/** What the CRM calls bad counts too, or the headline would say that all is good above something overdue. */
-	const overdue = $derived(records?.maintenance.filter(({ tone }) => tone === 'bad').length ?? 0);
+	/** What the CRM calls bad and nobody snoozed counts too, or the headline would say that all is good above something overdue. */
+	const overdue = $derived(live.attention.dots.length);
 	const issues = $derived((bad ? 1 : 0) + (spread?.wide ? 1 : 0) + (weak ? 1 : 0) + overdue);
 	const counts = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 	const title = $derived(
@@ -85,7 +85,13 @@
 			{/if}
 		</section>
 		{#if records?.maintenance.length}
-			<Maintenance car={records} now={live.now} driving={live.driving} {age} />
+			<Maintenance
+				car={records}
+				attention={live.attention}
+				now={live.now}
+				driving={live.driving}
+				{age}
+			/>
 		{/if}
 	</div>
 

@@ -268,8 +268,12 @@ class CarService : Service() {
     }
 
     private fun notification(): Notification {
-        val channel = NotificationChannel("car", "Car connection", NotificationManager.IMPORTANCE_LOW)
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        // Listening is no news, so it puts no dot on the app's icon. An existing channel can't lose its dot, hence a new one.
+        val channel = NotificationChannel("listening", "Car connection", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) }
+        getSystemService(NotificationManager::class.java).apply {
+            createNotificationChannel(channel)
+            deleteNotificationChannel("car")
+        }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )

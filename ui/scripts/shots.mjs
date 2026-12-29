@@ -28,7 +28,8 @@ const all = [
 	'crm-due@service crm-due@service+rest crm-fine@service crm-long@service+log crm-quiet@service+log crm-old@service crm-old@trips+fuel crm-due@trips crm-due@trips+fuel',
 	'living-parked living-parked+inside living-open living-open+inside living-window living-old-tires living-parked@energy road-left road-lamps road-belt road-belts',
 	'living-parked@service living-parked@service+readings living-parked@service+row living-parked@service+find',
-	'crm-due@trips+first crm-empty@service crm-driving@service crm-driving@trips crm-due+settings crm-empty+settings'
+	'crm-due@trips+first crm-empty@service crm-driving@service crm-driving@trips crm-due+settings crm-empty+settings',
+	'crm-snoozed@service crm-asleep@service crm-no-dot+settings'
 ].flatMap((line) => line.split(' '));
 
 /** `SCALE=2 pnpm shots …` for a sharp picture on a dense screen. */

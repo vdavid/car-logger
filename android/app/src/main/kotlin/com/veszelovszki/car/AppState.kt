@@ -54,6 +54,12 @@ object AppState {
     /** Private: only the page gets what's in it, through its own message. Never put it in [toJson] or [log]. */
     @Volatile var crm: CrmCopy? = null
 
+    /** Private too, and the page gets it the same way. */
+    @Volatile var maintenance: MaintenanceWatch? = null
+
+    /** Whether Android would show a dot on the app's icon. Null until somebody looked. */
+    @Volatile var canShowDot: Boolean? = null
+
     /** The running service's. */
     @Volatile var capture: Capture? = null
 
@@ -133,9 +139,10 @@ object AppState {
                 "sending" to uploader?.isSending?.takeIf { it },
             ),
             "app" to mapOf("version" to BuildConfig.VERSION_NAME, "built" to BuildConfig.BUILT),
-            "settings" to mapOf("keepScreenOn" to Settings.keepScreenOn, "learnDoors" to Settings.learnDoors),
+            "settings" to mapOf("keepScreenOn" to Settings.keepScreenOn, "learnDoors" to Settings.learnDoors, "iconDot" to Settings.iconDot),
             *listOfNotNull(
                 autoStart?.let { "autoStart" to it.word },
+                canShowDot?.let { "canShowDot" to it },
                 location?.let { "location" to it.word },
                 parking?.parked?.let { parked ->
                     val spot = parked.spot?.takeIf { withSpot }

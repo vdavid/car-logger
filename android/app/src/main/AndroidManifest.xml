@@ -79,6 +79,17 @@
             android:name=".VehicleReceiver"
             android:exported="false" />
 
+        <!-- Reboots and updates lose notifications and alarms. The clock decides when a snooze is over. -->
+        <receiver
+            android:name=".MaintenanceReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
         <!-- Exported because the Bluetooth stack isn't the system UID. All three actions are the system's alone. -->
         <receiver
             android:name=".StartReceiver"

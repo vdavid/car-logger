@@ -4,7 +4,7 @@
  * `&info=none` for one that doesn't say what its signals are.
  */
 import type { CarState } from '../bridge';
-import { simCrm } from './crm';
+import { simBad, simCrm, simSnoozed } from './crm';
 import { simInfo, withRaw } from './info';
 import { scenes, simTrips } from './scenes';
 
@@ -14,7 +14,7 @@ export function install() {
 	const scene = scenes[name] ?? scenes['real-parked'];
 	const held = query.has('t') ? Number(query.get('t')) : undefined;
 	const start = Date.now();
-	const settings: CarState['settings'] = { keepScreenOn: true, learnDoors: true };
+	const settings: CarState['settings'] = { keepScreenOn: true, learnDoors: true, iconDot: true };
 	let readingsOpen = false;
 	const send = () => {
 		const now = Date.now();
@@ -27,6 +27,14 @@ export function install() {
 		const more = readingsOpen ? withRaw(state) : state;
 		window.car?.receive({ ...more, settings: { ...settings } });
 	};
+	const snoozed: Record<string, number> = {};
+	const tomorrow = () => new Date().setHours(8, 41, 0, 0) + 24 * 3_600_000;
+	/** In the app, `Maintenance.kt` decides this. */
+	const attend = () =>
+		window.car?.receiveAttention({
+			dots: simBad(name).filter((id) => !(id in snoozed)),
+			snoozed: { ...snoozed }
+		});
 	const log = (call: string) => () => console.info(`CarNative.${call}()`);
 	window.CarNative = {
 		ready() {
@@ -36,7 +44,11 @@ export function install() {
 				query.get('trips') === 'none' || name === 'fresh' ? [] : simTrips(Date.now(), running)
 			);
 			const crm = simCrm(name, Date.now());
-			if (crm) window.car?.receiveCrm(crm);
+			if (crm) {
+				for (const id of simSnoozed(name)) snoozed[id] = tomorrow();
+				attend();
+				window.car?.receiveCrm(crm);
+			}
 			if (query.get('info') !== 'none') window.car?.receiveSignalInfo(simInfo);
 			setInterval(send, held === undefined ? 200 : 1000);
 		},
@@ -49,6 +61,15 @@ export function install() {
 			console.info(`CarNative.saveSetting(${name}, ${on})`);
 		},
 		settingsOpen: (open) => console.info(`CarNative.settingsOpen(${open})`),
+		snooze(id) {
+			snoozed[id] = tomorrow();
+			attend();
+		},
+		unsnooze(id) {
+			delete snoozed[id];
+			attend();
+		},
+		fixIconDot: log('fixIconDot'),
 		readingsOpen(open) {
 			console.info(`CarNative.readingsOpen(${open})`);
 			readingsOpen = open;

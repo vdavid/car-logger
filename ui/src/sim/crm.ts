@@ -137,6 +137,9 @@ export function simCrm(name: string, now: number): Crm | undefined {
 	const offline = 'Can’t reach the CRM right now.';
 	switch (name) {
 		case 'crm-due':
+		case 'crm-snoozed':
+		case 'crm-asleep':
+		case 'crm-no-dot':
 		case 'crm-driving':
 			return { ...fresh, car: answer(now) };
 		case 'crm-fine':
@@ -152,3 +155,15 @@ export function simCrm(name: string, now: number): Crm | undefined {
 	}
 	return undefined;
 }
+
+/** What has a dot while nothing is snoozed. */
+export function simBad(name: string): string[] {
+	const car = simCrm(name, Date.now())?.car as { maintenance: { id: string; tone: string }[] };
+	return car?.maintenance.filter(({ tone }) => tone === 'bad').map(({ id }) => id) ?? [];
+}
+/** Snoozed from the start. */
+export const simSnoozed = (name: string) =>
+	({
+		'crm-snoozed': ['inspection'],
+		'crm-asleep': ['inspection', 'oil change', 'hybrid battery fan filter']
+	})[name] ?? [];

@@ -1,31 +1,64 @@
 <script lang="ts">
-	import { itemName, itemNote, itemText, sortItems, type CrmCar, type Item } from '../logic/crm';
+	import type { Attention } from '../bridge';
+	import {
+		itemName,
+		itemNote,
+		itemText,
+		snoozeText,
+		sortItems,
+		splitSnoozed,
+		type CrmCar,
+		type Item
+	} from '../logic/crm';
 	import { number } from '../logic/format';
 	import Heading from './Heading.svelte';
 	import More from './More.svelte';
 
 	interface Props {
 		car: CrmCar;
+		attention: Attention;
 		now: number;
 		driving: boolean;
 		age?: string;
 	}
-	let { car, now, driving, age }: Props = $props();
+	let { car, attention, now, driving, age }: Props = $props();
 	const items = $derived(sortItems(car.maintenance));
+	const due = $derived(splitSnoozed(items.due, attention.snoozed));
+	const native = window.CarNative;
 	let open = $state(false);
 </script>
 
-{#snippet row(item: Item)}
+{#snippet words(item: Item)}
 	{const note = $derived(itemNote(item))}
+	{#if note.length}
+		<p>
+			{#each note as part, i (i)}<i>{part}</i>{' '}{/each}
+		</p>
+	{/if}
+{/snippet}
+
+{#snippet row(item: Item, isDue = false)}
 	<li>
-		<b>{itemName(item)}</b>
+		<b class={{ dot: attention.dots.includes(item.id) }}>{itemName(item)}</b>
 		<!-- The CRM decides what's worth a color. -->
 		<span class={item.tone}>{itemText(item, car, now)}</span>
-		{#if note.length}
-			<p>
-				{#each note as part, i (i)}<i>{part}</i>{' '}{/each}
-			</p>
-		{/if}
+		<div class="more">
+			{@render words(item)}
+			{#if isDue && !driving}
+				<button onclick={() => native?.snooze(item.id)}>Snooze</button>
+			{/if}
+		</div>
+	</li>
+{/snippet}
+
+{#snippet asleep(item: Item)}
+	<li>
+		<b class="calm">{itemName(item)}</b>
+		<span class="calm">{itemText(item, car, now)}</span>
+		<div class="more">
+			<p>{snoozeText(attention.snoozed[item.id], now)}</p>
+			{#if !driving}<button onclick={() => native?.unsnooze(item.id)}>Undo</button>{/if}
+		</div>
 	</li>
 {/snippet}
 
@@ -33,7 +66,8 @@
 	<Heading text="Maintenance" {age} />
 	{#if items.due.length}
 		<ul>
-			{#each items.due as item, i (i)}{@render row(item)}{/each}
+			{#each due.awake as item (item)}{@render row(item, true)}{/each}
+			{#each due.asleep as item (item)}{@render asleep(item)}{/each}
 		</ul>
 	{:else}
 		<p class="fine">Nothing due</p>
@@ -87,8 +121,32 @@
 		color: var(--quiet);
 		font-weight: 400;
 	}
-	li p {
+	/* The same as on Service in the navigation. */
+	.dot::before {
+		display: inline-block;
+		width: 10px;
+		height: 10px;
+		margin-right: 10px;
+		border-radius: 50%;
+		background: var(--warn);
+		content: '';
+	}
+	.more {
+		display: flex;
 		grid-column: 1 / -1;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	button {
+		flex: none;
+		min-height: 48px;
+		margin-left: auto;
+		padding: 0 14px;
+		background: var(--line);
+		color: var(--ink);
+	}
+	li p {
 		color: var(--quiet);
 		font-size: 15px;
 	}

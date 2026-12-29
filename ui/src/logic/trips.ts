@@ -67,7 +67,7 @@ export function clockSpan(trip: Trip): string {
 	return trip.endedAt === undefined ? `From ${start}` : `${start}–${clockTime(trip.endedAt)}`;
 }
 
-const isoDay = (date: Date) =>
+export const isoDay = (date: Date) =>
 	`${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 

@@ -36,6 +36,12 @@
 			receive: (state) => live.receive(state),
 			receiveTrips: (trips) => (live.summaries = trips),
 			receiveCrm: (crm) => (live.crm = crm),
+			receiveAttention: (attention) => (live.attention = attention),
+			openService() {
+				settings = 'closed';
+				readings = false;
+				open('service');
+			},
 			receiveSignalInfo: (info) => (live.info = info),
 			back() {
 				if (settings === 'software') settings = 'open';
@@ -158,7 +164,7 @@
 			<button aria-current={screen === name ? 'page' : undefined} onclick={() => open(name)}>
 				<Icon {name} />
 				{names[name]}
-				{#if name === 'service' && live.troubles.length}<i></i>{/if}
+				{#if name === 'service' && (live.troubles.length || live.attention.dots.length)}<i></i>{/if}
 			</button>
 		{/each}
 	</nav>

@@ -13,7 +13,7 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - `src/live.svelte.ts`: the last state from the phone, run through `logic/`. Every screen reads it.
 - `src/App.svelte`: header, navigation, and the one 3D car. `src/screens/`: one file per screen, one grid per orientation. `src/ui/`: small shared pieces.
 - `src/notes.json`: what's new per version, newest first, for the Software page (`Software.svelte`). **A version bump needs notes there**, or `pnpm test` fails: two to five short bullets about what David notices, claiming only what works. He reviews them.
-- `src/car/`: `scene.ts` (both looks of the car), `hybrid.ts` (the parts and flows inside the glass one), `CarView.svelte` (canvas, touch, names of the parts). `src/sim/`: the scripted scenes, dev only, with made-up map tiles (`tiles.ts`) around a famous square: never a real place of David's. `energy-tour` plays every energy state, `energy-hovering` must not flicker. The `crm-*` scenes have a made-up CRM (`crm.ts`), and all others have none.
+- `src/car/`: `scene.ts` (both looks of the car), `hybrid.ts` (the parts and flows inside the glass one), `CarView.svelte` (canvas, touch, names of the parts). `src/sim/`: the scripted scenes, dev only, with made-up map tiles (`tiles.ts`) around a famous square: never a real place of David's. `energy-tour` plays every energy state, `energy-hovering` must not flicker. The `crm-*` scenes have a made-up CRM (`crm.ts`), and all others have none. In them, Snooze and Undo work.
 
 ## Decisions
 
@@ -28,7 +28,8 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **The fuel numbers' green, yellow, and red** (`logic/fuel.ts`, `--scale-*`) compare with the car's own history: its lowest tenth is all green, its median yellow, its highest tenth all red. The consumption chart has the same colors by height, and puts each value halfway between its two fuelings. The average has no color, since it'd always be yellow.
 - **SEK is written “kr”, and liters “l”.** (David, 2026-12-29)
 - **What comes from the CRM is a copy** (`logic/crm.ts`): colored by its `tone`, "about" when it's an estimate, and with its age only after a day, or after an hour when the last try failed. Days left go on counting while it gets older. Without a connected CRM (`live.crm` is null), nothing hints at it.
-- **What's `bad` in the CRM counts in Service's headline**, or it'd say "All good" above something overdue. What's `warn` doesn't.
+- **What's `bad` in the CRM counts in Service's headline**, or it'd say "All good" above something overdue. What's `warn` doesn't, and neither does what's snoozed.
+- **The phone decides about the dots** (`live.attention`), so the icon and the app can't disagree. Never work one out here from `tone`.
 - **On the road, the CRM's parts lose their buttons**: no Fuel switch, no unfolding.
 - **Comments are plain text**: a Markdown link shows its label. Never `{@html}`.
 - **Most of the living car's keys aren't confirmed on the car** (docs/architecture.md, "Screens and what they need"). The screens show them once they arrive. The `living-*` and `road-*` scenes have them all.

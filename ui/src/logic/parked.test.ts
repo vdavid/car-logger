@@ -14,7 +14,7 @@ const state = (phase: Phase, more: Partial<CarState> = {}): CarState => ({
 	signals: {},
 	upload: { pending: 0 },
 	app: { version: '0.6.0', built: '2026-12-28' },
-	settings: { keepScreenOn: true, learnDoors: true },
+	settings: { keepScreenOn: true, learnDoors: true, iconDot: true },
 	...more
 });
 const trip = (more: Partial<Trip> = {}): Trip => ({

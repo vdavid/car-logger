@@ -48,6 +48,11 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 - `CrmCopy` fetches and keeps it. `MainActivity` asks for it when the app opens, `CrmJob` after a trip. Both use threads of their own, so the adapter and the uploads never wait.
 - **Its content is private**: it goes to the page through `CrmCopy.page` and `receiveCrm`, and never into `AppState.toJson`, a log line, or an exception's text (JSON errors quote what they read).
+- `Car.refreshCrm` fetches and then updates the dot. Calling `crm.refresh` alone would leave an old dot on the icon.
+- `Maintenance` decides what's due and snoozed, without a clock or storage. `MaintenanceWatch` keeps the snoozes, the notification, and the alarm for the next snooze that ends.
+- **A task's name goes into the notification, and into no log.**
+- **Only the "Maintenance" channel may badge.** "Listening to the car" is on the channel `listening`, since the older `car` had a dot, and Android lets no app take that back from a channel that exists.
+- `MaintenanceReceiver` posts the notification again after a reboot and an update, which lose it, and looks again when the clock was set.
 - **The page gets the JSON written again, never the server's own text**: it goes in as a script, and Android's `JSONObject` accepts anything after the closing brace.
 - "Never while driving" is `AppState.mayBeDriving`: the car answers, or did in the last five minutes. Setting off ends a running fetch. An app opened on the road for the first time that day can still start one before the adapter answers.
 - A crash while writing leaves `crm.json.new` behind, which nobody reads. Don't write `crm.json` in place.

@@ -87,9 +87,11 @@ app is on the screen. Otherwise it's a 404.
   `window.car.receiveSignalInfo(info)`: once after `ready()`, see "All readings".
 - Page to native: `window.CarNative.ready()`, `.connect()`, `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)` (right now, which
   the page decides from the state).
-- From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors', bool)` (kept on the phone, comes back in the state),
+- From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors' | 'iconDot', bool)` (kept on the phone, comes back in the state),
   `.sendNow()`, `.fixAutoStart()` (asks for the permission, or registers again), `.fixLocation()` (goes wherever `location`'s missing piece can be
   fixed), `.openLog()`.
+- From Service: `.snooze(id)` and `.unsnooze(id)`, see "What's due". From the settings, `.fixIconDot()` asks for the notification permission, or opens the phone's
+  notification settings.
 - From All readings: `.readingsOpen(bool)`. While it's open, the state has more in it, see "All readings".
 - From the map: `.openDirections()` (walking, to `parked.spot`) and `.openMapCredit()`. The page passes no address, so it can't choose one.
 
@@ -105,7 +107,8 @@ interface CarState {
   upload: { pending: number; lastSuccess?: number; error?: string; sending?: boolean }
   trip?: { id: string; startedAt: number; startKm?: number }
   app: { version: string; built: string }   // built: YYYY-MM-DD
-  settings: { keepScreenOn: boolean; learnDoors: boolean }
+  settings: { keepScreenOn: boolean; learnDoors: boolean; iconDot: boolean }
+  canShowDot?: boolean              // Android would show a dot on the app's icon; missing until it looked
   autoStart?: 'on' | 'off' | 'no-permission' // starts by itself in a vehicle; missing until Android answered
   learningPaused?: boolean          // listening went wrong, so it's off until the service starts again
   parked?: {                        // missing while the car answers, and when nobody knows (lost on the road)
@@ -173,7 +176,26 @@ interface Crm {
 }
 ```
 
-**It's private**: it's in no other message, not in the debug server's answers, the text log, or an upload. The app never sends anything back.
+**It's private**: it's in no other message, not in the debug server's answers, the text log, or an upload. The one exception is the name of an overdue task, in the
+phone's own notification. The app never sends anything back.
+
+### What's due
+
+One rule decides about every dot, in `Maintenance.kt`: a task has one while its `tone` is `bad` and it isn't snoozed. The page only draws what it's told, by
+`window.car.receiveAttention(attention)`, after `ready()`, before `receiveCrm`, and whenever it changes:
+
+```ts
+interface Attention {
+  dots: string[]                    // tasks by `id`, or by `name` if they have none
+  snoozed: Record<string, number>   // until when, ms
+}
+```
+
+- **On the app's icon**: Android has no dot without a notification. So one quiet notification stands there while there's any dot, unless `iconDot` is off. A tap opens
+  Service (`window.car.openService()`). Swiping it away snoozes all of them.
+- **A snooze** lasts until the same time tomorrow, and only what's overdue or soon can have one. It's kept on the phone, since the phone's key can't write to the CRM.
+  It ends early when the task isn't due any more or its `last.on` changed. More than 25 hours left means that the clock was wrong, and doesn't count.
+- An old copy counts like a new one: nothing gets less due by waiting.
 
 ## Passive capture
 

@@ -45,7 +45,7 @@ await page.addInitScript(() => {
 		[
 			'ready connect disconnect openBluetoothSettings setKeepScreenOn',
 			'saveSetting settingsOpen readingsOpen sendNow fixAutoStart openLog',
-			'fixLocation openDirections openMapCredit'
+			'fixLocation openDirections openMapCredit snooze unsnooze fixIconDot'
 		]
 			.flatMap((names) => names.split(' '))
 			.map((name) => [name, (...args) => window.calls.push([name, ...args].join(' '))])
@@ -206,6 +206,39 @@ await page.evaluate(() =>
 	window.car.receiveCrm({ fetchedAt: 1, car: { service: 'odd', summary: 3 } })
 );
 if (await has('Service log')) problems.push('An odd answer shows something');
+
+// Snoozing: the phone decides about the dots, and the buttons are there only while parked.
+const sleepy = (attention) =>
+	page.evaluate(
+		([attention]) => {
+			window.car.receiveAttention(attention);
+			window.car.receiveCrm({
+				fetchedAt: Date.now(),
+				car: { maintenance: [{ id: '7', name: 'inspection', state: 'overdue', tone: 'bad' }] }
+			});
+		},
+		[attention]
+	);
+await sleepy({ dots: ['7'], snoozed: {} });
+if (!(await has('One thing to look at'))) problems.push('Something overdue isn’t in the headline');
+if (!(await page.locator('nav i').count())) problems.push('No dot on Service');
+if (await page.getByRole('button', { name: 'Snooze' }).count())
+	problems.push('On the road, maintenance asks for a tap');
+await send('adapter-only');
+await page.getByRole('button', { name: 'Snooze' }).click();
+await sleepy({ dots: [], snoozed: { 7: Date.now() + 60_000 } });
+if (await page.locator('nav i').count()) problems.push('A snoozed task keeps its dot');
+if (await has('One thing to look at')) problems.push('A snoozed task is in the headline');
+await page.getByRole('button', { name: 'Undo' }).click();
+const naps = await page.evaluate(() =>
+	window.calls.filter((call) => /snooze/.test(call)).join(', ')
+);
+if (naps !== 'snooze 7, unsnooze 7') problems.push(`Snoozing called: ${naps}`);
+await page.locator('nav').getByRole('button', { name: 'Trips' }).click();
+await page.evaluate(() => window.car.openService());
+if (!(await page.locator('nav [aria-current]').innerText()).includes('Service'))
+	problems.push('The notification doesn’t lead to Service');
+await send('live', driving);
 
 // All readings: only once the phone said what the signals are, only while parked, and Back closes it.
 const all = page.getByRole('button', { name: 'All readings' });

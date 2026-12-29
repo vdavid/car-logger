@@ -17,7 +17,7 @@ class CrmJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread(name = "crm-job") {
             try {
-                Car.get(this).crm.refresh(olderThanMs = 0, AppState::mayBeDriving)
+                Car.get(this).refreshCrm(olderThanMs = 0)
             } catch (e: RuntimeException) {
                 AppState.log("CRM job: ${e.javaClass.simpleName}")
             }
