@@ -46,7 +46,11 @@ const tiers: Record<string, Tier> = {
 	seat_heat_fr_c: 'slow',
 	ac_fan_level: 'slow',
 	ac_w: 'slow',
-	parking_brake: 'medium'
+	parking_brake: 'medium',
+	speed_limit_kmh: 'slow',
+	speed_limit_extra_kmh: 'slow',
+	speed_limit_extra: 'slow',
+	road_sign: 'slow'
 };
 const minute = 60_000;
 const hour = 60 * minute;
@@ -419,6 +423,44 @@ export const scenes: Record<string, SceneMaker> = {
 			now,
 			'live',
 			{ ...onTheRoad, seat_passenger: 'occupied', turn: 'right' },
+			{ trip: trip(now, t, 6) }
+		),
+	'sign-limit': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...onTheRoad, speed_kmh: 48, speed_limit_kmh: 50, road_sign: 'none' },
+			{ trip: trip(now, t, 6) }
+		),
+	/** A bit too fast, then slower again. */
+	'sign-over': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...onTheRoad, speed_kmh: t % 16 < 8 ? 58 : 51, speed_limit_kmh: 50 },
+			{ trip: trip(now, t, 6) }
+		),
+	/** The most there can be, next to the widest speed. */
+	'sign-all': (t, now) =>
+		make(
+			now,
+			'live',
+			{
+				...onTheRoad,
+				speed_kmh: 118,
+				speed_limit_kmh: 110,
+				speed_limit_extra_kmh: 80,
+				speed_limit_extra: 'rain',
+				road_sign: 'no overtaking',
+				turn: 'left'
+			},
+			{ trip: trip(now, t, 41) }
+		),
+	'sign-no-overtaking': (t, now) =>
+		make(
+			now,
+			'live',
+			{ ...onTheRoad, speed_kmh: 64, road_sign: 'no overtaking' },
 			{ trip: trip(now, t, 6) }
 		),
 	'road-belts': (t, now) =>

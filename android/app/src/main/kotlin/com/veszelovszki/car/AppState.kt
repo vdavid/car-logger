@@ -102,6 +102,10 @@ object AppState {
         version++
     }
 
+    /** By the last speed the car told. */
+    @Synchronized
+    fun isMoving() = (signals["speed_kmh"]?.reading?.num ?: 0.0) > 0
+
     /** A value from an earlier run, with its own [ts]. Never replaces one from this run. */
     @Synchronized
     fun recall(ts: Long, tier: Tier, reading: Reading) {

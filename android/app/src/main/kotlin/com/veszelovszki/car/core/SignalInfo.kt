@@ -12,6 +12,7 @@ object SignalInfo {
     private const val BODY = "Body and lights"
     private const val DASHBOARD = "Dashboard"
     private const val TIRES = "Tires"
+    private const val SIGNS = "Camera and radar"
     private const val OTHER = "Other"
 
     /** By the ECU that answers. */
@@ -46,8 +47,13 @@ object SignalInfo {
                 ).toMap()
             }
         }
+        val heard = Broadcasts.signals.flatMap { (id, signals) ->
+            signals.map {
+                it.key to listOfNotNull("name" to it.name, it.unit?.let { unit -> "unit" to unit }, "group" to SIGNS, "request" to "listen $id").toMap()
+            }
+        }
         // Not in the catalog, since it can't express a list.
         val codes = "fault_codes" to mapOf("name" to "Fault codes", "group" to ENGINE, "request" to FaultCodes.requests.joinToString())
-        return Json.obj(*(known + codes).toTypedArray())
+        return Json.obj(*(known + heard + codes).toTypedArray())
     }
 }

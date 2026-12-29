@@ -134,13 +134,13 @@ A page over Service with everything the car tells. Without the signal info, it i
 type SignalInfoMessage = Record<string, {   // by signal key
   name: string                      // the catalog's
   unit?: string
-  group: 'Engine' | 'Hybrid system' | 'Battery' | 'Brakes and steering' | 'Climate' | 'Body and lights' | 'Dashboard' | 'Tires' | 'Other'
+  group: 'Engine' | 'Hybrid system' | 'Battery' | 'Brakes and steering' | 'Climate' | 'Camera and radar' | 'Body and lights' | 'Dashboard' | 'Tires' | 'Other'
   request: string                   // '7E0 0105', '750/2A 2130', 'listen 620'
   raw?: boolean                     // a whole answer as hex, not understood yet
 }>
 ```
 
-- `SignalInfo.kt` makes it from whatever is in the `Catalog` object, plus `fault_codes`. It's also the one place that maps a request to a group: by the ECU's header,
+- `SignalInfo.kt` makes it from whatever is in the `Catalog` object, plus what `Broadcasts.kt` decodes and `fault_codes`. It's also the one place that maps a request to a group: by the ECU's header,
   except for a few answers that are about something else.
 - `readingsOpen(true)` adds the raw signals to the state, as `text`, and to each signal `changed`: when its value last changed, missing if nobody saw it
   change since the app started. A hundred raw answers five times a second would be too much for every screen. `ready()` resets it.
@@ -199,9 +199,21 @@ interface Attention {
 
 ## Passive capture
 
-While the car is on, parked or driving, the phone listens to the car's broadcasts for up to 400 ms about every three seconds, to find the door and gear
-signals. Changed frames go to a file of their own (`captures.jsonl`, `{ "ts", "id", "data" }`), read over the debug server. They never become samples, never
-reach the UI, and never get uploaded.
+While the car is on, parked or driving, the phone listens to the car's broadcasts for up to 400 ms about every three seconds: for road signs while it moves, and to
+find the door and gear signals. Changed frames go to a file of their own (`captures.jsonl`, `{ "ts", "id", "data" }`), read over the debug server. As frames they never
+reach the UI or the server.
+
+A few get decoded too (`Broadcasts.kt`, layouts from opendbc), and become samples like any other, in the tier `slow`. **Nobody has seen them on this car yet**:
+
+- 0x489: `speed_limit_kmh`, a number, or the text `none` or `unknown` (a sign that can't be read), which takes the last one down. `speed_limit_extra_kmh`, the same for a
+  second limit, and `speed_limit_extra` (`none`, `rain`, `wet`, `other`), when that one counts.
+- 0x48A: `road_sign` (`none`, `unknown`, `no overtaking`, `end of no overtaking`, `motorway`, and more).
+- 0x412: `lane_left` and `lane_right` (`none`, `solid`, `faded`, `orange`), `lane_departure` (`none`, `warning`, `unavailable`, `warning with beeps`).
+- 0x411: `collision_warning` (`on`, `off`). 0x2E6: `lead_m`, and `lead_kmh`, the speed of the car ahead compared to ours.
+
+Drive shows a limit from 10 to 130 in tens, and no overtaking, once heard twice in a row, and for up to a minute after the last news. On a simulated copy of David's
+adapter, signs are heard every 10 s on average (`BroadcastsTest`), so a new sign takes about 20 s to show. Lanes, collision warnings, and the car ahead are stored, and
+only All readings shows them: a phone is too late to warn (docs/research/signals-and-controls.md).
 
 ## Signal keys the UI knows
 

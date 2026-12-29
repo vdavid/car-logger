@@ -11,6 +11,7 @@ export const groups = [
 	'Battery',
 	'Brakes and steering',
 	'Climate',
+	'Camera and radar',
 	'Body and lights',
 	'Dashboard',
 	'Tires',

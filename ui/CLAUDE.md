@@ -35,6 +35,7 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **Most of the living car's keys aren't confirmed on the car** (docs/architecture.md, "Screens and what they need"). The screens show them once they arrive. The `living-*` and `road-*` scenes have them all.
 - **Drive's telltales** (`telltales.ts`) keep their row while any lamp is known, lit or not, so the speed doesn't jump with each turn signal. They're white, since the colors are taken, and coral for a parking brake on the move.
 - **A belt warns only when someone surely sits there** (`belts.ts`): the driver once the car goes, the passenger by the seat's sensor. An unknown seat doesn't warn.
+- **A road sign shows only once it was heard twice in a row** and is one that exists (`signs.ts`). Between two different limits there's none for a moment, since neither is sure. It looks like the real one, so its red isn't the app's. Over the limit by more than 5 km/h, its ring gets stronger. The speed stays white, and nothing beeps. The `sign-*` scenes have them.
 - **A window's position is said in quarters**, never in percent.
 - **Words on the picture** (`places.ts`, `Notes.svelte`) go to the points `CarView` reports. While it reports none, tire pressures and part temperatures are tiles under the picture. A wheel that the car hides gets its name and stands over the roof.
 - **Inside** is offered only when the car tells something about its inside, never on the road, and Car always opens on Outside.

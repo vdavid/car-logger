@@ -25,6 +25,7 @@ import com.veszelovszki.car.core.Capture
 import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Poller
 import com.veszelovszki.car.core.RetryPace
+import com.veszelovszki.car.core.Tier
 import com.veszelovszki.car.core.UploadLoop
 import com.veszelovszki.car.elm.ElmEvent
 import com.veszelovszki.car.elm.ElmSession
@@ -50,6 +51,7 @@ class CarService : Service() {
 
     @Volatile private var worker: Thread? = null
     @Volatile private var uploads: UploadLoop? = null
+    @Volatile private var recorder: Recorder? = null
     @Volatile private var stopAsked = false
     @Volatile private var hopeUntil = 0L
 
@@ -155,7 +157,10 @@ class CarService : Service() {
                 if (uploads == null) uploads = UploadLoop(car.store, car.uploader)
                 // One for the whole life of the service, so it remembers its trouble across reconnects.
                 if (AppState.capture == null) {
-                    AppState.capture = Capture(car.captures, PhoneClock, isOn = { Settings.learnDoors }, note = AppState::log)
+                    AppState.capture = Capture(
+                        car.captures, PhoneClock, isOn = { Settings.learnDoors }, note = AppState::log,
+                        isMoving = AppState::isMoving, onReadings = { ts, readings -> recorder?.readings(ts, Tier.slow, readings) },
+                    )
                 }
                 connectLoop(car)
             } catch (_: InterruptedException) {
@@ -219,7 +224,7 @@ class CarService : Service() {
 
     private fun runSession(car: Car, onReady: () -> Unit): Poller.End {
         if (AppState.link.phase != Phase.CONNECTING) AppState.setLink(Phase.CONNECTING)
-        val recorder = Recorder(car.store, car.parking)
+        val recorder = Recorder(car.store, car.parking).also { recorder = it }
         var wasLost = true
         try {
             val socket = connector.connect()

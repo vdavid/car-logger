@@ -8,6 +8,7 @@ import { packVolts } from './logic/power';
 import { clock, lastKnown, liveNum, read } from './logic/reading';
 import { screenFor } from './logic/screen';
 import { tripsOf } from './logic/trips';
+import { nextSigns, noSigns, type Signs } from './logic/signs';
 import { telltalesOf } from './logic/telltales';
 import { troublesOf } from './logic/troubles';
 
@@ -28,6 +29,7 @@ export class Live {
 	mode = $state.raw<Mode>(parked);
 	nav = $state.raw<Navigation>(firstScreen);
 	energy = $state.raw<Energy>(noEnergy);
+	signs = $state.raw<Signs>(noSigns);
 	#receivedAt = 0;
 
 	get = (key: string) => read(this.car, key, this.now);
@@ -69,6 +71,7 @@ export class Live {
 		const mode = nextMode(this.mode, this.car, this.now);
 		this.nav = navigate(this.nav, this.mode, mode, this.now);
 		this.mode = mode;
+		this.signs = nextSigns(this.signs, this.car, this.now);
 		this.energy = nextEnergy(this.energy, inputsOf(this.car, this.now));
 	}
 
