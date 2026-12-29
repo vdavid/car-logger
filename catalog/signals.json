@@ -17,7 +17,7 @@
     },
     {
       "header": "7E2", "command": "218A", "tier": "fast", "status": "tried",
-      "source": "Scale: vincent1449p's gen 3 sheet (Power Resource IB) and OBDb Prius v agree, OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Sign (positive is discharging): UNCERTAIN, only indirect sources, see CLAUDE.md. All recordings are from NiMH cars.",
+      "source": "Scale: vincent1449p's gen 3 sheet (Power Resource IB) and OBDb Prius v agree, OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Sign (positive is discharging): confirmed on this car, whose charge went up while the current showed charging. All recordings are from NiMH cars.",
       "signals": [
         { "key": "hv_current_a", "name": "Hybrid battery current", "unit": "A", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 100, "add": -327.68, "min": -250, "max": 250 }
       ]
@@ -1176,7 +1176,7 @@
       ]
     },
     {
-      "header": "7C0", "command": "2112", "tier": "once", "status": "candidate",
+      "header": "7C0", "command": "2112", "tier": "medium", "status": "candidate",
       "source": "OBDb. Replies from the 2012, 2014, and 2015 Prius v and the 2015 and 2018 Auris hybrid. In it: Tail cancel SW, P-seatbelt buckle SW, Check engine SW, Oil pressure switch.",
       "signals": [
         { "key": "raw_7c0_2112", "name": "Dashboard switches and lamps, undecoded", "raw": true }

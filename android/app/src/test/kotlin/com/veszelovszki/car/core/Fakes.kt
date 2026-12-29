@@ -77,6 +77,9 @@ class FakeElm(
 ) {
     val sent = CopyOnWriteArrayList<Pair<String, String>>()
 
+    /** The same with the sub-address, `750/2A 2130`. */
+    val asked = CopyOnWriteArrayList<String>()
+
     /** When each of [sent] went out. */
     val sentAt = CopyOnWriteArrayList<Long>()
 
@@ -87,6 +90,7 @@ class FakeElm(
     private var subAddress = ""
     private var last = ""
     private var owesPrompt = false
+    private var isHung = false
     private val bytes = LinkedBlockingQueue<Int>()
     private val typed = StringBuilder()
 
@@ -106,7 +110,7 @@ class FakeElm(
 
     val output = object : OutputStream() {
         override fun write(b: Int) = when (b.toChar()) {
-            ' ' -> if (davids == null) stopListening() else Unit
+            ' ' -> if (davids == null && (isListening || isHung)) stopListening() else Unit // Otherwise it ignores spaces.
             '\r' -> run(typed.toString().also { typed.clear() })
             else -> typed.append(b.toChar()).let { }
         }
@@ -114,6 +118,7 @@ class FakeElm(
 
     private fun stopListening() {
         isListening = false
+        isHung = false
         clock.pass(60)
         say("STOPPED\r\r>")
     }
@@ -134,6 +139,7 @@ class FakeElm(
         clock.pass(if (command.startsWith("AT")) 30 else davids?.answerMs() ?: 70)
         sentAt += clock.mono()
         sent += header to command
+        asked += (if (subAddress.isEmpty()) header else "$header/$subAddress") + " $command"
         val answer = setups(command)
         if (answer != null) return say("$answer\r\r>")
         when {
@@ -143,6 +149,7 @@ class FakeElm(
                 subAddress = ""
                 say("ATZ\r\r\rELM327 v2.1\r\r>")
             }
+            command == "ATI" -> say("ELM327 v2.1\r\r>")
             command == "ATMA" -> {
                 clock.pass(400)
                 val heard = broadcasts().filter(::passes)
@@ -171,7 +178,7 @@ class FakeElm(
                     Trouble.DROPS_MID_ANSWER -> { say(whole.take(6)); disconnect() }
                     Trouble.GARBAGE -> say("\u0000${whole.take(5)}#%${whole.drop(6)}\r<RX ERROR\r\r>")
                     Trouble.CUT_SHORT -> say("${whole.dropLast(4)}\r\r>")
-                    Trouble.SILENT -> say(whole.take(4))
+                    Trouble.SILENT -> { isHung = true; say(whole.take(4)) }
                     Trouble.SLOW -> { clock.pass(2_500); say("$whole\r\r>") }
                 }
             }

@@ -633,6 +633,25 @@ export const scenes: Record<string, SceneMaker> = {
 			},
 			{ trip: trip(now, t, 6) }
 		),
+	/** A belt and two more warnings, next to the widest speed: the tightest that Drive gets on its side. */
+	'road-warnings': (t, now) =>
+		make(
+			now,
+			'live',
+			{
+				...onTheRoad,
+				...energies['engine-charging'],
+				speed_kmh: 118,
+				speed_limit_kmh: 110,
+				speed_limit_extra_kmh: 80,
+				speed_limit_extra: 'rain',
+				road_sign: 'no overtaking',
+				seat_passenger: 'occupied',
+				door_rl: 'open',
+				parking_brake: 'on'
+			},
+			{ trip: trip(now, t, 6) }
+		),
 	'road-belts': (t, now) =>
 		make(
 			now,
@@ -724,12 +743,14 @@ export const scenes: Record<string, SceneMaker> = {
 			drive_mode: t % 210 < 100 ? 'eco' : 'normal',
 			ev_mode: t % 210 > 9 && t % 210 < 28 ? 1 : 0
 		};
-		return make(
+		const state = make(
 			now,
 			'live',
 			{ ...values(t), ...modes },
 			{ trip: trip(now, t, Math.floor(fuel.trip!.km)), fuel }
 		);
+		for (const key of ['hv_current_a', 'rpm']) state.signals[key].ts -= (t % 1) * 1000;
+		return state;
 	},
 	/** The modes by themselves, without a fuel counter. */
 	...Object.fromEntries(

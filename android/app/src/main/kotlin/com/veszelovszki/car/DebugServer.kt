@@ -21,7 +21,9 @@ import kotlin.concurrent.thread
 
 /**
  * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
- * `CANDIDATES` says how every untried request did so far. `REQX <2A|40> <hex>` asks the tire pressure or body ECU behind 750.
+ * `CANDIDATES` says how every untried request did so far. `REQX <sub-address> <hex>` asks an ECU behind 750 that the catalog has.
+ * An answer that could identify the car or its keys comes only with `SHOW` in front: `SHOW REQ 7E0 0902`. It never gets into the logs. That's
+ * service 09, and whatever of 21 and 22 the catalog doesn't list as harmless. The airbag computer, 780, gets asked only while the car is parked.
  *
  * Line protocol on loopback. Data lines start with `< ` (`STATUS` sends bare JSON), and every answer ends with a
  * line that is `OK` or starts with `ERR `. Any app on the phone can reach loopback, hence the token.
@@ -78,7 +80,9 @@ class DebugServer(
         answer("OK")
 
         while (true) {
-            val line = readLine(input) ?: return
+            val typed = readLine(input) ?: return
+            val show = typed.startsWith("SHOW ", ignoreCase = true)
+            val line = if (show) typed.drop(5) else typed
             val command = line.substringBefore(' ').uppercase()
             val argument = line.substringAfter(' ', "")
             when (command) {
@@ -89,9 +93,9 @@ class DebugServer(
                 "CAPTURES" -> answer(*captures(argument))
                 "CAPTURE" -> answer(*if (argument.trim().uppercase() == "SUMMARY") captureSummary() else arrayOf("ERR usage: CAPTURE SUMMARY"))
                 "CANDIDATES" -> answer(*candidates())
-                "RAW" -> answer(*ask { raw(it, argument) })
-                "REQ" -> answer(*ask { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
-                "REQX" -> answer(*ask { it.requestBehind750(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
+                "RAW" -> answer(*ask(show) { raw(it, argument) })
+                "REQ" -> answer(*ask(show) { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
+                "REQX" -> answer(*ask(show) { it.requestBehind750(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "LISTEN" -> answer(*listen(argument))
                 "QUIT" -> return answer("OK")
                 else -> answer("ERR unknown command")
@@ -109,15 +113,17 @@ class DebugServer(
         return reply
     }
 
-    private fun ask(block: (ElmSession) -> ElmReply): Array<String> {
+    private fun ask(show: Boolean, block: (ElmSession) -> ElmReply): Array<String> {
         val session = AppState.session ?: return arrayOf("ERR not connected: ${AppState.status}")
         return try {
             val reply = block(session)
-            (reply.lines.map { "< $it" } + if (reply.timedOut) "ERR timeout" else "OK").toTypedArray()
+            ((if (show) reply.lines else reply.shownLines).map { "< $it" } + if (reply.timedOut) "ERR timeout" else "OK").toTypedArray()
         } catch (e: CommandRefused) {
             arrayOf("ERR ${e.message}")
         } catch (e: IOException) {
             arrayOf("ERR ${e.message}")
+        } catch (e: RuntimeException) { // A bug here must not take the app down on the road.
+            arrayOf("ERR ${e.javaClass.simpleName}")
         }
     }
 

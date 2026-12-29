@@ -11,6 +11,8 @@ const speeds: [at: number, kmh: number][] = [
 	[27, 12],
 	// The street.
 	[33, 30],
+	[44, 34],
+	[50, 29],
 	[52, 31],
 	// The road, with a car ahead from 64 on.
 	[62, 70],
@@ -31,6 +33,82 @@ const speeds: [at: number, kmh: number][] = [
 	[210, 0]
 ];
 export const driveSeconds = 210;
+
+/**
+ * What the battery's current does, in amps, positive leaving it. In this order: setting off, slowing down, the street, coasting, the engine joining,
+ * the engine alone, the engine charging too, a glide without it, a long braking, a red light where the engine starts to charge, and home.
+ */
+const current: [number, number][] = [
+	[8, 2.6],
+	[10, 62],
+	[12, 40],
+	[17, 26],
+	[20, 14],
+	[21, -16],
+	[24, -26],
+	[27, -8],
+	[29, 78],
+	[33, 52],
+	[37, 24],
+	[43, 28],
+	[45, 0.4],
+	[50, 0.6],
+	[53, 92],
+	[57, 108],
+	[62, 55],
+	[65, 0.8],
+	[73, 0.5],
+	[76, -24],
+	[85, -36],
+	[88, 22],
+	[93, 34],
+	[96, 40],
+	[100, 18],
+	[101, 0.5],
+	[104, 0.4],
+	[107, -118],
+	[111, -74],
+	[114, 2.8],
+	[125, 3],
+	[128, -20],
+	[136, -17],
+	[138, 2.9],
+	[140, 3],
+	[143, 84],
+	[147, 46],
+	[151, 20],
+	[158, 23],
+	[160, 0.5],
+	[163, 0.4],
+	[165, -48],
+	[168, -20],
+	[170, 11],
+	[177, 9],
+	[179, -12],
+	[181, 2.7],
+	[184, 2.8],
+	[187, 19],
+	[193, 9],
+	[196, 2.6]
+];
+/** It idles faster than it needs to while it warms up. */
+const engine: [number, number][] = [
+	[53, 0],
+	[54, 1280],
+	[57, 2700],
+	[62, 2100],
+	[66, 1650],
+	[76, 1800],
+	[94, 1700],
+	[95, 0],
+	[125, 0],
+	[126, 1290],
+	[137, 1280],
+	[138, 0]
+];
+/** A foot is never quite still. */
+const ripple = (amps: number, t: number) =>
+	Math.abs(amps) < 8 ? amps : amps * (1 + 0.07 * Math.sin(t * 2.1) + 0.05 * Math.sin(t * 5.3));
 
 /** A straight line between the two points around `t`. */
 function between(points: [number, number][], t: number): number {
@@ -55,6 +133,8 @@ const on = (t: number, from: number, to: number) => t >= from && t < to;
 
 export function littleDrive(seconds: number): Values {
 	const t = seconds % driveSeconds;
+	// The car answers these about once a second.
+	const beat = Math.floor(t);
 	const speed = Math.max(0, between(speeds, t));
 	const gear = t < 6 || t >= 203 ? 'P' : on(t, 182, 203) ? 'R' : 'D';
 	const slowing = on(t, 20, 27) || on(t, 104, 140) || on(t, 162, 184) || on(t, 193, 205);
@@ -62,8 +142,8 @@ export function littleDrive(seconds: number): Values {
 	return {
 		speed_kmh: Math.round(speed),
 		gear,
-		rpm: on(t, 52, 104) ? 1750 : 0,
-		hv_current_a: speed === 0 ? 3 : slowing ? -45 : on(t, 52, 62) ? 60 : 24,
+		rpm: Math.round(between(engine, beat)),
+		hv_current_a: ripple(between(current, beat), beat),
 		lights: t < 7 || t >= 206 ? 'off' : 'low',
 		brake_lights: slowing || t < 7 ? 'on' : 'off',
 		turn: on(t, 28, 33) || on(t, 136, 145) ? 'left' : on(t, 160, 168) ? 'right' : 'off',

@@ -27,6 +27,7 @@ import com.veszelovszki.car.core.Poller
 import com.veszelovszki.car.core.RetryPace
 import com.veszelovszki.car.core.Tier
 import com.veszelovszki.car.core.UploadLoop
+import com.veszelovszki.car.elm.AdapterQuirks
 import com.veszelovszki.car.elm.ElmEvent
 import com.veszelovszki.car.elm.ElmSession
 import java.io.File
@@ -45,6 +46,7 @@ class CarService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val retryNow = Semaphore(0)
     private var debugServer: DebugServer? = null
+    private val quirks = AdapterQuirks()
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastStartId = 0
     private var destroyed = false
@@ -228,10 +230,11 @@ class CarService : Service() {
         var wasLost = true
         try {
             val socket = connector.connect()
-            ElmSession(socket.inputStream, socket.outputStream, onEvent = ::record).use { session ->
+            ElmSession(socket.inputStream, socket.outputStream, subAddresses = car.catalog.subAddresses, plain = car.catalog.plain, quirks = quirks, onEvent = ::record).use { session ->
                 AppState.setLink(Phase.CONNECTING, "Found the adapter, getting it ready.")
                 val adapter = session.initialize()
                 AppState.log("Adapter: $adapter")
+                if (!session.takesSpaces) AppState.log("The adapter can't take spaces ahead of a request. So only the few get asked that stay harmless if their beginning gets lost.")
                 AppState.adapter = adapter
                 AppState.session = session
                 VehicleWatch.found(this)

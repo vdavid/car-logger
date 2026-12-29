@@ -12,30 +12,41 @@ sealed interface GateResult {
  * The AT list is part of the safety, since some AT commands change what later hex MEANS or carry raw payloads:
  * - `ATCAF0` makes the first byte a length: the harmless `0104` (engine load) would become service 04,
  *   which clears fault codes. Only `ATCAF1` is allowed.
- * - `ATFCSD` sets bytes that get sent as is, so only real flow control frames (`30 ..`) are allowed.
+ * - `ATFCSD` sets bytes that get sent as is, so only one is allowed, `30 00 00`: go on, without a pause. With other bytes,
+ *   `30 01 04`, an ECU at sub-address 30 behind header 750 would read service 04.
  * - `ATMA` and `ATCSM1` listen silently. `ATCSM0` would acknowledge other computers' frames, so it's out.
  *   Only [ElmSession.listen] may use `ATMA`, since the adapter keeps listening until something stops it.
+ * - `ATSH` takes only the diagnostic headers, 7xx. Anything else, like 2E4, is a message that computers send each other while driving.
+ *   Nothing here uses 29-bit headers. Behind 750, the first byte says who's meant, so without `ATCEA` our length byte would: `02 01 04` tells
+ *   the ECU at sub-address 02 to clear its fault codes. So [ElmSession] never uses that header on its own.
  * - `ATCEA` puts its byte in front of the length byte. With `ATCEA01`, an ECU that doesn't expect that would read our byte as
- *   the length and our length as the service: a four-byte request would become service 04. So only 2A and 40 are allowed, the
- *   tire pressure and body ECUs behind header 750. Neither is a valid length byte of a single frame, so any other ECU ignores
- *   the frame. Only [ElmSession.requestBehind750] may use it.
+ *   the length and our length as the service: a four-byte request would become service 04. So the byte must not look like the start of
+ *   a frame. ISO 15765-2 puts the frame's type in the high four bits, 0 to 3 are taken, and a receiver has to ignore the others. So 40 to FF are
+ *   allowed, and 2A, the tire pressure ECU: a consecutive frame, dropped when nothing came before it.
+ *   Only [ElmSession.requestBehind750] may use it, and only for what the catalog has. As a second lock it sends two-byte requests of service 21, or to 2A
+ *   and 40 also three-byte ones of service 22, so our length byte is always 02 or 03. An ECU that breaks the standard could then do no harm:
+ *   - One that takes the low four bits of our byte for a length sees our length byte as the service: 02 and 03 only read.
+ *   - One that looks at only the low two bits of the type sees, for 4, 8, and C, the same. For 5, 9, and D, it sees the start of a long message
+ *     that never goes on. For 6, A, and E, it's a consecutive frame, and for 7, B, and F, flow control: neither means anything on its own.
+ *   - Our flow control frame, `XX 30 00 00`, goes out only after the ECU that was asked started a long answer. Read either way, it's at most
+ *     service 30 with ID 00 and option 00, which hands control back to the car and moves nothing.
  * - `ATWM`, `ATPP`, and protocols A–C also reach raw or reformatted sending. They stay out.
+ *
+ * No request has more than three bytes, since nothing uses longer ones.
  *
  * Service 06 reads the stored results of the car's self-tests. It starts none: services 05 and 08 would, and they're out. It can't turn
  * into something else in any state that the list above leaves reachable:
  * - With `ATCAF1`, the adapter puts the length in front, so 06 is always the service. Only `ATCAF0` would make it a length, with
  *   the self-test's number as the service: `0604` would clear fault codes, exactly as `0104` would.
- * - With `ATCEA2A` or `ATCEA40`, the frame is `2A 02 06 ..` or `40 02 06 ..`. An ECU that doesn't expect the extra byte sees a stray
- *   consecutive frame or an unknown frame type, and drops it, whatever follows.
+ * - Behind 750, service 06 never goes out.
  * - An adapter that swallows the first character would get `601`, which asks for nothing. Swallowing two would leave the number alone.
- *   [ElmSession] never sends to a busy adapter, which is what prevents both. As a second lock, 06 takes exactly one self-test,
+ *   [ElmSession] never sends to a busy adapter, and puts spaces ahead, which is what prevents both. As another lock, 06 takes exactly one self-test,
  *   and never number 04, whose digits are a whole command that clears fault codes, or 08, the service that runs tests.
  */
 object CommandGate {
     private val readOnlyServices = setOf("01", "02", "03", "06", "07", "09", "0A", "21", "22")
 
-    /** A single CAN frame carries at most seven payload bytes. */
-    private const val MAX_HEX_DIGITS = 14
+    private const val MAX_HEX_DIGITS = 6
 
     private val hex = Regex("[0-9A-F]+")
     private val selfTest = Regex("06(?!04|08)[0-9A-F]{2}")
@@ -48,11 +59,11 @@ object CommandGate {
         // Protocol and timing
         "ATSPA?[0-9]", "ATTPA?[0-9]", "ATDPN?", "ATPC", "ATST[0-9A-F]{2}", "ATAT[0-2]",
         // Header
-        "ATSH([0-9A-F]{3}|[0-9A-F]{6})", "ATCP[0-9A-F]{2}",
+        "ATSH7[0-9A-F]{2}",
         // Flow control
-        "ATCFC1", "ATFCSM[0-2]", "ATFCSH([0-9A-F]{3}|[0-9A-F]{6}|[0-9A-F]{8})", "ATFCSD30([0-9A-F]{2}){0,2}",
-        // Sub-addresses behind header 750, literally these and no pattern
-        "ATCEA2A", "ATCEA40", "ATCEA", "ATFCSD2A300000", "ATFCSD40300000",
+        "ATCFC1", "ATFCSM[0-2]", "ATFCSH7[0-9A-F]{2}", "ATFCSD300000",
+        // Sub-addresses behind header 750: nothing that could pass for a frame type
+        "ATCEA(2A|[4-9A-F][0-9A-F])?", "ATFCSD(2A|[4-9A-F][0-9A-F])300000",
         // Receive filter
         "ATAR", "ATCRA([0-9A-F]{3}|[0-9A-F]{8})?", "ATC[FM]([0-9A-F]{3}|[0-9A-F]{8})",
         // Passive listening
@@ -60,11 +71,11 @@ object CommandGate {
     ).map(::Regex)
 
     fun check(raw: String): GateResult {
-        // Before any case mapping, so no exotic character can turn into an ASCII one.
-        if (raw.any { it != '\t' && it !in ' '..'~' }) {
+        // Before any case mapping, so no exotic character can turn into an ASCII one. A tab is one too.
+        if (raw.any { it !in ' '..'~' }) {
             return GateResult.Refused("control or non-ASCII character")
         }
-        val command = raw.filterNot { it == ' ' || it == '\t' }
+        val command = raw.filterNot { it == ' ' }
             .map { if (it in 'a'..'z') it - 32 else it }
             .joinToString("")
 
@@ -79,7 +90,7 @@ object CommandGate {
             command.take(2) !in readOnlyServices ->
                 GateResult.Refused("service ${command.take(2)} is not read-only")
             command.startsWith("06") && !selfTest.matches(command) -> GateResult.Refused("06 takes one self-test, and not 04 or 08")
-            command.length > MAX_HEX_DIGITS -> GateResult.Refused("longer than seven bytes")
+            command.length > MAX_HEX_DIGITS -> GateResult.Refused("longer than three bytes")
             else -> GateResult.Allowed(command)
         }
     }

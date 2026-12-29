@@ -54,7 +54,7 @@ interface LivingCar {
 
 ## Screens
 
-**Drive.** The 3D car from behind shows brake lights, turn signals, and headlights, as Tesla's does. Above the speed, one row of telltales, only what's on: turn arrows at the edges, lights, high beam, fog, parking brake. Belts: a coral line "Passenger’s belt is off" with the seat drawn, while it nags; it can't be dismissed and needs no tap. Gear as `P R N D B` with the current one lit, once `gear` is known.
+**Drive.** The 3D car from behind shows brake lights, turn signals, and headlights, as Tesla's does. Above the speed, one row of telltales, only what's on: turn arrows at the edges, lights, high beam, fog, parking brake. Belts: a coral line "Passenger’s belt is off" with the seat drawn, while it nags; it can't be dismissed and needs no tap. Gear as `P R N D B` with the current one lit, once `gear` is known. The battery's power is a bar of light from the middle, with its last half minute sinking away under it (ui/CLAUDE.md, "Drive's power display").
 
 **Car.** The model with labels at the places they're about: pressure at each wheel, "Open" at doors, "Half open" at windows. Under it a segmented switch, _Outside_ and _Inside_ (Tesla's top view, for a phone): Inside is the cabin view with seats, belts, cabin and set temperature, seat heating, fan. Opens on Outside. One status line sums it up, the most urgent thing first: "Passenger window half open", "Rear left door open", "Locked, all closed".
 

@@ -62,6 +62,22 @@ class CaptureLogTest {
         assertEquals("line 999", last)
     }
 
+    @Test fun `the sweep leaves out the answers to diagnostic questions, and starts over`() {
+        val clock = FakeClock()
+        val elm = FakeElm(clock, { _, _ -> null }, { listOf("6000000") })
+        val session = com.veszelovszki.car.elm.ElmSession(elm.input, elm.output)
+        val log = open()
+        log.position = 0x7E0 // From an earlier version.
+        val capture = Capture(log, clock, { true }, {}, listenMs = 5)
+        repeat(4 * 112) { capture.listen(session) }
+        val bases = elm.sent.map { it.second }.filter { it.startsWith("ATCF") }.map { it.drop(4).toInt(16) }
+        assertEquals("$bases", 0, bases.count { it >= 0x700 })
+        assertEquals("the last group and then the first", listOf(0x6F0, 0x000), bases.filterIndexed { i, _ -> i % 4 == 3 }.slice(107..108))
+        assertEquals(false, capture.isOff)
+        session.close()
+        elm.disconnect()
+    }
+
     @Test fun `a crowded group is split until the adapter copes`() {
         val clock = FakeClock()
         val elm = FakeElm(clock, { _, _ -> null }, { List(40) { "600%04X".format(it) } + List(40) { "621%04X".format(it) } })

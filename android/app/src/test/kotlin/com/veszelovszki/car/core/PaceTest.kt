@@ -12,7 +12,10 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import kotlin.random.Random
 
-/** How often everything in the real catalog gets its turn, on David's adapter, with the capture running as in the car. */
+/**
+ * How often everything in the real catalog gets its turn, on David's adapter, with the capture running as in the car. The private
+ * catalog counts too, and without it as many made-up requests.
+ */
 @RunWith(RobolectricTestRunner::class)
 class PaceTest {
     @get:Rule val folder = TemporaryFolder()
@@ -20,10 +23,19 @@ class PaceTest {
     private val log = mutableListOf<String>()
     private val live = mutableListOf<Boolean>()
     private val candidates = Candidates(log = { log += it })
-    private val untried = realCatalog.requests.filter { it.isCandidate && !it.onlyStandingStill }
-    private val answers = realCatalog.requests.associateBy({ it.name() }, { it })
+    private val catalog = Catalog.parse(File("../../catalog/signals.json").readText(), privateCatalog ?: madeUp())
+    private val untried = catalog.requests.filter { it.isCandidate && !it.onlyStandingStill }
+    private val answers = catalog.requests.associateBy({ it.name() }, { it })
     private lateinit var elm: FakeElm
+    private lateinit var session: ElmSession
     private lateinit var store: Store
+
+    /** When each request went out in the last drive. */
+    private var asked = emptyMap<String, List<Long>>()
+
+    /** When each value arrived in the last drive, by key. */
+    private val arrived = mutableMapOf<String, MutableList<Long>>()
+    private var setups: (String) -> String? = { null }
 
     /** The car keeps quiet about these. */
     private var silent = emptySet<String>()
@@ -52,52 +64,83 @@ class PaceTest {
         val end = clock.mono() + seconds * 1_000
         val captures = CaptureLog(File(folder.root, "captures.jsonl")) { log += it }
         val capture = Capture(captures, clock, { true }, { log += it }, listenMs = 5)
-        elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, trouble = { trouble(it) }, davids = DavidsAdapter(Random(1)))
-        val session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100))
+        arrived.clear()
+        elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, trouble = { trouble(it) }, setups = { setups(it) }, davids = DavidsAdapter(Random(1)))
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), catalog.subAddresses, catalog.plain)
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) { live += isLive }
             override fun answered(ts: Long) = store.answered(ts)
-            override fun readings(ts: Long, tier: Tier, readings: List<Reading>) { store.record(ts, readings) }
+            override fun readings(ts: Long, tier: Tier, readings: List<Reading>) {
+                store.record(ts, readings)
+                for (reading in readings) arrived.getOrPut(reading.key) { mutableListOf() } += clock.mono()
+            }
             override fun log(line: String) { log += line }
         }
         try {
             session.initialize()
-            Poller(session, realCatalog, clock, events, capture, candidates, listenMs = 5).run({ look(); clock.mono() >= end }, { false })
+            Poller(session, catalog, clock, events, capture, candidates, listenMs = 5).run({ look(); clock.mono() >= end }, { false })
         } finally {
             session.close()
             elm.disconnect()
+            asked = elm.asked.zip(elm.sentAt).groupBy({ it.first }, { it.second })
         }
     }
 
     private fun open(name: String) { store = Store.open(File(folder.root, name)) { log += it } }
 
     /** When each request went out, without the second try right after a false `NO DATA`. */
-    private fun times(command: String, header: String? = null): List<Long> {
-        val all = elm.sent.indices.filter { elm.sent[it].second == command && (header == null || elm.sent[it].first == header) }.map { elm.sentAt[it] }
-        return all.filterIndexed { i, at -> i == 0 || at - all[i - 1] > 300 }
+    private fun times(request: String): List<Long> = asked[request].orEmpty().let { all ->
+        all.filterIndexed { i, at -> i == 0 || at - all[i - 1] > 300 }
     }
 
-    private fun gaps(command: String, header: String? = null) = times(command, header).zipWithNext { a, b -> b - a }.sorted()
+    private fun gaps(request: String) = times(request).zipWithNext { a, b -> b - a }.sorted()
 
     private fun proveAll(except: Set<String> = emptySet()) {
         for (request in untried) if (request.name() !in except) candidates.record(request, Outcome.ANSWERED, false, "", clock.wall())
     }
 
-    /** Per request, how long it waited for its next turn, in seconds. */
-    private fun waits(tier: Tier) = untried.filter { it.tier == tier && it.name() !in silent }
-        .map { request -> (request.ask as Ask.Query).let { gaps(it.command, it.header) } }
+    /** Those behind 750 take twelve commands, so they wait for a slot of their own. */
+    private val Request.isLong get() = (ask as Ask.Query).subAddress != null
 
-    private fun List<Long>.median() = this[size / 2]
+    /** The usual time between two turns of these, in seconds. */
+    private fun usualWait(tier: Tier, isLong: Boolean): Long {
+        val waits = untried.filter { it.tier == tier && it.isLong == isLong && it.name() !in silent }.map { gaps(it.name()) }
+        val median = waits.flatten().sorted().median() / 1_000
+        println("$tier${if (isLong) " behind 750" else ""}: ${waits.size} requests, a turn every $median s, longest ${waits.maxOf { it.lastOrNull() ?: 0 } / 1_000} s")
+        return median
+    }
 
-    @Test fun `one long drive gives every candidate a first try`() {
+    /** How old the values of these are at any moment between two times: the median and the worst, in ms. */
+    private fun ages(name: String, requests: List<Request>, from: Long, to: Long): Pair<Long, Long> {
+        val ages = requests.flatMap { request ->
+            val times = arrived[request.signals.first().key].orEmpty()
+            (from..to step 250).map { now -> now - (times.lastOrNull { it <= now } ?: (from - 1_000_000)) }
+        }.sorted()
+        println("$name: ${ages.median()} ms old, ${ages.last()} ms at worst")
+        return ages.median() to ages.last()
+    }
+
+    private fun request(name: String) = catalog.requests.first { it.name() == name }
+    private val mediumBehind750 get() = untried.filter { it.tier == Tier.medium && it.isLong }
+    private val otherMedium get() = untried.filter { it.tier == Tier.medium && !it.isLong && it.signals.all { signal -> signal.raw } }
+
+    private fun List<Long>.median() = getOrElse(size / 2) { Long.MAX_VALUE }
+
+    @Test fun `every candidate gets a first try in 75 minutes of driving, the medium ones in the first three`() {
         open("first.db")
         silent = untried.filterIndexed { i, _ -> i % 3 == 0 }.map { it.name() }.toSet()
-        var tookMs = 0L
+        var allMs = 0L
+        var mediumMs = 0L
         val start = clock.mono()
-        drive(600) { if (tookMs == 0L && untried.all { candidates.of(it).tries > 0 }) tookMs = clock.mono() - start }
-        println("A first try of all ${untried.size} takes ${tookMs / 1_000} s")
-        assertTrue("$tookMs ms", tookMs in 1..480_000)
+        drive(6_000) {
+            if (mediumMs == 0L && untried.all { it.tier != Tier.medium || candidates.of(it).tries > 0 }) mediumMs = clock.mono() - start
+            if (allMs == 0L && untried.all { candidates.of(it).tries > 0 }) allMs = clock.mono() - start
+        }
+        println("A first try of all ${untried.size} takes ${allMs / 1_000} s, of the medium ones ${mediumMs / 1_000} s")
+        assertTrue("$allMs ms", allMs in 1..4_500_000)
+        assertTrue("$mediumMs ms", mediumMs in 1..180_000)
         assertTrue("in motion too", untried.any { candidates.of(it).answeredMoving > 0 })
+        assertTrue("${gaps("7E0 010C").average()}", gaps("7E0 010C").average() <= 1_300)
         assertEquals("$log", listOf(false, true), live)
         store.close()
     }
@@ -111,29 +154,96 @@ class PaceTest {
         open("proven.db")
         val rows = drive(3_600).let { store.unconfirmed(1_000_000) }
         assertEquals("$log", listOf(false, true), live)
-        for ((command, atMost) in mapOf("010D" to 1_095, "010C" to 1_300, "218A" to 1_300, "0105" to 11_000, "0142" to 62_500)) {
-            val average = gaps(command).average()
-            println("$command: every ${average.toInt()} ms")
-            assertTrue("$command every $average ms", average <= atMost)
+        val late = mutableListOf<String>()
+        for ((request, atMost) in mapOf("7E0 010D" to 1_095, "7E0 010C" to 1_300, "7E2 218A" to 1_300, "7E0 0105" to 11_500, "7E0 0142" to 62_500)) {
+            val average = gaps(request).average()
+            println("$request: every ${average.toInt()} ms")
+            if (average > atMost) late += "$request every $average ms"
         }
         // The first seconds ask for everything at once.
-        assertTrue("${gaps("010D")}", gaps("010D").last() < 1_800)
-        for ((tier, medianS) in mapOf(Tier.medium to 30, Tier.slow to 200, Tier.once to 1_000)) {
-            val waits = waits(tier)
-            println("$tier: ${waits.size} requests, a turn every ${waits.flatten().sorted().median() / 1_000} s, longest ${waits.maxOf { it.last() } / 1_000} s")
-            assertTrue("$tier", waits.flatten().sorted().median() <= medianS * 1_000)
-        }
+        assertTrue("${gaps("7E0 010D")}", gaps("7E0 010D").last() < 1_800)
+        // Every candidate answers here, and the car won't answer all. The `once` ones don't get a second turn in an hour.
+        for ((tier, isLong, atMostS) in listOf(
+            Triple(Tier.medium, false, 65), Triple(Tier.medium, true, 95), Triple(Tier.slow, false, 400),
+        )) usualWait(tier, isLong).let { if (it > atMostS) late += "$tier, behind 750: $isLong, every $it s" }
+        assertEquals(emptyList<String>(), late)
         println("${rows.size} rows, ${rows.sumOf { it.toJson().length + 1L } / 1_000} kB of JSON, ${rows.count { it.key.startsWith("raw_") }} raw")
         assertTrue("the server takes no longer text", rows.maxOf { it.text?.length ?: 0 } < 1_000)
         store.close()
     }
 
-    @Test fun `nine minutes are enough to ask every proven candidate again`() {
+    @Test fun `a drive asks the medium ones again within three minutes, and everything within two hours`() {
         proveAll()
         open("short.db")
-        drive(540)
-        val missing = untried.filter { request -> (request.ask as Ask.Query).let { times(it.command, it.header).isEmpty() } }
-        assertEquals(emptyList<Request>(), missing)
+        val start = clock.mono()
+        drive(7_200)
+        fun lastFirst(which: (Request) -> Boolean) = untried.filter(which).maxOf { (times(it.name()).firstOrNull() ?: Long.MAX_VALUE) - start } / 1_000
+        val medium = lastFirst { it.tier == Tier.medium }
+        val short = lastFirst { !it.isLong }
+        val all = lastFirst { true }
+        println("Asked again after $medium s (medium), $short s (not behind 750), $all s (all)")
+        println("rpm ${gaps("7E0 010C").average()}")
+        assertTrue(medium <= 180 && short <= 5_400 && all <= 7_200)
+        store.close()
+    }
+
+    @Test fun `while the car stands, the medium ones are fresh, and the speed is as fast as on the road`() {
+        proveAll()
+        open("standing.db")
+        val start = clock.mono()
+        stands = { clock.mono() - start in 600_000 until 1_200_000 }
+        drive(1_800)
+        for ((state, from) in listOf("Moving" to 200_000L, "Standing" to 630_000L)) {
+            val to = start + from + 390_000
+            val behind = ages("$state, medium behind 750", mediumBehind750, start + from, to)
+            val other = ages("$state, other medium", otherMedium, start + from, to)
+            val rpm = ages("$state, rpm", listOf(request("7E0 010C")), start + from, to)
+            val current = ages("$state, current", listOf(request("7E2 218A")), start + from, to)
+            val coolant = ages("$state, coolant", listOf(request("7E0 0105")), start + from, to)
+            val speeds = times("7E0 010D").filter { it in start + from..to }.zipWithNext { a, b -> b - a }
+            println("$state, speed every ${speeds.average().toInt()} ms, ${speeds.max()} ms at worst")
+            assertTrue("$state", speeds.average() <= 1_095 && speeds.max() < 1_800)
+            if (state == "Standing") {
+                assertTrue("$behind $other", maxOf(behind.first, other.first) < 12_000 && maxOf(behind.second, other.second) < 60_000)
+                assertTrue("$rpm $current $coolant", maxOf(rpm.first, current.first) < 5_000 && coolant.second < 120_000)
+            }
+        }
+        for (request in mediumBehind750) if (privateCatalog != null) ages("Standing, $request", listOf(request), start + 630_000, start + 1_020_000)
+        // It notices with the next speed, and rpm is back in the round after that.
+        val drivesOff = arrived.getValue("rpm").filter { it >= start + 1_200_000 }.take(20)
+        assertTrue("$drivesOff", drivesOff.first() - start - 1_200_000 <= 2_500 && drivesOff.zipWithNext { a, b -> b - a }.average() <= 1_700)
+        store.close()
+    }
+
+    @Test fun `one that hangs in the middle of a batch is the only one to blame`() {
+        proveAll()
+        open("batch.db")
+        stands = { true }
+        val culprit = mediumBehind750[1]
+        trouble = { if (it == (culprit.ask as Ask.Query).command && elm.asked.last() == culprit.name()) Trouble.SILENT else null }
+        repeat(2) { drive(200) }
+        assertEquals(listOf(culprit), untried.filter { candidates.of(it).disturbed > 0 })
+        assertTrue(mediumBehind750.all { it == culprit || times(it.name()).isNotEmpty() })
+        store.close()
+    }
+
+    @Test fun `when one of several costs the speed, they're asked one by one until it shows which did it`() {
+        proveAll()
+        open("jam.db")
+        stands = { true }
+        val culprit = mediumBehind750[1]
+        var jammed = false
+        trouble = {
+            if (elm.asked.last() == culprit.name()) jammed = true
+            null
+        }
+        setups = {
+            if (it == "ATZ") jammed = false
+            if (it == "010D" && jammed) "NO DATA" else null
+        }
+        drive(400)
+        assertEquals("$log", listOf(culprit), untried.filter { candidates.of(it).disturbed > 0 })
+        assertTrue("$log", log.any { "one at a time" in it })
         store.close()
     }
 
@@ -143,9 +253,9 @@ class PaceTest {
         open("silent.db")
         drive(1_800)
         assertEquals("$log", listOf(false, true), live)
-        assertTrue("${gaps("010D").average()}", gaps("010D").average() <= 1_095)
-        assertTrue("${gaps("010C").average()}", gaps("010C").average() <= 1_320)
-        assertTrue("${waits(Tier.medium)}", waits(Tier.medium).flatten().sorted().median() <= 30_000)
+        assertTrue("${gaps("7E0 010D").average()}", gaps("7E0 010D").average() <= 1_095)
+        assertTrue("${gaps("7E0 010C").average()}", gaps("7E0 010C").average() <= 1_320)
+        assertTrue(usualWait(Tier.medium, isLong = false) <= 45)
         store.close()
     }
 
@@ -155,11 +265,14 @@ class PaceTest {
         val culprit = untried.first { it.name() == "7E0 2145" }
         trouble = { if (it == "2145") Trouble.SILENT else null }
         drive(900)
-        assertEquals("rests for the day", 1, times("2145").size)
+        assertEquals(1, times("7E0 2145").size)
         assertEquals(1, candidates.of(culprit).disturbed)
-        assertEquals("$log", listOf(false, true), live)
-        assertTrue("${gaps("010D").average()}", gaps("010D").average() <= 1_100)
-        assertTrue(times("06A2").isNotEmpty())
+        // That ended the connection. The next one goes on without it.
+        drive(900)
+        assertEquals("rests for the day", 0, times("7E0 2145").size)
+        assertEquals("$log", listOf(false, true, false, true), live)
+        assertTrue("${gaps("7E0 010D").average()}", gaps("7E0 010D").average() <= 1_100)
+        assertTrue(otherMedium.all { it == culprit || times(it.name()).isNotEmpty() })
         store.close()
     }
 
@@ -169,8 +282,11 @@ class PaceTest {
         fun second() = (clock.mono() - start) / 1_000
         // A long red light, then a stop.
         stands = { second() in 60 until 110 || second() in 200 until 400 }
-        drive(600)
-        val asked = times("2104", "780").map { (it - start) / 1_000 }
+        // The debug server goes by the same rule.
+        val parked = mutableListOf<Long>()
+        drive(600) { if (session.isParked()) parked += second() }
+        assertTrue("$parked", parked.first() in 260..262 && parked.last() in 398..401)
+        val asked = times("780 2104").map { (it - start) / 1_000 }
         println("780 2104 after $asked s")
         assertTrue("$asked", asked.all { it in 260..401 })
         assertTrue("soon, though nearly everything else is still untried: $asked", asked.first() <= 270)
@@ -179,6 +295,19 @@ class PaceTest {
     }
 
     private companion object {
+        /** About 750, some of each kind: behind 750 (twelve commands), with a filter (four), and without. */
+        fun madeUp(): String {
+            fun one(header: String, command: String, tier: Tier) = """{"header": $header, "command": "$command", "tier": "$tier", "status": "candidate",
+                "source": "made up", "signals": [{"key": "raw_made_up_${(header.filter(Char::isLetterOrDigit) + command).lowercase()}", "name": "Made up", "raw": true}]}"""
+            fun some(count: Int, header: String, tier: Tier, from: Int) = List(count) { one(header, "22F%03X".format(from + it), tier) }
+            fun behind(subAddress: String) = """"750", "sub_address": "$subAddress""""
+            // A few behind one sub-address share a setup, and a single one doesn't.
+            val requests = some(8, behind("40"), Tier.medium, 0) + listOf("C3", "C4", "DE", "F7").map { one(behind(it), "21FF", Tier.medium) } +
+                some(300, behind("2A"), Tier.once, 0x600) +
+                some(10, """"7E3"""", Tier.slow, 0x200) + some(100, """"7E3"""", Tier.once, 0x300) + some(330, """"7D5"""", Tier.once, 0x400)
+            return """{"version": 1, "requests": [${requests.joinToString()}]}"""
+        }
+
         val STANDARD_LENGTH = Regex("\"(01[0-9A-F]{2})\": (\\d)").findAll(File("../../catalog/validate/catalog.go").readText())
             .associate { it.groupValues[1] to it.groupValues[2].toInt() }
     }

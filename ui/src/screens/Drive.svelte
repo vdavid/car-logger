@@ -5,10 +5,11 @@
 	import { ageOf, numberOr } from '../logic/format';
 	import AtRest from '../ui/AtRest.svelte';
 	import Consumption from '../ui/Consumption.svelte';
+	import { freshness } from '../logic/trace';
 	import Icon from '../ui/Icon.svelte';
 	import Gears from '../ui/Gears.svelte';
 	import Notice from '../ui/Notice.svelte';
-	import PowerBar from '../ui/PowerBar.svelte';
+	import PowerFlow from '../ui/PowerFlow.svelte';
 	import RoadSigns from '../ui/RoadSigns.svelte';
 	import Telltales from '../ui/Telltales.svelte';
 	import Total from '../ui/Total.svelte';
@@ -24,6 +25,7 @@
 		counting && live.resting && !live.troubles.length && !live.belts && (!!live.tank || !!live.trip)
 	);
 	const flowing = $derived(power.kw !== undefined && power.battery !== 'rest');
+	const fresh = $derived(freshness(live.now - (live.measuredAt ?? 0)));
 </script>
 
 <div class="drive">
@@ -47,7 +49,7 @@
 	{/if}
 
 	{#if live.troubles.length || live.belts}
-		<div class={['troubles', { full: live.belts && live.troubles.length > 1 }]}>
+		<div class="troubles">
 			{#if live.belts}
 				<p class="belt">
 					<Icon name="seatbelt" size={40} />
@@ -62,24 +64,29 @@
 		</div>
 	{/if}
 
-	<div class="stage" {@attach host}></div>
+	<div class="beside-it">
+		<div class="stage" {@attach host}></div>
+		<section class={['total', { counting }]}>
+			{#if counting}<Consumption {live} />{/if}
+			{#if looking}<AtRest {live} />{:else}<Total {live} small={counting} />{/if}
+		</section>
+	</div>
 
 	{#if live.phase === 'live' && live.has('hv_current_a')}
-		<section class="flow">
+		<section class="flow power">
 			<p class="words">
 				<b class="tone-{power.tone}">{power.title}</b>
-				{#if flowing}<span>{kilowatts(power.kw!)}</span>{/if}
+				{#if flowing}
+					<span class="tone-{power.battery}" style:opacity={0.4 + 0.6 * fresh}>
+						{kilowatts(power.kw!)}
+					</span>
+				{/if}
 			</p>
-			<PowerBar {power} />
+			<PowerFlow {live} />
 		</section>
 	{:else if !live.driving}
 		<div class="flow"><Notice {live} /></div>
 	{/if}
-
-	<section class={['total', { counting }]}>
-		{#if counting}<Consumption {live} />{/if}
-		{#if looking}<AtRest {live} />{:else}<Total {live} small={counting} />{/if}
-	</section>
 </div>
 
 <style>
@@ -152,6 +159,10 @@
 		font-size: 21px;
 		font-weight: 600;
 	}
+	/* One column on its side, and nothing by itself upright. */
+	.beside-it {
+		display: contents;
+	}
 	.stage {
 		grid-area: stage;
 		min-height: 0;
@@ -187,10 +198,10 @@
 		.drive {
 			column-gap: 28px;
 			grid-template:
-				'telltales stage' auto
-				'speed stage' auto
-				'troubles stage' minmax(0, 1fr)
-				'flow total' auto
+				'telltales right' auto
+				'speed right' auto
+				'troubles right' auto
+				'flow right' minmax(auto, 1fr)
 				/ minmax(0, 1.15fr) minmax(0, 1fr);
 		}
 		.speed {
@@ -202,24 +213,63 @@
 		.big.long {
 			font-size: 184px;
 		}
+		.beside-it {
+			display: grid;
+			grid-area: right;
+			grid-template: 'stage' minmax(0, 1fr) 'total' auto / minmax(0, 1fr);
+			min-height: 0;
+		}
 		.stage {
 			margin: -44px 0 0;
 		}
 		.troubles {
-			align-content: start;
-			padding-top: 18px;
+			gap: 8px;
+			padding-top: 10px;
 		}
 		li {
 			padding: 6px 14px;
 			font-size: 19px;
 		}
-		/* Three warnings need the room, so the power gives way. */
-		.troubles.full ~ .flow {
-			display: none;
+		.belt :global(svg) {
+			width: 34px;
+			height: 34px;
+		}
+		ul {
+			gap: 6px;
 		}
 		.flow {
 			align-self: end;
-			padding-bottom: 20px;
+			padding-bottom: 6px;
+		}
+		/* What the speed and the warnings leave. The trace gives way first, then the words shrink, then the bar goes, and then the words. */
+		.power {
+			display: flex;
+			flex-direction: column;
+			justify-content: flex-end;
+			align-self: stretch;
+			container-type: size;
+			overflow: hidden;
+		}
+		@container (max-height: 72px) {
+			.words {
+				padding-bottom: 2px;
+				font-size: 20px;
+				line-height: 1.15;
+			}
+			/* A little air under the last warning. */
+			.power > :global(canvas) {
+				flex-basis: 22px;
+			}
+		}
+		@container (max-height: 40px) {
+			.power > :global(canvas) {
+				display: none;
+			}
+		}
+		@container (max-height: 24px) {
+			.words {
+				display: none;
+			}
 		}
 		.total {
 			--total: 52px;

@@ -13,7 +13,7 @@ The Android foreground service is the core. It works with the screen off, with n
 `{ "version": 1, "requests": [ Request ] }`. One request can yield several signals.
 
 - `Request`: `header` (`"7E0"`), `command` (`"2128"`), `tier`, `status`, `source` (where the definition came from), `signals`.
-- `sub_address` (`"2A"` tire pressure, `"40"` body, nothing else) picks an ECU behind header `750`, and is required there. Every frame of the
+- `sub_address` (`"2A"` is tire pressure, `"40"` the body) picks an ECU behind header `750`, and is required there. It's 2A or from 40 up, and only `2A` and `40` take more than `21xx`. Every frame of the
   answer starts with it. The app and the validator both check it.
 - A request with `listen` (`"620"`, a CAN ID) in place of `header` and `command` waits for a frame the car broadcasts by itself. The adapter
   sends nothing. Bit offsets count from the frame's first data byte.
@@ -26,6 +26,10 @@ The Android foreground service is the core. It works with the screen off, with n
 - A `Signal` with `"raw": true` has only `key` and `name` besides: the whole answer as hex text (`A5A3A6A700`), for one we can't surely read yet.
   At most 500 bytes, and longer ones are dropped. They're stored and uploaded, and reach the page only while All readings is open.
 - `record` (`"0B24"`) is for service 06, and required there: which of the answer's records to read, by test and unit ID. Bit offsets then count from the record's value.
+- `personal` (true) on a request: the answer could identify the car or its keys. It's stored and uploaded like any other, and stays out of the text log, the journal, the candidates' books, and the debug server's output,
+  unless someone asks with `SHOW` in front. The app treats service 09 and anything of 21 and 22 that isn't in the catalog the same way.
+- **The private catalog**: `catalog/private/signals.json`, gitignored and optional, has the same format and holds only raw candidates. The build puts it into the APK, and the app
+  adds its requests after the public ones. A request in both is taken from the public one. How to make it: catalog/CLAUDE.md.
 - Bit offsets count from the first data byte after the service and PID echo. Big-endian. Value = raw * mul / div + add.
 
 ### Pace
@@ -33,13 +37,21 @@ The Android foreground service is the core. It works with the screen off, with n
 The adapter answers about four questions a second, and speed, rpm, and battery current take most of that. So the tiers are wishes, and the order decides:
 
 1. Speed, whenever it's due.
-2. A careful slot, about every two seconds, right after a good speed answer. Candidates that never answered go first, then the proven ones this drive didn't ask yet.
-3. Everything that isn't a candidate, the longest waiting first.
-4. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
+2. A careful slot, about every two seconds, right after a good speed answer. Candidates that never answered go first, the least tried and then the `medium`
+   ones ahead. After them the proven one that has waited the most of its intervals. Anything behind 750 takes twelve commands and makes rpm and current late, so it gets the slot
+   only every five seconds, by turns: a proven one, then one that never answered.
+3. Rpm and current, when they're due.
+4. Everything else that isn't a candidate, the longest waiting first.
+5. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
 
-On a simulated copy of David's adapter (`PaceTest`), with all 176 candidates answering: the first try of all takes 8 minutes of driving. After that `medium` ones get a turn every
-26 s, `slow` ones every 3 minutes, and `once` ones every 15. Speed goes out every 1.1 s, rpm and current every 1.25 s. A candidate that proves useful becomes `tried` or
-`standard`, which gives it its full pace, and takes that from the others.
+`PaceTest` measures it on a simulated copy of David's adapter, with the private catalog or as many made-up requests, more than 900 candidates in all. The first try of all takes about
+70 minutes of driving, spread over as many drives as it takes, and the `medium` ones come in the first three. If the car then answered every single one, which it won't, `medium` ones would get a turn every 45 s
+(80 s behind 750), `slow` ones every 5 minutes, and `once` ones every 80 to 100 minutes. The fewer it answers, the faster the rest. Speed goes out every 1.1 s, rpm and current every 1.26 s.
+A candidate that proves useful becomes `tried` or `standard`, which gives it its full pace, and takes that from the others.
+
+**While the car stands**, doors and belts matter more than rpm. Once every speed was 0 for five seconds, proven `medium` candidates go right behind the speed. When none is due, the careful slot comes next, then rpm and current, and the rest. Apart from
+the careful slot, only what's done before the speed is due goes out, and questions to one ECU behind 750 share a setup. Every fifth round keeps the usual order. In the simulation that makes a `medium` value 10 s old at any moment (median, 54 s at worst),
+in place of 40 s while driving. Rpm and current are then 3 to 4 s old (25 s at worst), coolant 22 s, and speed goes out every 1.02 s. With the first speed above 0, the usual order is back.
 
 `odometer_km` is the one signal that must never be wrong: it can't go down, and it can't jump by more than 700 km in a day.
 A reading that breaks either is kept as `odometer_km_rejected`.

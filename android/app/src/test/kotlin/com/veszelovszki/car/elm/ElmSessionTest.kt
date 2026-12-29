@@ -15,11 +15,22 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /** Answers each CR-terminated command from [script]. Unknown ones get `OK`, a null answer means silence. */
-private class FakeAdapter(private val script: Map<String, String?> = emptyMap(), private val onSpace: String? = null) {
+private class FakeAdapter(
+    private val script: Map<String, String?> = emptyMap(),
+    /** The answer to a space that a time-out sends. */
+    private val onSpace: String? = null,
+    /** The answer to anything with spaces ahead of it. */
+    private val spaced: String? = null,
+) {
+    /** Without the spaces ahead of it, as an ELM327 sees it. */
     val sent = CopyOnWriteArrayList<String>()
+    val typed = CopyOnWriteArrayList<String>()
     private val bytes = LinkedBlockingQueue<Int>()
     private val command = StringBuilder()
     @Volatile var onCommand: (String) -> Unit = {}
+
+    /** On top of [script], for a test that adds to it later. */
+    val answers = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun push(text: String) = text.forEach { bytes.put(it.code) }
     fun disconnect() = bytes.put(-1)
@@ -35,17 +46,23 @@ private class FakeAdapter(private val script: Map<String, String?> = emptyMap(),
     }
 
     val output = object : OutputStream() {
-        override fun write(b: Int) {
-            if (b == ' '.code) {
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (String(b, off, len) == " ") {
                 sent += " "
                 onSpace?.let(::push)
-            } else if (b != '\r'.code) {
+            } else super.write(b, off, len)
+        }
+
+        override fun write(b: Int) {
+            if (b != '\r'.code) {
                 command.append(b.toChar())
             } else {
-                val line = command.toString().also { command.clear() }
+                val text = command.toString().also { command.clear() }
+                val line = text.trimStart()
+                typed += text
                 sent += line
                 onCommand(line)
-                val answer = if (line in script) script[line] else "OK\r\r>"
+                val answer = if (spaced != null && text != line) spaced else if (answers.containsKey(line)) answers[line] else if (line in script) script[line] else if (line == "ATI") "ELM327 v2.1\r\r>" else "OK\r\r>"
                 answer?.let(::push)
             }
         }
@@ -56,18 +73,286 @@ class ElmSessionTest {
     private val quick = ElmTimeouts(atMs = 300, obdMs = 300, resyncMs = 300, strayMs = 100)
 
     private fun session(adapter: FakeAdapter, events: MutableList<ElmEvent> = mutableListOf()) =
-        ElmSession(adapter.input, adapter.output, quick) { synchronized(events) { events += it } }
+        ElmSession(adapter.input, adapter.output, quick, subAddresses = setOf("2A", "40", "C3")) { synchronized(events) { events += it } }
 
-    private fun ready(adapter: FakeAdapter) = session(adapter).also { it.send("ATCAF1") }
+    private fun ready(adapter: FakeAdapter) = session(adapter).also { it.isParked = { true }; it.send("ATCAF1") }
 
     @Test fun `initializes in order and identifies the adapter`() {
-        val adapter = FakeAdapter(mapOf("ATZ" to "ATZ\r\r\rELM327 v1.5\r\r>", "ATE0" to "ATE0\rOK\r\r>"))
+        val adapter = FakeAdapter(mapOf("ATZ" to "ATZ\r\r\rELM327 v1.5\r\r>", "ATE0" to "ATE0\rOK\r\r>", "ATI" to "ELM327 v1.5\r\r>"))
         assertEquals("ELM327 v1.5", session(adapter).initialize())
-        assertEquals(listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0"), adapter.sent)
+        assertEquals(listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0", "ATI"), adapter.sent)
+    }
+
+    @Test fun `init fails when the reset isn't confirmed, since the old settings may still be on`() {
+        for (answer in listOf("OK\r\r>", "?\r\r>", "STOPPED\r\r>")) {
+            val adapter = FakeAdapter(mapOf("ATZ" to answer))
+            assertThrows(IOException::class.java) { session(adapter).initialize() }
+            assertEquals(listOf("ATZ", "ATZ"), adapter.sent)
+        }
+    }
+
+    @Test fun `spaces go ahead of every hex request, unless the adapter can't take them`() {
+        val reset = "ELM327 v1.5\r\r>"
+        val adapter = FakeAdapter(mapOf("ATZ" to reset, "ATI" to reset, "0100" to "7E8064100BE3FA813\r\r>"))
+        val session = session(adapter).also { it.initialize() }
+        session.request("7E0", "0100")
+        assertEquals("    0100", adapter.typed.last())
+        assertEquals("ATSH7E0", adapter.typed.dropLast(1).last())
+
+        val picky = FakeAdapter(mapOf("ATZ" to reset), spaced = "?\r\r>")
+        session(picky).also { it.initialize() }.request("7E0", "0100")
+        assertEquals("0100", picky.typed.last())
+    }
+
+    @Test fun `an echo with the spaces in it goes away too`() {
+        val adapter = FakeAdapter(mapOf("0100" to "    0100\r7E8064100BE3FA813\r\r>"))
+        assertEquals(listOf("7E8064100BE3FA813"), ready(adapter).send("0100").lines)
+    }
+
+    @Test fun `a prompt that isn't after an empty line ends the answer only if silence follows`() {
+        for (answer in listOf(
+            "7E803410>D32\r\r>", ">7E803410D32\r\r>", "7E803410D32>\r\r>", "SEARCHING...>7E803410D32\r\r>", "SEARCHING...\r>7E803410D32\r\r>",
+            // An adapter that never sends an empty line, or no line end at all.
+            "7E803410D32\r>", "7E803410D32>",
+        )) {
+            val session = ready(FakeAdapter(mapOf("010D" to answer)))
+            assertEquals(answer, listOf("7E803410D32"), session.send("010D").lines)
+            assertFalse(session.isClosed)
+        }
+        val frames = listOf("7E8101449020131", "7E82131443447503030", "7E82252353542313233")
+        val between = ready(FakeAdapter(mapOf("0902" to frames.joinToString("\r>", postfix = "\r\r>"))))
+        assertEquals("a prompt between lines", frames, between.send("0902").lines)
+        // While the adapter still searches, there's nothing to end.
+        assertTrue(ready(FakeAdapter(mapOf("010D" to "SEARCHING...>"), onSpace = "STOPPED\r\r>")).send("010D").timedOut)
+    }
+
+    /** The rest of an answer comes later than any wait: before the next command, or in front of its reply. */
+    private fun late(before: Boolean, answer: String, check: (ElmSession, FakeAdapter, List<ElmEvent>) -> Unit) {
+        val rest = "7E821AA33445566778\r\r>"
+        val adapter = FakeAdapter(mapOf("ATI" to "ELM327 v2.1\r\r>", "21F0" to answer, "010D" to "7E803410D32\r\r>"))
+        val events = mutableListOf<ElmEvent>()
+        val session = session(adapter, events)
+        session.send("ATCAF1")
+        session.request("7E0", "21F0")
+        if (before) {
+            adapter.push(rest)
+            Thread.sleep(50)
+        } else {
+            var isNext = true
+            adapter.onCommand = { if (isNext) adapter.push(rest); isNext = false }
+        }
+        check(session, adapter, events)
+        assertFalse("$events", "AA" in events.joinToString())
+    }
+
+    @Test fun `a late line of an answer gets drained, and never passes for the next one`() {
+        for (before in listOf(true, false)) for (answer in listOf("7E8100A61F0AA1122\r>", "7E8100A61F0AA1122\r\r>", "7E8100A61F0AA1122>")) {
+            late(before, answer) { session, adapter, _ ->
+                assertEquals("$before $answer", listOf("7EA0361F1BB"), run {
+                    // The next one needs another header, so a setup is what the late line hits.
+                    adapter.answers["21F1"] = "7EA0361F1BB\r\r>"
+                    session.request("7E2", "21F1").lines
+                })
+                assertTrue("in step again", "ATI" in adapter.sent)
+                assertFalse(session.isClosed)
+            }
+        }
+    }
+
+    @Test fun `answers that lag one question behind get noticed, though the adapter is quiet between them`() {
+        val adapter = FakeAdapter(mapOf("ATI" to "ELM327 v2.1\r\r>"))
+        val session = ready(adapter)
+        session.request("7E0", "0100")
+        // Each command sets free only the answer to the one before.
+        val lagging = ArrayDeque(listOf("7E821AA33445566778\r\r>", "7E804410C1AF8\r\r>"))
+        for (command in listOf("010C", "010D", "0105")) adapter.answers[command] = ""
+        adapter.onCommand = { if (it.startsWith("01")) lagging.removeFirstOrNull()?.let(adapter::push) }
+        session.request("7E0", "010C")
+        assertEquals("noticed at once", "ATI", adapter.sent.last())
+        adapter.answers["010D"] = "7E803410D32\r\r>"
+        lagging.clear()
+        assertEquals(listOf("7E803410D32"), session.request("7E0", "010D").lines)
+    }
+
+    @Test fun `a late personal line stays hidden, also in the reply to a request that isn't personal`() = late(before = false, "7E8100A61F0AA1122\r\r>") { session, _, _ ->
+        val reply = session.request("7E0", "010D")
+        assertTrue(reply.isPersonal && reply.shownLines.none { "AA" in it })
+        // The next clean ones show again.
+        session.request("7E0", "010D")
+        session.send("ATCAF1")
+        assertEquals(listOf("7E803410D32"), session.request("7E0", "010D").shownLines)
+    }
+
+    @Test fun `only an answer from the car ends the caution after a personal request, and no OK or NO DATA`() {
+        // 21F3 is a candidate that may be logged, 010D is everyday.
+        for (first in listOf("NO DATA\r\r>", "7E8037F2178\r\r>")) for (next in listOf("010D", "21F3")) for (between in listOf("OK", "NO DATA")) {
+            val adapter = FakeAdapter(mapOf("21F0" to first, "0100" to "NO DATA\r\r>", "010C" to "7E804410C1AF8\r\r>"))
+            val events = mutableListOf<ElmEvent>()
+            val session = ElmSession(adapter.input, adapter.output, quick, plain = setOf("7E0 21F3")) { synchronized(events) { events += it } }
+            session.send("ATCAF1")
+            session.request("7E0", "21F0")
+            if (between == "OK") session.send("ATSH7E0") else session.request("7E0", "0100")
+            adapter.answers[next] = "7E80561F0AABBCC\r\r>"
+            val reply = session.request("7E0", next)
+            assertTrue("$first $next $between", reply.isPersonal && reply.shownLines.none { "AA" in it })
+            assertFalse("$events", "AA" in events.joinToString())
+            session.request("7E0", "010C")
+            adapter.answers[next] = if (next == "010D") "7E803410D32\r\r>" else "7E80361F301\r\r>"
+            assertFalse("a real answer ends it", session.request("7E0", next).isPersonal)
+        }
+    }
+
+    @Test fun `an adapter that never gets in step again ends the session, and the exception says nothing personal`() {
+        val adapter = FakeAdapter(mapOf("21F0" to "7E8100A61F0AA1122\r\r>"))
+        val events = mutableListOf<ElmEvent>()
+        val session = session(adapter, events)
+        session.send("ATCAF1")
+        session.request("7E0", "21F0")
+        adapter.onCommand = { adapter.push("7E821AA33445566778\r\r>") }
+        val e = assertThrows(IOException::class.java) { session.request("7E2", "21F1") }
+        assertFalse("${e.message} $events", "AA" in "${e.message} $events")
+        assertTrue(session.isClosed)
+    }
+
+    @Test fun `the first replies on a new connection may be the rest of a personal answer`() {
+        for (answer in listOf("7E821AA33445566778\r\r>", "7E821AA33445566778\rELM327 v2.1\r\r>", "7E821AAELM327 v2.1\r\r>")) {
+            val events = mutableListOf<ElmEvent>()
+            val session = session(FakeAdapter(mapOf("ATZ" to answer, "ATI" to "ELM327 v2.1\r\r>")), events)
+            val said = try { session.initialize() } catch (e: IOException) { "${e.message}" }
+            assertFalse("$said $events", "AA" in "$said $events")
+        }
+    }
+
+    @Test fun `a batch ends when the ECU asks for patience, since its answer may still come`() {
+        for (wait in listOf("7582A037F2178\r\r>", "7582A037F217800\r\r>")) {
+            val adapter = FakeAdapter(mapOf("21F0" to wait, "21F1" to "7582A0361F101\r\r>"))
+            assertEquals(listOf("21F0"), batch(ready(adapter), "21F0", "21F1").map { it.command })
+        }
+        // With the real answer behind it, all is well.
+        val adapter = FakeAdapter(mapOf("21F0" to "7582A037F2178\r7582A0361F001\r\r>", "21F1" to "7582A0361F101\r\r>"))
+        assertEquals(listOf("21F0", "21F1"), batch(ready(adapter), "21F0", "21F1").map { it.command })
+    }
+
+    @Test fun `without spaces, only requests that stay harmless without their first characters go out`() {
+        val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>"), spaced = "?\r\r>")
+        val session = session(adapter).also { it.initialize() }
+        assertFalse(session.takesSpaces)
+        for (hex in listOf("010D", "010C", "0100", "03", "07", "2101")) assertTrue(hex, session.mayAsk(hex))
+        // What's left after a loss: 04 and 14 clear codes, 11 resets, 08 runs tests, and so on.
+        for (hex in listOf("0104", "0108", "2104", "0114", "0140", "2141", "2112", "0111", "0131", "22F104", "2214FF", "221110", "21C1", "2130", "213A", "0127", "2128")) {
+            assertFalse(hex, session.mayAsk(hex))
+            assertThrows(hex, CommandRefused::class.java) { session.request("7E0", hex) }
+            assertThrows(hex, CommandRefused::class.java) { session.requestBehind750("40", hex) }
+        }
+        assertTrue(adapter.sent.none { it == "0104" })
+        assertTrue(ready(FakeAdapter()).mayAsk("2141"))
+    }
+
+    @Test fun `an adapter that hangs on the spaces gets none from the second time on`() {
+        val quirks = AdapterQuirks()
+        fun connect() = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>"), spaced = "").let { it to ElmSession(it.input, it.output, quick, quirks = quirks) }
+        repeat(2) { assertThrows(IOException::class.java) { connect().second.initialize() } }
+        val (adapter, session) = connect()
+        session.initialize()
+        assertFalse(session.takesSpaces || session.isClosed)
+        assertTrue(adapter.typed.none { it.startsWith(" ") })
+    }
+
+    @Test fun `a hang on the spaces is forgotten once they work`() {
+        val quirks = AdapterQuirks()
+        for (hangs in listOf(true, false, true, false)) {
+            val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>"), spaced = if (hangs) "" else null)
+            val session = ElmSession(adapter.input, adapter.output, quick, quirks = quirks)
+            if (hangs) assertThrows(IOException::class.java) { session.initialize() } else session.initialize()
+            assertEquals(!hangs, session.takesSpaces && !session.isClosed)
+        }
+    }
+
+    @Test fun `a question to the airbag computer that waited while the car set off doesn't go out`() {
+        for (ask in listOf<(ElmSession) -> Any>({ it.request("780", "21F0") }, { it.requestFiltered("780", "21F0") }, { it.request("7DF", "21F0") })) {
+            val adapter = FakeAdapter()
+            val session = ready(adapter)
+            var checks = 0
+            session.isParked = { checks++ == 0 }
+            assertThrows(CommandRefused::class.java) { ask(session) }
+            assertFalse("${adapter.sent}", "21F0" in adapter.sent)
+            if ("ATCRA788" in adapter.sent) assertEquals("the filter is gone", "ATAR", adapter.sent.last())
+            assertFalse(session.isClosed)
+        }
+    }
+
+    @Test fun `the airbag computer answers nobody unless the car is parked`() {
+        val adapter = FakeAdapter()
+        val session = session(adapter).also { it.send("ATCAF1") }
+        val asks = listOf<() -> Any>(
+            { session.request("780", "21F0") }, { session.requestFiltered("780", "21F0") }, { session.request(" 78 0", "21F0") },
+            { session.request("7DF", "21F0") }, { session.request("7df", "22F0AA") }, { session.send("ATSH780") }, { session.send("21F0") },
+        )
+        for (ask in asks) assertThrows(CommandRefused::class.java) { ask() }
+        assertEquals(listOf("ATCAF1"), adapter.sent)
+        session.request("7DF", "0100")
+        session.isParked = { true }
+        asks.take(5).forEach { it() }
+        assertThrows("the header would outlive the stop", CommandRefused::class.java) { session.send("ATSH780") }
+    }
+
+    @Test fun `what the catalog doesn't list as harmless is personal, however it's typed`() {
+        val vin = "7E81014490201AABB\r\r>"
+        val adapter = FakeAdapter(mapOf("0902" to vin, "21F0" to "7E80461F0AABB\r\r>", "22F0AA" to "7E80562F0AAAABB\r\r>"))
+        val events = mutableListOf<ElmEvent>()
+        val session = ElmSession(adapter.input, adapter.output, quick, plain = setOf("7E0 21F1", "7E0 0902", "7E2 21F0")) { synchronized(events) { events += it } }
+        session.send("ATCAF1")
+        session.isParked = { true }
+        for (ask in listOf(
+            { session.request("7E0", "0902") }, { session.request("7e0", "0902") }, { session.request("7DF", "0902") }, { session.request("7E0", "09 02") },
+            { session.request("7e0", "21f0") }, { session.request("7DF", "21F0") }, { session.request("7E0", "22F0AA") }, { session.request("7DF", "22F0AA") },
+        )) assertTrue(ask().isPersonal)
+        assertFalse("AABB" in events.joinToString())
+        adapter.answers["010D"] = "7E803410D32\r\r>"
+        adapter.answers["21F0"] = "7EA0361F001\r\r>"
+        session.request("7E0", "010D")
+        assertFalse("listed", session.request("7e2", "21F0").isPersonal)
+    }
+
+    @Test fun `a personal answer reaches the caller, and never an event`() {
+        val adapter = FakeAdapter(
+            mapOf(
+                "21F0" to "7E81012A61F0AABBCC\r7E821DDEEFF00112233\r\r>", "21F1" to "7582A0361F1AA\r\r>", "21F2" to "7E8037F2112\r\r>",
+                "21F3" to "7E8 garbled AABB\r\r>", "21F4" to null,
+            ),
+            onSpace = "STOPPED\r\r>",
+        )
+        val events = mutableListOf<ElmEvent>()
+        val session = ElmSession(
+            adapter.input, adapter.output, quick, setOf("2A"), plain = setOf("7E2 21F2"),
+        ) { synchronized(events) { events += it } }
+        session.send("ATCAF1")
+        val replies = listOf(
+            session.request("7E0", "21F0"), session.requestFiltered("7E0", "21F0"), session.requestBehind750("2A", "21F1"),
+            session.request("7E0", "21F3"),
+        )
+        assertTrue(replies.all { it.isPersonal && it.lines.first().contains("AA") && it.shownLines.none { line -> "AA" in line } })
+        assertFalse("AA" in events.joinToString())
+        assertTrue(ElmReply.HIDDEN in events.joinToString())
+        assertEquals("a refusal says nothing", listOf("7E8037F2112"), session.request("7E0", "21F2").shownLines)
+        adapter.answers["010D"] = "7E803410D32\r\r>"
+        adapter.answers["21F2"] = "7EA037F2112\r\r>"
+        session.request("7E0", "010D")
+        assertFalse("someone else's answer to the same request", session.request("7E2", "21F2").isPersonal)
+    }
+
+    @Test fun `header 750 needs a sub-address, everywhere`() {
+        val adapter = FakeAdapter()
+        val session = ready(adapter)
+        for (ask in listOf<() -> Any>(
+            { session.request("750", "0104") }, { session.requestFiltered("750", "2101") }, { session.send("ATSH750") }, { session.send("at sh 750") },
+            { session.send("ATFCSD40300000") }, { session.request("2E4", "0100") }, { session.request("DA10F1", "0100") },
+        )) assertThrows(CommandRefused::class.java) { ask() }
+        assertEquals(listOf("ATCAF1"), adapter.sent)
     }
 
     @Test fun `init fails when a setting isn't confirmed`() {
-        val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r>", "ATCAF1" to "?\r\r>"))
+        val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>", "ATCAF1" to "?\r\r>"))
         assertThrows(IOException::class.java) { session(adapter).initialize() }
     }
 
@@ -188,7 +473,7 @@ class ElmSessionTest {
             Thread.sleep(1)
             inFlight.set(false)
         }
-        val headers = listOf("7E0", "7E2", "7C0", "750")
+        val headers = listOf("7E0", "7E2", "7C0", "7B0")
         headers.map { header ->
             thread { repeat(10) { session.request(header, "21" + header.takeLast(2)) } }
         }.forEach { it.join() }
@@ -351,19 +636,79 @@ class ElmSessionTest {
         assertEquals(behind750, adapter.sent.drop(1))
         session.requestBehind750("40", "2101")
         assertTrue("ATCEA40" in adapter.sent && "ATFCSD40300000" in adapter.sent)
+        val before = adapter.sent.size
+        session.requestBehind750("C3", "21F0")
+        assertEquals(behind750.map { it.replace("2A", "C3").replace("2101", "21F0") }, adapter.sent.drop(before))
+        session.requestBehind750("40", "22F0AA")
         assertFalse(session.isClosed)
+    }
+
+    private fun batch(session: ElmSession, vararg hexes: String) =
+        mutableListOf<ElmReply>().also { replies -> session.requestBehind750("2A", hexes.toList()) { replies += it } }
+
+    private fun around(vararg hexes: String) = behind750.takeWhile { it != "2101" } + hexes + behind750.dropWhile { it != "2101" }.drop(1)
+
+    @Test fun `several questions behind 750 share one setup`() {
+        val adapter = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "21F1" to "7582A037F2112\r\r>", "21F2" to "7582A0361F202\r\r>"))
+        val session = ready(adapter)
+        assertEquals(listOf("21F0", "21F1", "21F2"), batch(session, "21F0", "21F1", "21F2").map { it.command })
+        assertEquals(around("21F0", "21F1", "21F2"), adapter.sent.drop(1))
+        assertFalse(session.isClosed)
+    }
+
+    @Test fun `only an answer from the right ECU lets the next question of a batch out`() {
+        for (answer in listOf("NO DATA\r\r>", "?\r\r>", "758400361F001\r\r>", "7E80361F001\r\r>", "ELM327 v2.1\r\r>", null)) {
+            val adapter = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "21F1" to answer), onSpace = "STOPPED\r\r>")
+            val session = ready(adapter)
+            assertEquals("$answer", listOf("21F0", "21F1"), batch(session, "21F0", "21F1", "21F2").map { it.command })
+            assertEquals("$answer", around("21F0", "21F1"), adapter.sent.drop(1) - " " - "ATI")
+            assertFalse(session.isClosed)
+        }
+    }
+
+    @Test fun `a batch that ends badly ends the session, and keeps the answers so far`() {
+        val stuck = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "ATCEA" to "?\r\r>"))
+        val session = ready(stuck)
+        assertEquals(1, batch(session, "21F0").size)
+        assertTrue(session.isClosed)
+
+        val leaving = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "21F1" to null))
+        leaving.onCommand = { if (it == "21F1") leaving.disconnect() }
+        val left = ready(leaving)
+        val replies = mutableListOf<ElmReply>()
+        assertThrows(IOException::class.java) { left.requestBehind750("2A", listOf("21F0", "21F1", "21F2")) { replies += it } }
+        assertEquals(listOf("21F0"), replies.map { it.command })
+        assertFalse("21F2" in leaving.sent)
+    }
+
+    @Test fun `one bad question keeps the whole batch in`() {
+        val adapter = FakeAdapter()
+        val session = ready(adapter)
+        for (hexes in listOf(listOf("21F0", "04"), listOf("21F0", "ATZ"), listOf("21F0", "22010203040506"), emptyList(), List(5) { "21F$it" })) {
+            assertThrows("$hexes", CommandRefused::class.java) { session.requestBehind750("2A", hexes) {} }
+        }
+        assertThrows(CommandRefused::class.java) { session.requestBehind750("C3", listOf("21F0", "22F190")) {} }
+        assertEquals(listOf("ATCAF1"), adapter.sent)
     }
 
     @Test fun `behind 750, everything else is refused before a byte goes out`() {
         val adapter = FakeAdapter()
         val session = ready(adapter)
-        for (subAddress in listOf("", "01", "04", "2a", "2B", "7E0", "2A\r04")) {
+        for (subAddress in listOf("", "01", "04", "2a", "2B", "7E0", "2A\r04", "4", "C", "C3 ", "0xC3")) {
             assertThrows(CommandRefused::class.java) { session.requestBehind750(subAddress, "2101") }
         }
-        for (hex in listOf("04", "3000", "3B01", "1101", "ATRV", "ATMA", "", "22010203040506")) {
-            assertThrows(CommandRefused::class.java) { session.requestBehind750("2A", hex) }
+        assertThrows("fits, but the catalog doesn't have it", CommandRefused::class.java) { session.requestBehind750("C4", "21F0") }
+        val odd = ElmSession(adapter.input, adapter.output, quick, subAddresses = setOf("04", "1F", "2B", "3A"))
+        for (subAddress in listOf("04", "1F", "2B", "3A")) {
+            assertThrows("in the catalog, but doesn't fit", CommandRefused::class.java) { odd.requestBehind750(subAddress, "21F0") }
         }
-        for (raw in listOf("ATCEA", "ATCEA2A", "ATCEA40", "at cea 2a", "ATCEA01")) {
+        for (hex in listOf("04", "3000", "3B01", "1101", "ATRV", "ATMA", "", "22010203040506", "21", "210102", "2201", "0104", "010C", "03", "0600", "07", "0902")) {
+            for (subAddress in listOf("2A", "40", "C3")) {
+                assertThrows("$subAddress $hex", CommandRefused::class.java) { session.requestBehind750(subAddress, hex) }
+            }
+        }
+        assertThrows("three bytes are for 2A and 40", CommandRefused::class.java) { session.requestBehind750("C3", "22F190") }
+        for (raw in listOf("ATCEA", "ATCEA2A", "ATCEA40", "ATCEAC3", "at cea 2a", "ATCEA01")) {
             assertThrows(CommandRefused::class.java) { session.send(raw) }
             assertThrows(CommandRefused::class.java) { session.request("7E0", raw) }
         }

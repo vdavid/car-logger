@@ -62,12 +62,20 @@ await page.addInitScript(() => {
 		window.frames3d++;
 		return clear.apply(this, args);
 	};
+	window.framesPower = 0;
+	const clearRect = CanvasRenderingContext2D.prototype.clearRect;
+	CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+		if (this.canvas.classList.contains('power')) window.framesPower++;
+		return clearRect.apply(this, args);
+	};
 });
 await page.goto(`${origin}/assets/ui/index.html`);
+/** How far the phone's clock is ahead, in milliseconds. */
+let ahead = 0;
 const send = (phase, more = {}, parked = undefined) =>
 	page.evaluate(
-		([phase, more, parked]) => {
-			const now = Date.now();
+		([phase, more, parked, ahead]) => {
+			const now = Date.now() + ahead;
 			const fast = Object.entries(more).map(([key, value]) => [
 				key,
 				{ [typeof value === 'number' ? 'num' : 'text']: value, ts: now, tier: 'fast' }
@@ -87,17 +95,17 @@ const send = (phase, more = {}, parked = undefined) =>
 				parked
 			});
 		},
-		[phase, more, parked]
+		[phase, more, parked, ahead]
 	);
 /** How often the 3D car is drawn in two seconds of steady driving. */
 const driving = { speed_kmh: 60, rpm: 1800, hv_current_a: -30 };
-const draws = async (more = {}) => {
-	const before = await page.evaluate(() => window.frames3d);
+const draws = async (more = {}, frames = 'frames3d') => {
+	const before = await page.evaluate((frames) => window[frames], frames);
 	for (let i = 0; i < 10; i++) {
 		await send('live', { ...driving, ...more });
 		await page.waitForTimeout(200);
 	}
-	return (await page.evaluate(() => window.frames3d)) - before;
+	return (await page.evaluate((frames) => window[frames], frames)) - before;
 };
 // Without the car: a map of a few tiles, its credit, and the way there.
 await send(
@@ -240,6 +248,66 @@ expect(
 	0
 );
 await draws();
+
+// Drive's power display: light runs while power does, its last half minute sinks away with few frames, and then it's still.
+const power = (more) => draws(more, 'framesPower');
+const coasting = { rpm: 0, hv_current_a: 0 };
+expect('Power, charging', await power(), 35, 70);
+expect('Power, on battery', await power({ rpm: 0, hv_current_a: 60 }), 35, 70);
+await hide(true);
+expect('Power, hidden', await power(), 0, 0);
+await hide(false);
+expect('Power, seen again', await power(), 35, 70);
+await power(coasting);
+expect('Power, what was sinks', await power(coasting), 8, 24);
+ahead = 60_000;
+await power(coasting);
+expect('Power, resting', await power(coasting), 0, 0);
+await power({ rpm: 0, hv_current_a: 2, speed_kmh: 0, gear: 'D' });
+expect('Power, red light', await power({ ...coasting, speed_kmh: 0, gear: 'D' }), 0, 0);
+await power();
+
+// On its side, Drive is tight: the power display gives way, and the speed and every warning stay whole.
+const warned = {
+	seat_passenger: 'occupied',
+	belt_passenger: 'off',
+	door_rl: 'open',
+	parking_brake: 'on',
+	speed_kmh: 118,
+	gear: 'D',
+	lights: 'low'
+};
+for (const height of [448, 424, 400]) {
+	await page.setViewportSize({ width: 997, height });
+	await send('live', { ...driving, ...warned });
+	await page.waitForTimeout(300);
+	const parts = await page.evaluate(() =>
+		[
+			'.telltales',
+			'.speed .big',
+			'.belt',
+			'.troubles li:nth-child(1)',
+			'.troubles li:nth-child(2)',
+			'.power .words'
+		].map((what) => {
+			const { top, bottom } = document.querySelector(what)?.getBoundingClientRect() ?? {};
+			return { what, top, bottom };
+		})
+	);
+	parts.forEach(({ what, top, bottom }, i) => {
+		// The words may go when there's no room at all, but never lie over a warning.
+		if (i === 5 && !bottom) return;
+		if (top === undefined || (bottom > height && i < 5) || (i && top < parts[i - 1].bottom - 1))
+			problems.push(`On its side, ${height} high: no room for ${what}`);
+	});
+	const bar = await page.locator('canvas.power').boundingBox();
+	console.log(
+		`Warnings, ${height} high: the power display has ${Math.round(bar?.height ?? 0)} pixels`
+	);
+}
+await page.setViewportSize({ width: 448, height: 997 });
+await power();
+
 // Drive modes and consumption: nothing without them, words with them, and numbers that change don't draw the 3D car.
 if ((await page.locator('header li').count()) || (await page.getByText('This trip').count()))
 	problems.push('Modes or consumption without a source');
@@ -284,6 +352,7 @@ await draws();
 
 await open('Energy');
 expect('Energy', await draws(), 20, 75);
+expect('Power, on another screen', await power(), 0, 0);
 await hide(true);
 expect('Energy, hidden', await draws(), 0, 0);
 await hide(false);
@@ -523,6 +592,7 @@ const everything = Object.assign(
 );
 await draws(everything);
 expect('Drive, reduced motion', await draws(everything), 0, 0);
+expect('Power, reduced motion', await power(everything), 1, 4);
 const contexts = await page.evaluate(() => window.contexts);
 if (contexts !== 1) problems.push(`${contexts} WebGL contexts`);
 const expected =

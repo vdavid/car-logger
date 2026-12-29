@@ -13,7 +13,20 @@
 - The odometer stays the last request: a Go test counts on it.
 - An answer with an unsure layout is a `raw` signal, under a key the UI doesn't know: `raw_<ecu>_<command>`. Those need no golden decode, one test covers them all.
 - Never add services beyond 01, 03, 06, 07, 09, 21, and 22, and never 0604 or 0608 (`CommandGate` says why). The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
-- ❌ **From 780, the airbag computer, only `2104`**, the belt buckles, and only while the car stands. David decided that. The validator refuses anything else there, and `Request.onlyStandingStill` makes the poller wait for a minute at speed 0 (the app doesn't know the gear, so a very long red light counts too). Its tier is medium, so a belt can be tried out in seconds.
+- ❌ **From 780, the airbag computer, only service 21, and only while the car stands.** David decided that. Candidates there stay raw, and `Request.onlyStandingStill` makes the poller wait for a minute at speed 0 (the app doesn't know the gear, so a very long red light counts too). The tier of `2104`, the belt buckles, is medium, so a belt can be tried out in seconds.
+
+## The private catalog
+
+`private/signals.json` holds more candidates, made from Techstream's lists for this car. Those are Toyota's data, so the whole folder is gitignored. ❌ Nothing from it goes into a tracked file, test, or commit message, not
+even after the car answered it. The app takes it along when it's there (docs/architecture.md, "Catalog"), and everything works without it.
+
+- Make the lists from your own copy of Techstream with [ddb2cat](https://github.com/brlumen/ddb2cat), one per variant of the car, and keep them outside the repo.
+- Then, from `catalog/`: `go run ./techstream -picks <picks file> <list>...`, and `go run ./validate private/signals.json`. Run both again after a change to `signals.json`, since whatever is public is skipped.
+- The optional picks file, private too, says what to try first and how often: lines of address, request, and tier (`750/2A 2130 slow`), `#` for comments. The rest is `once`, in the order of the lists.
+- David wants everything on the lists in. The tool leaves out only what has no address, or one that the gate doesn't allow, and prints it. Requests without a name come last.
+- A name that could stand for a VIN, a serial number, a code, or a key makes a request `personal`, and so does having no name (docs/architecture.md, "Catalog").
+- Each request's `source` says how to decode the answer, and the app stores the answer raw under `raw_<ecu>_<command>`. An answer shorter than the source says has bytes left out, so its bit positions shift.
+- A new worktree lacks the folder. Copy it over before a build for the phone.
 
 ## What this car answered (2026-12-28, parked, READY, engine off)
 
@@ -22,7 +35,7 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 - **7E0 `2128` answers**, 24 bits. The value fits the owner's own log. Not compared with the dashboard yet, so it's `tried`, like `2192` and `218A`.
 - 7E0 `01A0`: NO DATA, so there's no `01A6`. `0131` answers.
 - 7E2 `2192` answers with 8 blocks of about 25.7 V: the lithium pack, as expected.
-- 7E2 `218A` answers, about +2 A with the engine off. That fits positive for discharging, but one reading doesn't prove it.
+- 7E2 `218A` answers, about +2 A with the engine off. Positive is discharging: on a real drive, the charge went up while the current showed charging.
 - 7E2 `015B`, `0146`, and `2101` answer.
 - **7C0 `2129` (fuel): NO DATA**, by hand and at three stops. The app asked once per stop of about a minute, and three false `NO DATA` in a row
   are very unlikely. The likely reason is the adapter: an ELM327 may only listen to 7E8 to 7EF by itself, and this answer comes from 7C8. The app now
@@ -110,7 +123,6 @@ It takes `ATCRA620` and `ATMA`. The adapter only listens, and David's stops at a
 
 ## Doubts to settle in the car
 
-- **`hv_current_a` sign.** The contract wants positive for discharging, and the raw sign is taken to be that already. The evidence is indirect: a workshop's Toyota scan tool shows discharge as positive on a 2008 Prius (artsautomotive.com, "Hybrid battery testing"), and 7E2 `2198` gives the charging limit as negative power and the discharging limit as positive. If the car disagrees, use `"mul": -1` and `"add": 327.68`.
 - **`hv_current_a` source.** 218A may read 0 in N, because the inverter reports it. 7E2 `2198` has the pack's own sensor in its first 16 bits, same scale, in a two-frame answer.
 - **`hv_block_*`.** Every recording is from 14 NiMH blocks. A lithium plug-in showed 8 blocks of 7 cells at 24.8 V, and this pack has the same 56 cells.
 - **`fuel_pct`** assumes a 45 L tank. The gauge settles for a few seconds after start, so the first reading can be off.
