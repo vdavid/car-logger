@@ -15,6 +15,7 @@
 	} from '../logic/trips';
 	import { copyAge, hasFuel } from '../logic/crm';
 	import Fuel from '../ui/Fuel.svelte';
+	import Segments from '../ui/Segments.svelte';
 	import Icon from '../ui/Icon.svelte';
 	import Row from '../ui/Row.svelte';
 
@@ -51,8 +52,14 @@
 <div class={['screen', { open: opened }]}>
 	{#if canSwitch}
 		<div class="switch">
-			<button aria-pressed={view === 'trips'} onclick={() => show('trips')}>Trips</button>
-			<button aria-pressed={view === 'fuel'} onclick={() => show('fuel')}>Fuel</button>
+			<Segments
+				options={[
+					{ value: 'trips', label: 'Trips' },
+					{ value: 'fuel', label: 'Fuel' }
+				]}
+				chosen={view}
+				onchoose={show}
+			/>
 		</div>
 	{/if}
 	{#if view === 'fuel' && live.records}
@@ -147,23 +154,7 @@
 	}
 	.switch {
 		grid-area: switch;
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 4px;
 		margin-bottom: 20px;
-		padding: 4px;
-		border-radius: 12px;
-		background: var(--raised);
-	}
-	.switch button {
-		min-height: 48px;
-		border-radius: 9px;
-		background: none;
-		color: var(--quiet);
-	}
-	.switch button[aria-pressed='true'] {
-		background: var(--line);
-		color: var(--ink);
 	}
 	.open .switch {
 		display: none;
@@ -281,7 +272,7 @@
 	@media (orientation: landscape) {
 		.switch,
 		.open .switch {
-			display: grid;
+			display: block;
 			width: 320px;
 			margin-bottom: 14px;
 		}

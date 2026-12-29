@@ -31,6 +31,9 @@ data class Signal(
      * and the bits count from its value: two bytes each for the value, the minimum, and the maximum.
      */
     val record: String? = null,
+    /** For people, on the page's All readings. */
+    val name: String = key,
+    val unit: String? = null,
 )
 
 sealed interface Ask {
@@ -114,7 +117,7 @@ data class Catalog(val requests: List<Request>) {
         private fun signal(json: JSONObject): Signal {
             if (json.optBoolean("raw")) {
                 val name = json.getString("key").also { require(key.matches(it)) { "bad key $it" } }
-                return Signal(name, 0, 1, signed = false, mul = 1.0, div = 1.0, add = 0.0, raw = true)
+                return Signal(name, 0, 1, signed = false, mul = 1.0, div = 1.0, add = 0.0, raw = true, name = json.optString("name", name))
             }
             val map = json.optJSONObject("map")
             return Signal(
@@ -130,6 +133,8 @@ data class Catalog(val requests: List<Request>) {
                 map = map?.keys()?.asSequence()?.associate { it.toLong() to map.getString(it) } ?: emptyMap(),
                 nullRaw = if (json.has("null_raw")) json.getLong("null_raw") else null,
                 record = if (json.has("record")) json.getString("record").also { require(record.matches(it)) { "bad record $it" } } else null,
+                name = json.optString("name", json.getString("key")),
+                unit = json.optString("unit").ifEmpty { null },
             )
         }
     }

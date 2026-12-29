@@ -5,8 +5,7 @@
 	import type { LivingCar } from '../logic/living';
 	import { cabinView, drivingView, energyView, viewOf } from './camera';
 	import type { EnergyPicture } from './hybrid';
-	import { placeLabels, type Anchor, type Label } from './labels';
-	import type { Places } from './places';
+	import { headerOverlap, placeLabels, type Anchor } from './labels';
 	import type { CarScene, ModelCredit } from './scene';
 
 	export type Pose = 'drive' | 'car' | 'cabin' | 'energy';
@@ -22,8 +21,10 @@
 		/** The light on the floor. */
 		floor?: string;
 		credit: ModelCredit | null;
-		/** Where wheels, doors, windows, and seats are in the picture, for labels. */
-		places?: Places;
+		/** Behind the names of Energy's parts, which then show unlit too: `{ Motor: '52 °C' }`. */
+		notes: Record<string, string>;
+		/** Where things are in the picture, whenever that changes. On Energy, it's the parts whose names show. */
+		onplaces: (anchors: Anchor[]) => void;
 	}
 	let {
 		pose: givenPose,
@@ -33,8 +34,16 @@
 		energy,
 		floor,
 		credit = $bindable(),
-		places = $bindable({})
+		notes,
+		onplaces
 	}: Props = $props();
+
+	/**
+	 * For stills in the dev server: `&t=8` holds blinking and wiping still too, `&pose=cabin` picks a pose, and
+	 * `&view=145,12` looks from there, in degrees.
+	 */
+	const query = new URLSearchParams(import.meta.env.DEV ? location.search : '');
+	const pose = $derived((query.get('pose') as Pose | null) ?? givenPose);
 
 	let box: HTMLDivElement;
 	let scene = $state.raw<CarScene | null>(null);
@@ -45,7 +54,30 @@
 	/** Energy: a tap moves the camera to the front, and back. */
 	let near = $state(false);
 	let wide = $state(false);
-	let labels = $state.raw<Label[]>([]);
+	let anchors = $state.raw<Anchor[]>([]);
+	/** Changes with the box, in the same go as `anchors`. */
+	let size = $state.raw({ width: 0, height: 0, top: 0 });
+	const labels = $derived(
+		pose !== 'energy'
+			? []
+			: placeLabels(
+					anchors
+						.filter(({ text, lit }) => lit || notes[text])
+						.map((part) => ({
+							...part,
+							part: part.text,
+							text: [part.text, notes[part.text]].filter(Boolean).join(' ')
+						})),
+					size.width,
+					size.height,
+					size.top
+				)
+	);
+	$effect(() => {
+		const places =
+			pose === 'energy' ? labels.map((label) => ({ ...label, text: label.part })) : anchors;
+		untrack(() => onplaces(places));
+	});
 	/** In no screen right now, so there's nothing to draw. */
 	let away = true;
 
@@ -54,11 +86,6 @@
 		import.meta.env.DEV && !new URLSearchParams(location.search).has('plate')
 			? ''
 			: (import.meta.env.VITE_PLATE ?? '');
-	/**
-	 * For stills in the dev server: `&t=8` holds blinking and wiping still too, `&pose=cabin` picks a pose, and
-	 * `&view=145,12` looks from there, in degrees.
-	 */
-	const query = new URLSearchParams(import.meta.env.DEV ? location.search : '');
 	const held = query.get('t');
 	const wantedView = query
 		.get('view')
@@ -67,12 +94,11 @@
 
 	const reduced = () => prefersReducedMotion.current;
 	const calm = () => driving || reduced();
-	const pose = $derived((query.get('pose') as Pose | null) ?? givenPose);
 	const usual = $derived(
 		pose === 'drive'
 			? drivingView
 			: pose === 'car'
-				? viewOf(doors)
+				? viewOf(doors, living.windows)
 				: pose === 'cabin'
 					? cabinView(wide)
 					: energyView(near, wide)
@@ -80,9 +106,6 @@
 	const home = $derived(
 		wantedView ? { ...usual, azimuth: wantedView[0], elevation: wantedView[1] } : usual
 	);
-	const name = (anchors: Anchor[]) =>
-		(labels = placeLabels(anchors, box.clientWidth, box.clientHeight));
-
 	/** For the screens: `{@attach host}` puts the one car there. Moving the canvas keeps its WebGL context. */
 	export function host(slot: HTMLElement) {
 		slot.append(box);
@@ -102,6 +125,8 @@
 	function measure() {
 		if (!box.clientWidth) return;
 		wide = box.clientWidth > box.clientHeight * 1.15;
+		const top = innerWidth > innerHeight ? headerOverlap : 0;
+		size = { width: box.clientWidth, height: box.clientHeight, top };
 		scene?.setSize(box.clientWidth, box.clientHeight);
 	}
 
@@ -128,8 +153,7 @@
 					width: box.clientWidth,
 					height: box.clientHeight,
 					signal: abort.signal,
-					onmove: name,
-					onplaces: (next) => (places = next),
+					onmove: (next) => (anchors = next),
 					hold: held === null ? undefined : Number(held)
 				});
 				if (abort.signal.aborted) return made.dispose();
@@ -261,9 +285,9 @@
 			{/key}
 			{#if pose === 'energy'}
 				<svg class="lines" aria-hidden="true">
-					{#each labels as { text, x, y, atX, atY } (text)}
-						<line x1={x} y1={y} x2={atX} y2={atY + (y > atY ? 11 : -11)} />
-						<circle cx={x} cy={y} r="2" />
+					{#each labels as { text, part, to, atX, atY } (part)}
+						<line x1={to!.x} y1={to!.y} x2={atX} y2={atY + (to!.y > atY ? 11 : -11)} />
+						<circle cx={to!.x} cy={to!.y} r="2" />
 						<text x={atX} y={atY}>{text}</text>
 					{/each}
 				</svg>

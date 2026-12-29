@@ -44,7 +44,7 @@ await page.addInitScript(() => {
 	window.CarNative = Object.fromEntries(
 		[
 			'ready connect disconnect openBluetoothSettings setKeepScreenOn',
-			'saveSetting settingsOpen sendNow fixAutoStart openLog',
+			'saveSetting settingsOpen readingsOpen sendNow fixAutoStart openLog',
 			'fixLocation openDirections openMapCredit'
 		]
 			.flatMap((names) => names.split(' '))
@@ -197,6 +197,105 @@ await hide(false);
 await open('Trips');
 expect('Trips', await draws(), 0, 0);
 
+// Words on the car: whole, inside the picture, and off each other, however a finger turns it.
+const texts = () =>
+	page.evaluate(() => {
+		const boxes = [...document.querySelectorAll('.stage svg text')].map((text) => ({
+			text: text.textContent.trim(),
+			box: text.getBoundingClientRect(),
+			stage: text.closest('.stage').getBoundingClientRect()
+		}));
+		const headers = [...document.querySelectorAll('header > *')].map((part) => {
+			const range = document.createRange();
+			range.selectNodeContents(part);
+			return { text: 'the header', box: range.getBoundingClientRect() };
+		});
+		const wrong = [];
+		boxes.forEach(({ text, box, stage }, i) => {
+			if (
+				box.left < stage.left ||
+				box.right > stage.right ||
+				box.top < 0 ||
+				box.bottom > stage.bottom
+			)
+				wrong.push(`“${text}” leaves the picture`);
+			for (const other of [...boxes.slice(i + 1), ...headers])
+				if (
+					box.left < other.box.right &&
+					other.box.left < box.right &&
+					box.top < other.box.bottom &&
+					other.box.top < box.bottom
+				)
+					wrong.push(`“${text}” covers ${other.text}`);
+		});
+		return { count: boxes.length, wrong };
+	});
+const tires = { tire_fl_bar: 2.4, tire_fr_bar: 2.4, tire_rl_bar: 2.3, tire_rr_bar: 2.1 };
+const panes = { window_fl_pct: 25, window_fr_pct: 50, window_rl_pct: 75, window_rr_pct: 100 };
+const parkedNow = { speed_kmh: 0, gear: 'P', cabin_c: 21, seat_heat_fl_c: 31, seat_heat_fr_c: 12 };
+const labelled = {
+	shut: ['Car', { ...parkedNow, ...tires }, 4],
+	'a door and the windows': ['Car', { ...parkedNow, ...tires, ...panes, door_rl: 'open' }, 6],
+	'everything open': [
+		'Car',
+		{
+			...parkedNow,
+			...tires,
+			...panes,
+			...Object.fromEntries(
+				['door_fl', 'door_fr', 'door_rl', 'door_rr', 'tailgate', 'hood'].map((key) => [key, 'open'])
+			)
+		},
+		6
+	],
+	'warm parts': [
+		'Energy',
+		{ ...parkedNow, ...driving, hv_battery_c: 24, inverter_c: 41, mg2_c: 52, mg1_c: 47 },
+		4
+	]
+};
+for (const size of [
+	{ width: 448, height: 997 },
+	{ width: 997, height: 448 }
+]) {
+	await page.setViewportSize(size);
+	for (const [what, [screen, values, least]] of Object.entries(labelled)) {
+		// Off the road first, so Car and its values are what's shown.
+		await send('live', values);
+		await page.locator('nav').getByRole('button', { name: screen }).click();
+		await send('live', values);
+		await page.waitForTimeout(1200);
+		const stage = await page.locator('.stage').boundingBox();
+		const wrong = new Set();
+		const seen = [];
+		const look = async () => {
+			const found = await texts();
+			seen.push(found.count);
+			found.wrong.forEach((problem) => wrong.add(problem));
+		};
+		await look();
+		const [x, y] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+		// All the way round, and up and down on the way.
+		for (let pull = 0; pull < 5; pull++) {
+			await page.mouse.move(x - 80, y);
+			await page.mouse.down();
+			for (let step = 1; step <= 8; step++) {
+				await page.mouse.move(x - 80 + step * 20, y + 60 * Math.sin((pull * 8 + step) / 6));
+				await page.waitForTimeout(40);
+				await look();
+			}
+			await page.mouse.up();
+			await send('live', values);
+		}
+		console.log(`Words, ${what}, ${size.width} wide: ${Math.min(...seen)} to ${Math.max(...seen)}`);
+		if (seen[0] < least) problems.push(`Words, ${what}: only ${seen[0]}`);
+		for (const problem of wrong) problems.push(`Words, ${what}, ${size.width} wide: ${problem}`);
+	}
+}
+await page.setViewportSize({ width: 448, height: 997 });
+await send('live', driving);
+await page.waitForTimeout(300);
+
 // A connected CRM: nothing about it shows before it's there, and a comment is only ever text.
 const has = (text) => page.getByText(text).count();
 if (await page.getByRole('button', { name: 'Fuel', exact: true }).count())
@@ -230,13 +329,37 @@ await page.evaluate(() =>
 );
 if (await has('Service log')) problems.push('An odd answer shows something');
 
+// All readings: only once the phone said what the signals are, only while parked, and Back closes it.
+const all = page.getByRole('button', { name: 'All readings' });
+await page.evaluate(() =>
+	window.car.receiveSignalInfo({
+		rpm: { name: 'Engine speed', unit: 'rpm', group: 'Engine', request: '7E0 010C' },
+		raw_7e0_2101: { name: 'Overview', group: 'Engine', request: '7E0 2101', raw: true }
+	})
+);
+if (await all.count()) problems.push('On the road, Service asks for a tap');
+await send('adapter-only', { rpm: 0 });
+await page.locator('nav').getByRole('button', { name: 'Service' }).click();
+await all.click();
+await page.getByRole('button', { name: 'Engine speed' }).click();
+if (!(await has('7E0 010C'))) problems.push('A reading doesn’t say where it’s from');
+await page.evaluate(() => window.car.back());
+await page.waitForTimeout(100);
+if (await page.locator('dialog').count()) problems.push('Back leaves All readings open');
+const readingCalls = await page.evaluate(() =>
+	window.calls.filter((call) => call.startsWith('readingsOpen')).join(', ')
+);
+if (readingCalls !== 'readingsOpen true, readingsOpen false')
+	problems.push(`All readings called: ${readingCalls}`);
+await send('live', driving);
+
 await page.emulateMedia({ reducedMotion: 'reduce' });
 await open('Energy');
 expect('Energy, reduced motion', await draws(), 0, 1);
 await open('Drive');
-const all = Object.assign({}, ...Object.values(repeating).map(([values]) => values));
-await draws(all);
-expect('Drive, reduced motion', await draws(all), 0, 0);
+const everything = Object.assign({}, ...Object.values(repeating).map(([values]) => values));
+await draws(everything);
+expect('Drive, reduced motion', await draws(everything), 0, 0);
 const contexts = await page.evaluate(() => window.contexts);
 if (contexts !== 1) problems.push(`${contexts} WebGL contexts`);
 const expected =

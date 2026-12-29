@@ -22,7 +22,7 @@ const family: Values = {
 const full: Values = { ...family, belt_2c: 'on', belt_3l: 'on', belt_3r: 'on' };
 
 /** What each scene adds to a car that's ready. */
-export const living: Record<string, (t: number) => Values> = {
+export const liveScenes: Record<string, (t: number) => Values> = {
 	'windows-25': () => ({ ...parked, ...windows(25) }),
 	'windows-50': () => ({ ...parked, ...windows(50) }),
 	'windows-100': () => ({ ...parked, ...windows(100) }),
@@ -60,6 +60,16 @@ export const living: Record<string, (t: number) => Values> = {
 		hv_current_a: -60
 	}),
 	'road-high': () => ({ ...rolling, lights: 'high' }),
+	/** Everyone buckled up, about to leave. */
+	family: () => ({
+		...parked,
+		...family,
+		cabin_c: 21,
+		set_c: 21.5,
+		seat_heat_fl_c: 31,
+		seat_heat_fr_c: 12,
+		ac_fan_level: 3
+	}),
 	'belts-family': () => ({ ...rolling, ...family }),
 	'belts-full': () => ({ ...rolling, ...full }),
 	/** Standing in P: missing, but nobody nags. */

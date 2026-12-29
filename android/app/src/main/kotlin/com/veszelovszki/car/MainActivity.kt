@@ -25,6 +25,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.webkit.WebViewAssetLoader
 import com.veszelovszki.car.core.CrmCopy
+import com.veszelovszki.car.core.SignalInfo
 import com.veszelovszki.car.core.Tile
 import java.io.ByteArrayInputStream
 import kotlin.concurrent.thread
@@ -39,6 +40,10 @@ class MainActivity : Activity() {
     private var pushedTrips: String? = null
     private var tripsAt = 0L
     private var pushedCrm: String? = null
+    private var pushedInfo = false
+
+    /** The page shows All readings, which takes more than the other screens. */
+    private var readingsOpen = false
 
     /** Set by the page's own disconnect button, so coming back to the app doesn't undo it. */
     private var disconnected = false
@@ -60,7 +65,8 @@ class MainActivity : Activity() {
             if (pageReady && (AppState.version != pushedVersion || now - pushedAt >= 1_000)) {
                 pushedVersion = AppState.version
                 pushedAt = now
-                web?.evaluateJavascript("window.car?.receive(${AppState.toJson(System.currentTimeMillis(), withSpot = true)})", null)
+                val state = AppState.toJson(System.currentTimeMillis(), withSpot = true, withRaw = readingsOpen)
+                web?.evaluateJavascript("window.car?.receive(${state})", null)
             }
             // A running trip changes all the time, and nobody watches it that closely.
             if (pageReady && (pushedTrips == null || now - tripsAt >= TRIPS_EVERY_MS)) {
@@ -70,6 +76,12 @@ class MainActivity : Activity() {
                     pushedTrips = trips
                     web?.evaluateJavascript("window.car?.receiveTrips?.($trips)", null)
                 }
+            }
+            // The catalog is there once the store is open, and never changes.
+            val catalog = AppState.catalog
+            if (pageReady && !pushedInfo && catalog != null) {
+                pushedInfo = true
+                web?.evaluateJavascript("window.car?.receiveSignalInfo?.(${SignalInfo.json(catalog)})", null)
             }
             val crm = AppState.crm?.page
             if (pageReady && crm != null && crm !== pushedCrm) {
@@ -178,6 +190,8 @@ class MainActivity : Activity() {
             pushedVersion = -1
             pushedTrips = null
             pushedCrm = null
+            pushedInfo = false
+            readingsOpen = false
         }
 
         @JavascriptInterface fun connect() = runOnUiThread { if (canConnect()) this@MainActivity.connect() else askPermission() }
@@ -199,6 +213,11 @@ class MainActivity : Activity() {
         @JavascriptInterface fun saveSetting(name: String, on: Boolean) = Settings.save(this@MainActivity, name, on)
 
         @JavascriptInterface fun settingsOpen(open: Boolean) = runOnUiThread { catchBack(open) }
+
+        @JavascriptInterface fun readingsOpen(open: Boolean) = runOnUiThread {
+            readingsOpen = open
+            pushedVersion = -1
+        }
 
         @JavascriptInterface fun sendNow() = this@MainActivity.sendNow()
 

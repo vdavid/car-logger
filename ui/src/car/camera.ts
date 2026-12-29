@@ -1,6 +1,7 @@
 /** The camera around the car, as numbers only. Radians; azimuth 0 looks at the front, 90° at the car's left. */
 
 import type { Openness, OpeningNode } from '../logic/doors';
+import type { LivingCar } from '../logic/living';
 
 export interface View {
 	azimuth: number;
@@ -69,10 +70,15 @@ export function cabinView(wide: boolean): View {
 }
 
 /** Parked, the car turns to show what's open: its right side, or its back. Otherwise it stays. */
-export function viewOf(doors: Record<OpeningNode, Openness>): View {
+export function viewOf(
+	doors: Record<OpeningNode, Openness>,
+	windows: LivingCar['windows'] = {}
+): View {
 	const open = (...nodes: OpeningNode[]) => nodes.some((node) => doors[node] === 'open');
+	const left = open('door-fl', 'door-rl') || !!windows.fl || !!windows.rl;
+	const right = open('door-fr', 'door-rr') || !!windows.fr || !!windows.rr;
 	const back = open('tailgate') && !open('hood');
-	const side = open('door-fr', 'door-rr') && !open('door-fl', 'door-rl') ? -1 : 1;
+	const side = right && !left ? -1 : 1;
 	// A raised tailgate makes the car longer.
 	const zoom = back ? 1 : parkedView.zoom;
 	return { ...parkedView, azimuth: (back ? 145 * degrees : parkedView.azimuth) * side, zoom };

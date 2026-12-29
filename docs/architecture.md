@@ -24,7 +24,7 @@ The Android foreground service is the core. It works with the screen off, with n
 - `Signal`: `key` (snake_case with its unit, `odometer_km`), `name`, `unit`, `bit_offset`, `bit_length`, `signed`, `mul`, `div`, `add`,
   optional `min`/`max` (outside them the sample is dropped and logged), optional `map` (raw number to text), optional `null_raw`.
 - A `Signal` with `"raw": true` has only `key` and `name` besides: the whole answer as hex text (`A5A3A6A700`), for one we can't surely read yet.
-  At most 500 bytes, and longer ones are dropped. They're stored and uploaded, and never reach the page.
+  At most 500 bytes, and longer ones are dropped. They're stored and uploaded, and reach the page only while All readings is open.
 - `record` (`"0B24"`) is for service 06, and required there: which of the answer's records to read, by test and unit ID. Bit offsets then count from the record's value.
 - Bit offsets count from the first data byte after the service and PID echo. Big-endian. Value = raw * mul / div + add.
 
@@ -84,11 +84,13 @@ app is on the screen. Otherwise it's a 404.
 
 - Native to page: `window.car.receive(state)` with the whole state, at most five times a second. `window.car.back()`: Android's Back, sent only
   while something is open that it can close (`settingsOpen(true)`). It closes one step: the Software page leads to the settings, and those out.
+  `window.car.receiveSignalInfo(info)`: once after `ready()`, see "All readings".
 - Page to native: `window.CarNative.ready()`, `.connect()`, `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)` (right now, which
   the page decides from the state).
 - From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors', bool)` (kept on the phone, comes back in the state),
   `.sendNow()`, `.fixAutoStart()` (asks for the permission, or registers again), `.fixLocation()` (goes wherever `location`'s missing piece can be
   fixed), `.openLog()`.
+- From All readings: `.readingsOpen(bool)`. While it's open, the state has more in it, see "All readings".
 - From the map: `.openDirections()` (walking, to `parked.spot`) and `.openMapCredit()`. The page passes no address, so it can't choose one.
 
 ```ts
@@ -99,7 +101,7 @@ interface CarState {
     detail?: string                 // plain words for the user
     since: number
   }
-  signals: Record<string, { num?: number; text?: string; ts: number; tier: 'fast' | 'medium' | 'slow' | 'once' }>
+  signals: Record<string, { num?: number; text?: string; ts: number; tier: 'fast' | 'medium' | 'slow' | 'once'; changed?: number }>
   upload: { pending: number; lastSuccess?: number; error?: string; sending?: boolean }
   trip?: { id: string; startedAt: number; startKm?: number }
   app: { version: string; built: string }   // built: YYYY-MM-DD
@@ -116,10 +118,29 @@ interface CarState {
 
 `adapter-only` means the adapter answers and the car doesn't (ignition off).
 After an app start, `odometer_km` holds the last accepted reading from earlier runs, with its real `ts`, so it shows as old. So do the charge, the fuel, and what
-Service checks (`LAST_VALUES` in `Store.kt`). No other signal does. Raw signals are left out of the state.
+Service checks (`LAST_VALUES` in `Store.kt`). No other signal does. Raw signals and `changed` are left out of the state, except while All readings is open.
 
 **The parking spot never leaves the phone.** It's in the page's state only: the debug server's `STATE` has `parked` without it, and it's never a sample, a log line,
 or a capture. Two things tell others roughly where it is, both because David looks: the map's tiles come from OpenStreetMap, and directions open in a map app.
+
+### All readings
+
+A page over Service with everything the car tells. Without the signal info, it isn't offered.
+
+```ts
+type SignalInfoMessage = Record<string, {   // by signal key
+  name: string                      // the catalog's
+  unit?: string
+  group: 'Engine' | 'Hybrid system' | 'Battery' | 'Brakes and steering' | 'Climate' | 'Body and lights' | 'Dashboard' | 'Tires' | 'Other'
+  request: string                   // '7E0 0105', '750/2A 2130', 'listen 620'
+  raw?: boolean                     // a whole answer as hex, not understood yet
+}>
+```
+
+- `SignalInfo.kt` makes it from whatever is in the `Catalog` object, plus `fault_codes`. It's also the one place that maps a request to a group: by the ECU's header,
+  except for a few answers that are about something else.
+- `readingsOpen(true)` adds the raw signals to the state, as `text`, and to each signal `changed`: when its value last changed, missing if nobody saw it
+  change since the app started. A hundred raw answers five times a second would be too much for every screen. `ready()` resets it.
 
 ## The CRM's copy
 
@@ -198,5 +219,18 @@ interface TripSummary {
 
 `fault_codes` is a text signal: the codes, comma-separated (`P0A80,P0420`), empty text for none.
 
-More optional keys: `tire_fl_bar`, `tire_fr_bar`, `tire_rl_bar`, `tire_rr_bar`, `belt_driver` and `belt_passenger` (`on`, `off`), `lights` (`off`,
-`position`, `low`, `high`). An open trip also sends `settingsOpen(true)`, so Android's Back closes it. The Software page sends nothing: the settings under it are still open.
+More optional keys, none of them confirmed on the car yet. The 3D car shows most of them (`ui/src/logic/living.ts`), and only while they're live:
+
+- `tire_fl_bar`, `tire_fr_bar`, `tire_rl_bar`, `tire_rr_bar`.
+- `window_fl_pct`, `window_fr_pct`, `window_rl_pct`, `window_rr_pct`: 0 is closed, 100 is open. The words are in quarters.
+- `locks`: `locked`, `unlocked`.
+- `belt_driver`, `belt_passenger`, `belt_2l`, `belt_2c`, `belt_2r`, `belt_3l`, `belt_3r`: `on`, `off`. Left and right are the car's own.
+- `seat_passenger`: `occupied`, `empty`. No other seat is known to have a sensor. A belt warns only for someone who's there: the passenger by this key, the driver
+  once the car moves or is in `D`, `B`, or `R`.
+- `lights` (`off`, `position`, `low`, `high`), `fog_front`, `fog_rear`, `brake_lights`, `cabin_light` (`on`, `off`), `turn` (`off`, `left`, `right`, `hazard`).
+  The page blinks by its own clock. The reverse light follows `gear`.
+- `wiper_front`, `wiper_rear`: `on`, `off`.
+- `steering_deg` turns the front wheels on Car, positive to the left.
+- `set_c`, `seat_heat_fl_c`, `seat_heat_fr_c`.
+
+An open trip and All readings also send `settingsOpen(true)`, so Android's Back closes them. The Software page sends nothing: the settings under it are still open.

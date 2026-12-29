@@ -43,7 +43,7 @@ import { anchors, createHybrid, glass, type EnergyPicture, type Hybrid } from '.
 import type { Anchor } from './labels';
 import { createLamps } from './lamps';
 import { createPeople } from './people';
-import { createPlaces, type Places } from './places';
+import { createPlaces } from './places';
 import { createPlates } from './plate';
 import modelUrl from '../../model/prius-plus.glb?url';
 
@@ -88,10 +88,8 @@ interface Options {
 	width: number;
 	height: number;
 	signal: AbortSignal;
-	/** After each frame that moved the camera, in the glass look: where the lit parts are in the picture. */
+	/** After each frame that moved the camera or a door: where the glass look's parts are in the picture, or the car's places. */
 	onmove: (anchors: Anchor[]) => void;
-	/** After each frame that moved the camera or a door, in the painted look. */
-	onplaces: (places: Places) => void;
 	/** Holds everything that repeats at this many seconds in, for stills. */
 	hold?: number;
 }
@@ -351,10 +349,10 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 			camera.lookAt(at[0], at[1], at[2]);
 			camera.updateMatrixWorld();
 			renderer.render(scene, camera);
-			if (moving || moved) {
-				if (glassy) options.onmove(project());
-				else options.onplaces(placesOf(camera, size.width, size.height, cutGoal === 1));
-			}
+			if (moving || moved)
+				options.onmove(
+					glassy ? project() : placesOf(camera, size.width, size.height, cutGoal === 1)
+				);
 			moved = moving;
 			if (moving) invalidate();
 			else {
@@ -365,17 +363,16 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 		};
 		const spot = new Vector3();
 		const project = (): Anchor[] =>
-			Object.entries(anchors)
-				.filter(([part]) => picture.lit[part as keyof typeof anchors])
-				.map(([, { text, at }]) => {
-					spot.copy(at).project(camera);
-					return {
-						text,
-						side: Math.sign(at.x * Math.cos(view.azimuth)) || 1,
-						x: ((spot.x + 1) / 2) * size.width,
-						y: ((1 - spot.y) / 2) * size.height
-					};
-				});
+			Object.entries(anchors).map(([part, { text, at }]) => {
+				spot.copy(at).project(camera);
+				return {
+					text,
+					lit: !!picture.lit[part as keyof typeof anchors],
+					side: Math.sign(at.x * Math.cos(view.azimuth)) || 1,
+					x: ((spot.x + 1) / 2) * size.width,
+					y: ((1 - spot.y) / 2) * size.height
+				};
+			});
 		const invalidate = () => {
 			if (!disposed && visible && !frame) frame = requestAnimationFrame(draw);
 		};
@@ -426,7 +423,6 @@ export async function createCarScene(options: Options): Promise<CarScene> {
 					hybrid.set(picture, true);
 				}
 				if (hybrid) hybrid.group.visible = glassy;
-				if (glassy) options.onplaces({});
 				for (const skin of skins) wear(skin, glassy);
 				plates.front.visible = plates.rear.visible = !glassy;
 				paintFloor();

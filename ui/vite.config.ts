@@ -49,6 +49,6 @@ export default defineConfig({
 			]
 		}
 	],
-	server: { host: '127.0.0.1', port: 21873, strictPort: true },
+	server: { host: '127.0.0.1', port: Number(process.env.PORT ?? 21873), strictPort: true },
 	build: { target: 'chrome130', assetsInlineLimit: 0, chunkSizeWarningLimit: 900 }
 });

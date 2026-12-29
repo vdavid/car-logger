@@ -7,6 +7,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - A new `versionName` needs notes at the top of `../ui/src/notes.json`, for the Software page. `pnpm test` in `ui/` fails without them.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
+- `core/SignalInfo.kt` tells the page what each signal is, and which group of All readings it belongs to. A new ECU needs a line there, or its signals land in “Other”.
 - Talk to a running app with `scripts/car.sh` (over SSH to the phone, or `CAR_PHONE=adb` over USB): `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <2A|40> <hex>` (the tire pressure or body ECU behind 750), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
 
 ## Safety

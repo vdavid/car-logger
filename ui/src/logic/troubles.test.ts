@@ -27,13 +27,12 @@ describe('troubles', () => {
 			troublesOf(car({ mil: 'off', fault_count: 0, fault_codes: '', battery_12v: 14.6 }), now)
 		).toEqual([]);
 	});
-	it('minds doors, belts, and the parking brake only on the move', () => {
+	it('minds doors and the parking brake only on the move', () => {
 		const open = { tailgate: 'open', parking_brake: 'on', belt_driver: 'off' };
 		expect(troublesOf(car({ ...open, speed_kmh: 0 }), now)).toEqual([]);
 		expect(troublesOf(car({ ...open, speed_kmh: 20 }), now)).toEqual([
 			'Tailgate open',
-			'Parking brake is on',
-			'Your belt is off'
+			'Parking brake is on'
 		]);
 	});
 	it('warns from live values, and keeps stored codes', () => {

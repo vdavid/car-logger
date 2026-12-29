@@ -2,14 +2,15 @@
 	import type { Attachment } from 'svelte/attachments';
 	import type { Live } from '../live.svelte';
 	import { kilowatts } from '../logic/energy';
-	import { ageOf, dash, numberOr } from '../logic/format';
+	import { ageOf, numberOr } from '../logic/format';
+	import Gears from '../ui/Gears.svelte';
 	import Notice from '../ui/Notice.svelte';
 	import PowerBar from '../ui/PowerBar.svelte';
+	import Telltales from '../ui/Telltales.svelte';
 	import Total from '../ui/Total.svelte';
 
 	let { live, host }: { live: Live; host?: Attachment<HTMLElement> } = $props();
 	const speed = $derived(live.get('speed_kmh'));
-	const gear = $derived(live.get('gear'));
 	/** Parked without a car, a big dash says nothing. */
 	const speedShown = $derived(live.driving || speed.kind !== 'missing');
 	const power = $derived(live.power);
@@ -17,6 +18,10 @@
 </script>
 
 <div class="drive">
+	{#if live.telltales.known}
+		<div class="telltales"><Telltales lit={live.telltales} /></div>
+	{/if}
+
 	{#if speedShown}
 		<section class="speed">
 			<p class={['big', { long: numberOr(speed).length > 2, old: speed.kind === 'old' }]}>
@@ -25,16 +30,27 @@
 			<p class="unit">
 				km/h{#if speed.kind === 'old'}<br /><small>{ageOf(speed)}</small>{/if}
 			</p>
-			{#if gear.kind !== 'missing'}
-				<p class={['gear', { old: gear.kind === 'old' }]}>{gear.text ?? dash}</p>
-			{/if}
+			<Gears gear={live.get('gear')} />
 		</section>
 	{/if}
 
-	{#if live.troubles.length}
-		<ul class="troubles">
-			{#each live.troubles.slice(0, 2) as trouble (trouble)}<li>{trouble}</li>{/each}
-		</ul>
+	{#if live.troubles.length || live.belts}
+		<div class="troubles">
+			{#if live.belts}
+				<p class="belt">
+					<svg viewBox="0 0 40 40" aria-hidden="true">
+						<path d="M12 3h9v6h-9zM9 12h15l2 15H7zM5 27h23v8H5z" />
+						<path d="M35 4v17M32.5 21h5v6h-5z" />
+					</svg>
+					{live.belts}
+				</p>
+			{/if}
+			{#if live.troubles.length}
+				<ul>
+					{#each live.troubles.slice(0, 2) as trouble (trouble)}<li>{trouble}</li>{/each}
+				</ul>
+			{/if}
+		</div>
 	{/if}
 
 	<div class="stage" {@attach host}></div>
@@ -59,8 +75,11 @@
 		display: grid;
 		height: 100%;
 		grid-template:
-			'speed' auto 'troubles' auto 'stage' minmax(180px, 1fr)
+			'telltales' auto 'speed' auto 'troubles' auto 'stage' minmax(180px, 1fr)
 			'flow' auto 'total' auto / minmax(0, 1fr);
+	}
+	.telltales {
+		grid-area: telltales;
 	}
 	.speed {
 		grid-area: speed;
@@ -88,18 +107,36 @@
 	small {
 		font-size: 15px;
 	}
-	.gear {
-		margin-left: auto;
-		font-size: 76px;
-		font-weight: 500;
-		line-height: 0.85;
-	}
 	.troubles {
 		grid-area: troubles;
 		display: grid;
+		gap: 12px;
+		padding-top: 24px;
+	}
+	ul {
+		display: grid;
 		gap: 8px;
-		padding: 24px 0 0;
+		padding: 0;
 		list-style: none;
+	}
+	.belt {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		color: var(--warn);
+		font-size: 24px;
+		font-weight: 600;
+		line-height: 1.15;
+	}
+	.belt svg {
+		flex: none;
+		width: 44px;
+		height: 44px;
+		fill: none;
+		stroke: currentcolor;
+		stroke-width: 2.4;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 	li {
 		padding: 10px 16px;
@@ -141,6 +178,7 @@
 		.drive {
 			column-gap: 28px;
 			grid-template:
+				'telltales stage' auto
 				'speed stage' auto
 				'troubles stage' minmax(0, 1fr)
 				'flow total' auto

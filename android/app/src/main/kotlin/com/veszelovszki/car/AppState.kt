@@ -32,7 +32,8 @@ object AppState {
 
     data class Link(val phase: Phase, val detail: String?, val since: Long)
 
-    private class Live(val reading: Reading, val ts: Long, val tier: Tier)
+    /** [changedAt] is null until the value changed in this run. */
+    private class Live(val reading: Reading, val ts: Long, val tier: Tier, val changedAt: Long? = null)
 
     private val signals = LinkedHashMap<String, Live>()
 
@@ -88,7 +89,10 @@ object AppState {
     /** [ts] moves with every answer, also when the value stays. */
     @Synchronized
     fun show(ts: Long, tier: Tier, readings: List<Reading>) {
-        for (reading in readings) signals[reading.key] = Live(reading, ts, tier)
+        for (reading in readings) {
+            val old = signals[reading.key]
+            signals[reading.key] = Live(reading, ts, tier, if (old == null || old.reading == reading) old?.changedAt else ts)
+        }
         version++
     }
 
@@ -104,9 +108,12 @@ object AppState {
         version++
     }
 
-    /** The bridge's `CarState`. The parking spot is for the page only, so it takes asking for: nothing else may leave with it. */
+    /**
+     * The bridge's `CarState`. The parking spot is for the page only, so it takes asking for: nothing else may leave with it.
+     * [withRaw] is for All readings: a hundred undecoded answers, and when each value last changed.
+     */
     @Synchronized
-    fun toJson(now: Long, withSpot: Boolean = false): String {
+    fun toJson(now: Long, withSpot: Boolean = false, withRaw: Boolean = false): String {
         val store = store
         val uploader = uploader
         val refused = store?.refused ?: 0
@@ -115,8 +122,11 @@ object AppState {
         return Json.obj(
             "now" to now,
             "link" to present("phase" to link.phase.word, "detail" to link.detail, "since" to link.since),
-            "signals" to signals.mapValues { (_, live) ->
-                present("num" to live.reading.num, "text" to live.reading.text, "ts" to live.ts, "tier" to live.tier.name)
+            "signals" to signals.filterValues { withRaw || !it.reading.isRaw }.mapValues { (_, live) ->
+                present(
+                    "num" to live.reading.num, "text" to live.reading.text, "ts" to live.ts, "tier" to live.tier.name,
+                    "changed" to live.changedAt?.takeIf { withRaw },
+                )
             },
             "upload" to present(
                 "pending" to (store?.pending ?: 0), "lastSuccess" to store?.lastUpload, "error" to error,

@@ -16,6 +16,20 @@ export interface Signal {
 	text?: string;
 	ts: number;
 	tier: Tier;
+	/** When the value last changed, if it did since the app started. Only while All readings is open. */
+	changed?: number;
+}
+
+/** What a signal is, from the catalog. */
+export interface SignalInfo {
+	name: string;
+	unit?: string;
+	/** Where it lives in the car: `groups` in `logic/readings.ts`. */
+	group: string;
+	/** How it's asked for: `7E0 0105`, `750/2A 2130`, or `listen 620`. */
+	request: string;
+	/** A whole answer as hex, that nobody understands yet. */
+	raw?: boolean;
 }
 
 /** Where the car is: somewhere within `radiusM` of it. Never leaves the phone. */
@@ -82,8 +96,10 @@ export interface CarNative {
 	openBluetoothSettings(): void;
 	setKeepScreenOn(on: boolean): void;
 	saveSetting(name: Setting, on: boolean): void;
-	/** While it's open, Android's Back calls `car.back()`. The Software page and a trip's details count as open too. */
+	/** While it's open, Android's Back calls `car.back()`. The Software page, All readings, and a trip's details count as open too. */
 	settingsOpen(open: boolean): void;
+	/** While All readings is open, the state also has the raw signals, and `changed`. */
+	readingsOpen(open: boolean): void;
 	sendNow(): void;
 	fixAutoStart(): void;
 	/** Goes wherever the missing piece of `location` can be fixed. */
@@ -101,6 +117,8 @@ declare global {
 			receive(state: CarState): void;
 			receiveTrips(trips: TripSummary[]): void;
 			receiveCrm(crm: Crm): void;
+			/** Once, after `ready()`. */
+			receiveSignalInfo(info: Record<string, SignalInfo>): void;
 			back(): void;
 		};
 		CarNative?: CarNative;

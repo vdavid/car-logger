@@ -1,14 +1,22 @@
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
+	import type { Anchor } from '../car/labels';
 	import type { Live } from '../live.svelte';
 	import { kilowatts } from '../logic/energy';
 	import { ageOf, number, numberOr } from '../logic/format';
+	import { partTemperatures } from '../logic/parts';
 	import { hotCoolant } from '../logic/troubles';
 	import Notice from '../ui/Notice.svelte';
 	import PowerBar from '../ui/PowerBar.svelte';
 	import Tile from '../ui/Tile.svelte';
 
-	let { live, host }: { live: Live; host?: Attachment<HTMLElement> } = $props();
+	interface Props {
+		live: Live;
+		host?: Attachment<HTMLElement>;
+		/** The parts whose names the picture can show. */
+		places: Anchor[];
+	}
+	let { live, host, places }: Props = $props();
 	const power = $derived(live.power);
 	const known = $derived(live.energy.state !== 'unknown');
 	const speed = $derived(live.get('speed_kmh'));
@@ -16,12 +24,12 @@
 	const turning = $derived(rpm.kind !== 'missing' && !!rpm.num);
 	const coolant = $derived(live.get('coolant_c'));
 	const stale = $derived(ageOf(live.get('hv_current_a')));
-	const temperatures = [
-		{ key: 'hv_battery_c', label: 'Battery' },
-		{ key: 'inverter_c', label: 'Inverter' },
-		{ key: 'mg2_c', label: 'Motor' },
-		{ key: 'mg1_c', label: 'Generator' }
-	];
+	/** A live temperature is at its part in the picture. The others still get a tile. */
+	const temperatures = $derived(
+		partTemperatures.filter(
+			({ key, part }) => live.get(key).kind !== 'live' || !places.some(({ text }) => text === part)
+		)
+	);
 </script>
 
 <div class="energy">
@@ -57,8 +65,8 @@
 					unit="°C"
 					warn={coolant.kind !== 'missing' && (coolant.num ?? 0) >= hotCoolant}
 				/>
-				{#each temperatures as { key, label } (key)}
-					<Tile {label} reading={live.get(key)} unit="°C" />
+				{#each temperatures as { key, part } (key)}
+					<Tile label={part} reading={live.get(key)} unit="°C" />
 				{/each}
 			</dl>
 		{/if}

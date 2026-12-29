@@ -9,7 +9,7 @@
 	import Row from '../ui/Row.svelte';
 	import ServiceLog from '../ui/ServiceLog.svelte';
 
-	let { live }: { live: Live } = $props();
+	let { live, onreadings }: { live: Live; onreadings: () => void } = $props();
 	const mil = $derived(live.last('mil'));
 	const faultCount = $derived(live.last('fault_count'));
 	const summary = $derived(faults(mil, faultCount));
@@ -167,6 +167,16 @@
 				age={records.maintenance.length ? undefined : age}
 			/>
 		{/if}
+		{#if live.info && !live.driving}
+			<button class="all" onclick={onreadings}>
+				All readings
+				<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+					<path d="M9 5l7 7-7 7" />
+				</svg>
+			</button>
+		{:else if live.info}
+			<p class="all">All readings</p>
+		{/if}
 	</div>
 </div>
 
@@ -208,6 +218,29 @@
 	li span {
 		color: var(--quiet);
 		font-size: 17px;
+	}
+	.all {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		width: 100%;
+		min-height: 64px;
+		padding: 0;
+		border-top: 1px solid var(--line);
+		border-radius: 0;
+		background: none;
+		color: var(--ink);
+		font-weight: 400;
+	}
+	p.all {
+		color: var(--quiet);
+	}
+	.all svg {
+		fill: none;
+		stroke: var(--quiet);
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 	.scale {
 		position: relative;

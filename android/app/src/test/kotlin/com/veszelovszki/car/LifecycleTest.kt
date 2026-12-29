@@ -173,6 +173,19 @@ class LifecycleTest {
         assertEquals(2.0, signal.getDouble("num"), 0.0)
     }
 
+    @Test fun `a value says when it changed, for All readings only`() {
+        fun changed(withRaw: Boolean = true) =
+            JSONObject(AppState.toJson(9_000, withRaw = withRaw)).getJSONObject("signals").getJSONObject("changing").opt("changed")
+        fun show(ts: Long, num: Double) = AppState.show(ts, Tier.slow, listOf(Reading("changing", num = num)))
+        show(1_000, 5.0)
+        show(2_000, 5.0)
+        assertNull("nobody saw it change", changed())
+        show(3_000, 6.0)
+        show(4_000, 6.0)
+        assertEquals(3_000, (changed() as Number).toLong())
+        assertNull(changed(withRaw = false))
+    }
+
     @Test fun `the state has the contract's shape`() {
         AppState.show(1_000, Tier.fast, listOf(Reading("speed_kmh", num = 50.0), Reading("mil", text = "off")))
         AppState.setLink(Phase.ADAPTER_ONLY, "It's \"off\"")
@@ -373,6 +386,8 @@ class LifecycleTest {
         Recorder(store, parking).readings(2_000, Tier.slow, listOf(Reading("raw_7e0_2101", text = "00", isRaw = true), Reading("maf_g_s", num = 1.0)))
         val shown = JSONObject(AppState.toJson(2_000)).getJSONObject("signals")
         assertTrue("stored, and not shown", store.unconfirmed(100).any { it.key == "raw_7e0_2101" } && shown.has("maf_g_s") && !shown.has("raw_7e0_2101"))
+        val all = JSONObject(AppState.toJson(2_000, withRaw = true)).getJSONObject("signals")
+        assertEquals("00", all.getJSONObject("raw_7e0_2101").getString("text"))
         AppState.setLink(Phase.STOPPED)
         store.close()
     }

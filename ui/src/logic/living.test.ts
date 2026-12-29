@@ -5,7 +5,7 @@ import { livingCar } from './living';
 const now = 1_800_000_000_000;
 function car(
 	values: Record<string, number | string>,
-	{ age = 0, phase = 'live' as Phase, driving = false, tier = 'fast' as Tier } = {}
+	{ age = 0, phase = 'live' as Phase, tier = 'fast' as Tier } = {}
 ) {
 	const signals = Object.fromEntries(
 		Object.entries(values).map(([key, value]) => [
@@ -14,7 +14,7 @@ function car(
 		])
 	);
 	const state = { now, link: { phase, since: now }, signals } as unknown as CarState;
-	return livingCar(state, now, driving);
+	return livingCar(state, now);
 }
 const nothing = {
 	windows: {},
@@ -27,7 +27,7 @@ const nothing = {
 
 test('a car that tells nothing shows nothing', () => {
 	expect(car({})).toEqual(nothing);
-	expect(livingCar(null, now, false)).toEqual(nothing);
+	expect(livingCar(null, now)).toEqual(nothing);
 });
 
 test('old values and a lost link show nothing', () => {
@@ -44,12 +44,11 @@ test('old values and a lost link show nothing', () => {
 	};
 	expect(car(all, { age: 6000 })).toEqual(nothing);
 	expect(car(all, { phase: 'connecting' })).toEqual(nothing);
-	expect(car(all, { phase: 'connecting', driving: true })).toEqual(nothing);
 });
 
-test('windows go from 0 to 1 and stay in there', () => {
+test('windows go from 0 to 1 and stay in there, and nearly closed is closed', () => {
 	expect(
-		car({ window_fl_pct: 25, window_fr_pct: 0, window_rl_pct: 120, window_rr_pct: -3 }).windows
+		car({ window_fl_pct: 25, window_fr_pct: 0, window_rl_pct: 120, window_rr_pct: 2 }).windows
 	).toEqual({ fl: 0.25, fr: 0, rl: 1, rr: 0 });
 });
 
@@ -78,20 +77,20 @@ test('turn signals', () => {
 });
 
 test('someone buckled in is there, and an open belt alone is nobody', () => {
-	const { seats } = car({ belt_2l: 'on', belt_2r: 'off', gear: 'D' });
+	const { seats } = car({ belt_2l: 'on', belt_2r: 'off', gear: 'P' });
 	expect(seats).toEqual({
 		'2l': { person: true, belt: 'on', nags: false },
 		'2r': { person: false, belt: 'off', nags: false }
 	});
 });
 
-test('on the road the driver is there', () => {
-	expect(car({ speed_kmh: 30 }, { driving: true }).seats).toEqual({
-		driver: { person: true, belt: 'unknown', nags: false }
-	});
-	expect(car({ speed_kmh: 30, belt_driver: 'off' }, { driving: true }).seats.driver?.nags).toBe(
-		true
-	);
+test('the driver is there once the car goes, or is about to', () => {
+	const driver = (values: Record<string, number | string>) => car(values).seats.driver;
+	expect(driver({ speed_kmh: 30 })).toEqual({ person: true, belt: 'unknown', nags: false });
+	expect(driver({ speed_kmh: 30, belt_driver: 'off' })?.nags).toBe(true);
+	expect(driver({ speed_kmh: 0, gear: 'D', belt_driver: 'off' })?.nags).toBe(true);
+	expect(driver({ speed_kmh: 0, gear: 'P', belt_driver: 'off' })).toMatchObject({ person: false });
+	expect(driver({ speed_kmh: 0 })).toBeUndefined();
 });
 
 test('a belt nags in motion or in a driving gear only', () => {

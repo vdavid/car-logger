@@ -1,12 +1,15 @@
-import type { CarState, Crm, TripSummary } from './bridge';
+import type { CarState, Crm, SignalInfo, TripSummary } from './bridge';
+import { beltWarning } from './logic/belts';
 import { crmCar } from './logic/crm';
 import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/energy';
+import { livingCar } from './logic/living';
 import { nextMode, parked, type Mode } from './logic/mode';
 import { choose, firstScreen, navigate, type Navigation, type ScreenName } from './logic/navigate';
 import { packVolts } from './logic/power';
 import { clock, lastKnown, liveNum, read } from './logic/reading';
 import { screenFor } from './logic/screen';
 import { tripsOf } from './logic/trips';
+import { telltalesOf } from './logic/telltales';
 import { troublesOf } from './logic/troubles';
 
 /** Everything the screens show, from the last state the phone sent. Decisions live in `logic/`. */
@@ -18,6 +21,8 @@ export class Live {
 	crm = $state.raw<Crm | null>(null);
 	/** What it says about the car. An old copy, never a live value. */
 	records = $derived(crmCar(this.crm?.car));
+	/** What each signal is. Null until the phone has sent it, and without it there's no All readings. */
+	info = $state.raw<Record<string, SignalInfo> | null>(null);
 	now = $state(0);
 	mode = $state.raw<Mode>(parked);
 	nav = $state.raw<Navigation>(firstScreen);
@@ -33,6 +38,10 @@ export class Live {
 	phase = $derived(this.car?.link.phase);
 	words = $derived(screenFor(this.phase, this.driving));
 	troubles = $derived(troublesOf(this.car, this.now));
+	/** What the 3D car shows of itself. */
+	life = $derived(livingCar(this.car, this.now));
+	belts = $derived(beltWarning(this.life.seats));
+	telltales = $derived(telltalesOf(this.car, this.now));
 	/** The live current; an old one says nothing about now. */
 	amps = $derived(liveNum(this.get('hv_current_a')));
 	power = $derived(

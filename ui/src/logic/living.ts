@@ -4,6 +4,7 @@
  */
 import type { CarState } from '../bridge';
 import { liveNum, liveText, read } from './reading';
+import { windowsOpen } from './windows';
 
 export const corners = ['fl', 'fr', 'rl', 'rr'] as const;
 export type Corner = (typeof corners)[number];
@@ -64,7 +65,13 @@ const own = <T>(all: Record<string, T>, key: string | undefined) =>
 const between = (least: number, value: number, most: number) =>
 	Math.min(most, Math.max(least, value));
 
-export function livingCar(state: CarState | null, now: number, driving: boolean): LivingCar {
+/** The car moves, or is about to. */
+export function underway(state: CarState | null, now: number): boolean {
+	const gear = liveText(read(state, 'gear', now));
+	return (liveNum(read(state, 'speed_kmh', now)) ?? 0) > 0 || ['D', 'B', 'R'].includes(gear ?? '');
+}
+
+export function livingCar(state: CarState | null, now: number): LivingCar {
 	const num = (key: string) => liveNum(read(state, key, now));
 	const text = (key: string) => liveText(read(state, key, now));
 	const onOff = (key: string) => {
@@ -73,10 +80,11 @@ export function livingCar(state: CarState | null, now: number, driving: boolean)
 	};
 
 	const windows: LivingCar['windows'] = {};
+	const open = windowsOpen(state, now);
 	for (const corner of corners) {
-		const open = num(`window_${corner}_pct`);
+		const percent = open[`window-${corner}`];
 		// In hundredths, so noise doesn't redraw the picture.
-		if (open !== undefined) windows[corner] = Math.round(between(0, open, 100)) / 100;
+		if (percent !== undefined) windows[corner] = Math.round(percent) / 100;
 	}
 
 	const gear = text('gear');
@@ -87,19 +95,18 @@ export function livingCar(state: CarState | null, now: number, driving: boolean)
 	}
 	if (gear !== undefined) lamps.reverse = gear === 'R';
 
-	const speed = num('speed_kmh') ?? 0;
-	const underway = speed > 0 || (gear !== undefined && gear !== 'P' && gear !== 'N');
+	const going = underway(state, now);
 	const passenger = text('seat_passenger');
 	const people: LivingCar['seats'] = {};
 	for (const { seat, key } of seats) {
 		const on = onOff(key);
 		const person =
 			on === true ||
-			(seat === 'driver' && driving && state?.link.phase === 'live') ||
+			(seat === 'driver' && going) ||
 			(seat === 'passenger' && passenger === 'occupied');
 		if (on === undefined && !person) continue;
 		const belt: Belt = on === undefined ? 'unknown' : on ? 'on' : 'off';
-		people[seat] = { person, belt, nags: person && belt === 'off' && underway };
+		people[seat] = { person, belt, nags: person && belt === 'off' && going };
 	}
 
 	const turn = text('turn');
