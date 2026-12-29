@@ -183,6 +183,25 @@ class ElmSessionTest {
         assertEquals(listOf("7E803410D32"), session.request("7E0", "010D").shownLines)
     }
 
+    @Test fun `only an answer from the car ends the caution after a personal request, and no OK or NO DATA`() {
+        // 21F3 is a candidate that may be logged, 010D is everyday.
+        for (first in listOf("NO DATA\r\r>", "7E8037F2178\r\r>")) for (next in listOf("010D", "21F3")) for (between in listOf("OK", "NO DATA")) {
+            val adapter = FakeAdapter(mapOf("21F0" to first, "0100" to "NO DATA\r\r>", "010C" to "7E804410C1AF8\r\r>"))
+            val events = mutableListOf<ElmEvent>()
+            val session = ElmSession(adapter.input, adapter.output, quick, plain = setOf("7E0 21F3")) { synchronized(events) { events += it } }
+            session.send("ATCAF1")
+            session.request("7E0", "21F0")
+            if (between == "OK") session.send("ATSH7E0") else session.request("7E0", "0100")
+            adapter.answers[next] = "7E80561F0AABBCC\r\r>"
+            val reply = session.request("7E0", next)
+            assertTrue("$first $next $between", reply.isPersonal && reply.shownLines.none { "AA" in it })
+            assertFalse("$events", "AA" in events.joinToString())
+            session.request("7E0", "010C")
+            adapter.answers[next] = if (next == "010D") "7E803410D32\r\r>" else "7E80361F301\r\r>"
+            assertFalse("a real answer ends it", session.request("7E0", next).isPersonal)
+        }
+    }
+
     @Test fun `an adapter that never gets in step again ends the session, and the exception says nothing personal`() {
         val adapter = FakeAdapter(mapOf("21F0" to "7E8100A61F0AA1122\r\r>"))
         val events = mutableListOf<ElmEvent>()
@@ -239,6 +258,29 @@ class ElmSessionTest {
         assertTrue(adapter.typed.none { it.startsWith(" ") })
     }
 
+    @Test fun `a hang on the spaces is forgotten once they work`() {
+        val quirks = AdapterQuirks()
+        for (hangs in listOf(true, false, true, false)) {
+            val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>"), spaced = if (hangs) "" else null)
+            val session = ElmSession(adapter.input, adapter.output, quick, quirks = quirks)
+            if (hangs) assertThrows(IOException::class.java) { session.initialize() } else session.initialize()
+            assertEquals(!hangs, session.takesSpaces && !session.isClosed)
+        }
+    }
+
+    @Test fun `a question to the airbag computer that waited while the car set off doesn't go out`() {
+        for (ask in listOf<(ElmSession) -> Any>({ it.request("780", "21F0") }, { it.requestFiltered("780", "21F0") }, { it.request("7DF", "21F0") })) {
+            val adapter = FakeAdapter()
+            val session = ready(adapter)
+            var checks = 0
+            session.isParked = { checks++ == 0 }
+            assertThrows(CommandRefused::class.java) { ask(session) }
+            assertFalse("${adapter.sent}", "21F0" in adapter.sent)
+            if ("ATCRA788" in adapter.sent) assertEquals("the filter is gone", "ATAR", adapter.sent.last())
+            assertFalse(session.isClosed)
+        }
+    }
+
     @Test fun `the airbag computer answers nobody unless the car is parked`() {
         val adapter = FakeAdapter()
         val session = session(adapter).also { it.send("ATCAF1") }
@@ -266,7 +308,9 @@ class ElmSessionTest {
             { session.request("7e0", "21f0") }, { session.request("7DF", "21F0") }, { session.request("7E0", "22F0AA") }, { session.request("7DF", "22F0AA") },
         )) assertTrue(ask().isPersonal)
         assertFalse("AABB" in events.joinToString())
-        session.send("ATCAF1")
+        adapter.answers["010D"] = "7E803410D32\r\r>"
+        adapter.answers["21F0"] = "7EA0361F001\r\r>"
+        session.request("7E0", "010D")
         assertFalse("listed", session.request("7e2", "21F0").isPersonal)
     }
 
@@ -291,7 +335,9 @@ class ElmSessionTest {
         assertFalse("AA" in events.joinToString())
         assertTrue(ElmReply.HIDDEN in events.joinToString())
         assertEquals("a refusal says nothing", listOf("7E8037F2112"), session.request("7E0", "21F2").shownLines)
-        session.send("ATCAF1")
+        adapter.answers["010D"] = "7E803410D32\r\r>"
+        adapter.answers["21F2"] = "7EA037F2112\r\r>"
+        session.request("7E0", "010D")
         assertFalse("someone else's answer to the same request", session.request("7E2", "21F2").isPersonal)
     }
 

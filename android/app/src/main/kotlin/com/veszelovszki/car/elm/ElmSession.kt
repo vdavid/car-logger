@@ -55,7 +55,7 @@ data class ElmTimeouts(
 
 /** What the app learned about the adapter and has to remember for the next connection. */
 class AdapterQuirks {
-    /** How often it hung on spaces ahead of a command. */
+    /** How often in a row it hung on spaces ahead of a command. */
     @Volatile internal var spaceHangs = 0
 }
 
@@ -97,7 +97,10 @@ class ElmSession(
     /** Whether the car surely stands. The airbag computer gets asked only then, whoever asks. The poller knows. */
     @Volatile var isParked: () -> Boolean = { false }
 
-    /** Something personal was asked, maybe on the last connection, and no clean reply came since. So its rest may still come. */
+    /**
+     * Something personal was asked, maybe on the last connection, and no clean answer from the car came since. So its rest may still come.
+     * An `OK` or `NO DATA` says nothing about that: they're the adapter's own words.
+     */
     private var tainted = true
 
     /** The last prompt came without an empty line ahead of it, so it may not have been the end. */
@@ -138,7 +141,10 @@ class ElmSession(
                 if (isClosed) throw IOException("the adapter hung on spaces ahead of a command")
                 return false
             }
-            if (reply.lines.any { "ELM" in it }) return true
+            if (reply.lines.any { "ELM" in it }) {
+                quirks.spaceHangs = 0
+                return true
+            }
         }
         return false
     }
@@ -174,6 +180,7 @@ class ElmSession(
         checkQuestion("$header $hex", to, command)
         return lock.withLock {
             if (to != this.header) setUp(setHeader)
+            checkParked("$header $hex", to, command)
             // Only an answer from the right ECU proves that the header is still there: the adapter may have restarted by itself.
             exchange(command, to).also { reply -> if (!hasAnswer(reply, answerId(to))) this.header = null }
         }
@@ -190,13 +197,18 @@ class ElmSession(
         val command = gate(hex)
         checkQuestion("$header $hex", to, command)
         val restore = gate("ATAR")
-        return lock.withLock { undoing(listOf(restore)) { setups.forEach(::setUp); exchange(command, to) } }
+        return lock.withLock { undoing(listOf(restore)) { setups.forEach(::setUp); checkParked("$header $hex", to, command); exchange(command, to) } }
     }
 
     /** Beyond the gate, which doesn't know who gets asked. Without [to], or with 7DF, it's everyone, the airbag computer included. */
     private fun checkQuestion(label: String, to: String?, command: String) {
         if (command.startsWith("AT")) refuse(label, "only hex can go to an ECU")
         if (!mayAsk(command)) refuse(label, "the adapter can't take spaces, and without its first characters this could do harm")
+        checkParked(label, to, command)
+    }
+
+    /** Asked once more right before the question goes out: it may have waited for its turn, or for its setup, while the car set off. */
+    private fun checkParked(label: String, to: String?, command: String) {
         val reachesAirbags = to == AIRBAGS || (to == null || to == EVERYONE) && command.take(2) in setOf("21", "22")
         if (reachesAirbags && !isParked()) refuse(label, "the airbag computer gets asked only while the car is parked")
     }
@@ -423,8 +435,10 @@ class ElmSession(
         val (text, complete) = readAnswer(command, if (isAt) timeouts.atMs else timeouts.obdMs)
         val lines = parse(command, text)
         val asksPersonal = !isAt && isPersonal(command, to)
-        val isPersonal = asksPersonal || tainted && !(complete && isClean(command, to, lines))
-        tainted = isPersonal
+        val isClean = complete && isClean(command, to, lines)
+        val isPersonal = asksPersonal || tainted && !isClean
+        val isCarsAnswer = !isAt && isClean && lines.single() !in ElmReply.harmless
+        tainted = asksPersonal || tainted && !isCarsAnswer
         val reply = ElmReply(command, lines, !complete, (System.nanoTime() - start) / 1_000_000, isPersonal)
         onEvent(ElmEvent.Response(reply.copy(lines = reply.shownLines)))
 

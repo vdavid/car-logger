@@ -22,7 +22,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - 780, the airbag computer, gets asked only while the car is parked, over the debug server too, and so does 7DF with service 21 or 22, since that reaches everyone. `Poller` sets `ElmSession.isParked`.
 - An ECU outside 7E0–7E7 needs `ElmSession.requestFiltered`: by itself, an ELM327 may only hear 7E8–7EF. `REQ` doesn't set the filter, which makes it good for comparing.
 - Personal answers go to the store and nowhere else: `ElmReply.shownLines` is what logs, books, exceptions, and the debug server get. `SHOW REQ …` prints them anyway. Personal is all of service 09, whatever of 21 and 22 the catalog
-  doesn't list as harmless, and any reply after such a one until a clean one comes, since it could be a late rest.
+  doesn't list as harmless, and any reply after such a one until a clean answer from the car comes, since it could be a late rest.
 - `RAW` hex goes to the last `RAW ATSH` header, or 7DF. Any other `RAW AT` setup keeps the poller to the speed alone for a minute, then the adapter gets reset.
 
 ## Candidates, fault codes, and trips
@@ -68,7 +68,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 ## Passive capture
 
-`Capture` picks what to listen to. Standing: the body frames 0x600–0x63F every other time, 0x127 (gear), and a sweep over all other IDs that goes on where the last stop ended. Moving: road signs (0x488–0x48B) six times out of eight, lanes and collision warnings (0x410–0x413) once, and the last turn goes around the car ahead (0x2E6), body, gear, and the sweep. A listen costs the same either way. `Poller` runs it right after a good speed answer, parked or driving, so the speed stays fresh. `CaptureLog` keeps only changed bytes, at most 3 per ID and listen and 12 per minute, because of the counters.
+`Capture` picks what to listen to. Standing: the body frames 0x600–0x63F every other time, 0x127 (gear), and a sweep over all other IDs below 700 (above are the answers to our own questions) that goes on where the last stop ended. Moving: road signs (0x488–0x48B) six times out of eight, lanes and collision warnings (0x410–0x413) once, and the last turn goes around the car ahead (0x2E6), body, gear, and the sweep. A listen costs the same either way. `Poller` runs it right after a good speed answer, parked or driving, so the speed stays fresh. `CaptureLog` keeps only changed bytes, at most 3 per ID and listen and 12 per minute, because of the counters.
 
 - The sign frames most likely come once a second, so a 400 ms listen hears them 40% of the time. That's why they get so many turns: fewer, and a limit is old before it shows.
 - `Broadcasts` decodes the signs, lanes, and the car ahead. They aren't `listen` requests in the catalog, since `Poller` would then listen for each one by itself.
