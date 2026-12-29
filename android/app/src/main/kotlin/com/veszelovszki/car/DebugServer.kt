@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
 
 /**
  * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
- * `CANDIDATES` says how every untried request did so far. `REQX <2A|40> <hex>` asks the tire pressure or body ECU behind 750.
+ * `CANDIDATES` says how every untried request did so far. `REQX <sub-address> <hex>` asks an ECU behind 750 that the catalog has.
  *
  * Line protocol on loopback. Data lines start with `< ` (`STATUS` sends bare JSON), and every answer ends with a
  * line that is `OK` or starts with `ERR `. Any app on the phone can reach loopback, hence the token.

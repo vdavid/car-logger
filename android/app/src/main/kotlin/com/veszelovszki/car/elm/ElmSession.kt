@@ -47,6 +47,8 @@ class ElmSession(
     private val input: InputStream,
     private val output: OutputStream,
     private val timeouts: ElmTimeouts = ElmTimeouts(),
+    /** What the catalog has behind header 750. Nothing else there gets asked, also not over the debug server. */
+    private val subAddresses: Set<String> = emptySet(),
     private val onEvent: (ElmEvent) -> Unit = {},
 ) : Closeable {
     private val lock = ReentrantLock(true)
@@ -61,6 +63,9 @@ class ElmSession(
      * after a reset, a setup by hand, a time-out, or a request that its ECU didn't answer.
      */
     private var header: String? = null
+
+    /** What goes ahead of every hex request, once the adapter showed that it ignores it. [resync] says why. */
+    private var padding = PADDING
 
     /** Counts settings changed by hand since [initialize]. Not zero: the adapter isn't in its known state. */
     @Volatile var manualSetups = 0
@@ -78,10 +83,14 @@ class ElmSession(
         // If the adapter was busy, the first ATZ only interrupts it, hence the second try.
         var reset = send("ATZ")
         if (reset.lines.none { "ELM" in it }) reset = send("ATZ")
+        // Without a reset, a sub-address from the last session could still be on.
+        if (reset.lines.none { "ELM" in it }) throw IOException("ATZ answered ${reset.lines}, timed out: ${reset.timedOut}")
         for (command in listOf("ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0")) {
             val reply = send(command)
             if (!reply.isOk) throw IOException("$command answered ${reply.lines}, timed out: ${reply.timedOut}")
         }
+        padding = PADDING
+        if (exchange("ATI", padded = true).lines.none { "ELM" in it }) padding = ""
         manualSetups = 0
         reset.lines.lastOrNull() ?: "unknown"
     }
@@ -120,7 +129,6 @@ class ElmSession(
 
     private fun receiveFilter(header: String) = "ATCRA" + answerId(header)
 
-    /** A header of six digits has no such ID, so it never counts as known. */
     private fun answerId(header: String) = "%03X".format(header.toInt(16) + 8)
 
     private fun setUp(command: String) {
@@ -139,17 +147,16 @@ class ElmSession(
     }
 
     /**
-     * Asks an ECU that shares header 750 with others, by its [subAddress]. One step under the lock, and the adapter never
-     * keeps the sub-address: if that can't be confirmed, the session ends.
+     * Asks an ECU that shares header 750 with others, by its [subAddress], which has to be in the catalog. One step under the lock, and the
+     * adapter never keeps the sub-address: if that can't be confirmed, the session ends.
      */
     fun requestBehind750(subAddress: String, hex: String): ElmReply {
         val label = "REQX $subAddress $hex"
-        if (subAddress !in SUB_ADDRESSES) refuse(label, "the sub-address must be one of $SUB_ADDRESSES")
+        if (subAddress !in subAddresses) refuse(label, "the sub-address must be one that the catalog has")
         val command = gate(hex)
         if (command.startsWith("AT")) refuse(label, "only hex can go to an ECU")
-        // The sub-address takes one of the frame's bytes.
-        if (command.length > MAX_HEX_BEHIND_750) refuse(label, "longer than six bytes")
-        val setups = listOf("ATSH750", receiveFilter("750"), "ATFCSH750", "ATFCSD${subAddress}300000", "ATFCSM1").map(::gate)
+        if (!fitsBehind750(subAddress, command)) refuse(label, "behind 750 it's 21xx, or to 2A and 40 also 22xxxx")
+        val setups = listOf("ATSH750", receiveFilter("750"), "ATFCSH750", "ATFCSD${subAddress}300000", "ATFCSM1").map(::allowed)
         val address = allowed("ATCEA$subAddress")
         val restores = listOf(allowed("ATCEA"), gate("ATFCSM0"), gate("ATAR"), gate("ATSH7DF"))
         return lock.withLock { undoing(restores) { (setups + address).forEach(::setUp); exchange(command) } }
@@ -265,7 +272,8 @@ class ElmSession(
     private fun gate(raw: String): String {
         val command = allowed(raw)
         if (command == MONITOR) refuse(raw, "only listen() may use it")
-        if (command.startsWith("ATCEA")) refuse(raw, "only requestBehind750() may use it")
+        val isBehind750 = command.startsWith("ATCEA") || command == "ATSH750" || command.startsWith("ATFCSD") && !command.startsWith("ATFCSD30")
+        if (isBehind750) refuse(raw, "only requestBehind750() may use it")
         return command
     }
 
@@ -279,7 +287,7 @@ class ElmSession(
         throw CommandRefused(command, reason)
     }
 
-    private fun exchange(command: String): ElmReply {
+    private fun exchange(command: String, padded: Boolean = !command.startsWith("AT")): ElmReply {
         if (isClosed) throw IOException("adapter disconnected")
         val isAt = command.startsWith("AT")
         if (!isAt && !formattingConfirmed) refuse(command, "send ATCAF1 first, the adapter was reset")
@@ -290,7 +298,7 @@ class ElmSession(
         received.clear()
         onEvent(ElmEvent.Request(command))
         val start = System.nanoTime()
-        write(command + "\r")
+        write((if (padded) padding else "") + command + "\r")
         var (text, complete) = readUntilPrompt(if (isAt) timeouts.atMs else timeouts.obdMs)
         // David's adapter sometimes sends a second prompt late. Every real answer has text, so a bare prompt belongs to the
         // command before. Taken as an answer, it would shift every later answer by one.
@@ -315,9 +323,10 @@ class ElmSession(
     }
 
     /**
-     * A busy adapter treats the next character as an interrupt and swallows it, so `2101` could arrive as `101`:
-     * a different command that never passed the gate. A lone space interrupts it harmlessly (idle adapters ignore
-     * spaces). No prompt after that means its state is unknown, so the session ends.
+     * A busy adapter treats the next character as an interrupt and swallows it, so `2141` could arrive as `141`. That's a
+     * different command, which never passed the gate: an ELM327 takes the odd last digit for a number of answers, and service 14 clears fault
+     * codes. So nothing goes to a busy adapter, and as a second lock spaces go ahead of every hex request ([PADDING]), to be lost first.
+     * A lone space interrupts it harmlessly (idle adapters ignore spaces). No prompt after that means its state is unknown, so the session ends.
      */
     private fun resync() {
         if (isClosed) return
@@ -335,7 +344,10 @@ class ElmSession(
         }
     }
 
-    /** Returns the text and whether the prompt arrived. Throws if the connection drops. */
+    /**
+     * Returns the text and whether the prompt arrived. Only one after a line end counts, or with no text at all: a late one from the command
+     * before can land in the middle of an answer, while the adapter is still busy. Throws if the connection drops.
+     */
     private fun readUntilPrompt(timeoutMs: Long): Pair<String, Boolean> {
         val text = StringBuilder()
         val complete = readUntilPrompt(timeoutMs, text, onLine = null)
@@ -352,7 +364,8 @@ class ElmSession(
             val byte = received.poll(left, TimeUnit.NANOSECONDS) ?: return false
             when {
                 byte == END -> throw IOException("adapter disconnected")
-                byte == '>'.code -> return true
+                // A listening adapter may be cut off in the middle of a frame, and [monitor] checks for itself that it stopped.
+                byte == '>'.code -> if (onLine != null || pending.isEmpty() || pending.last() in "\r\n") return true
                 byte == 0 -> Unit // The ELM327 datasheet says to ignore stray NULs.
                 onLine != null && (byte == '\r'.code || byte == '\n'.code) -> {
                     onLine(pending.toString())
@@ -379,12 +392,19 @@ class ElmSession(
     }
 
     companion object {
-        /** Tire pressure and body. [CommandGate] says why there can't be others. */
-        val SUB_ADDRESSES = setOf("2A", "40")
+        private val SUB_ADDRESS = Regex("2A|[4-9A-F][0-9A-F]")
+        private val SHORT_READ = Regex("21[0-9A-F]{2}")
+        private val LONG_READ = Regex("22[0-9A-F]{4}")
+
+        /** The second lock behind 750: [CommandGate] says what else a request could turn into. */
+        fun fitsBehind750(subAddress: String, command: String) = SUB_ADDRESS.matches(subAddress) &&
+            (SHORT_READ.matches(command) || subAddress in setOf("2A", "40") && LONG_READ.matches(command))
+
+        /** Some more than the one character that an interrupted ELM327 swallows. It ignores spaces. */
+        private const val PADDING = "    "
 
         private const val END = -1
         private const val MONITOR = "ATMA"
-        private const val MAX_HEX_BEHIND_750 = 12
         private const val MAX_LISTEN_MS = 30_000L
         private const val MAX_STRAY_PROMPTS = 3
         private const val MAX_STOP_TRIES = 3

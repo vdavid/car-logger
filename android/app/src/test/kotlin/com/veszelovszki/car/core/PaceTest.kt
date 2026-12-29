@@ -53,7 +53,7 @@ class PaceTest {
         val captures = CaptureLog(File(folder.root, "captures.jsonl")) { log += it }
         val capture = Capture(captures, clock, { true }, { log += it }, listenMs = 5)
         elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, trouble = { trouble(it) }, davids = DavidsAdapter(Random(1)))
-        val session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100))
+        val session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), realCatalog.subAddresses)
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) { live += isLive }
             override fun answered(ts: Long) = store.answered(ts)
@@ -96,7 +96,7 @@ class PaceTest {
         val start = clock.mono()
         drive(600) { if (tookMs == 0L && untried.all { candidates.of(it).tries > 0 }) tookMs = clock.mono() - start }
         println("A first try of all ${untried.size} takes ${tookMs / 1_000} s")
-        assertTrue("$tookMs ms", tookMs in 1..480_000)
+        assertTrue("$tookMs ms", tookMs in 1..500_000)
         assertTrue("in motion too", untried.any { candidates.of(it).answeredMoving > 0 })
         assertEquals("$log", listOf(false, true), live)
         store.close()

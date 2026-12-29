@@ -62,13 +62,14 @@ const (
 	recordBytes = 9
 )
 
-// The tire pressure and body ECUs behind header 750. The app's gate allows no others.
-var subAddresses = []string{"2A", "40"}
-
 var (
 	headerPattern = regexp.MustCompile(`^7[0-9A-F]{2}$`)
 	keyPattern    = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
-	recordPattern = regexp.MustCompile(`^[0-9A-F]{4}$`)
+	// Behind header 750. The app's gate says why. 2A is tire pressure, 40 the body.
+	subAddressPattern = regexp.MustCompile(`^(2A|[4-9A-F][0-9A-F])$`)
+	shortReadPattern  = regexp.MustCompile(`^21[0-9A-F]{2}$`)
+	longReadPattern   = regexp.MustCompile(`^22[0-9A-F]{4}$`)
+	recordPattern     = regexp.MustCompile(`^[0-9A-F]{4}$`)
 	// The only services this car may ever be asked for. The app's gate says why 0604 and 0608 are out.
 	commandPattern = regexp.MustCompile(`^(01[0-9A-F]{2}|03|06([1-9A-F][0-9A-F]|0[0-35-79A-F])|07|09[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})$`)
 
@@ -127,8 +128,16 @@ func Validate(c *Catalog) []string {
 		where := r.Header + " " + r.Command
 		if r.SubAddress != "" {
 			where = r.Header + "/" + r.SubAddress + " " + r.Command
-			if r.Header != "750" || !slices.Contains(subAddresses, r.SubAddress) {
-				report(where, "sub_address is for header 750, and one of %v", subAddresses)
+			if r.Header != "750" {
+				report(where, "sub_address is for header 750, and only for it")
+			}
+			if !subAddressPattern.MatchString(r.SubAddress) {
+				report(where, "sub_address is 2A, or 40 to FF")
+			}
+			if r.SubAddress != "2A" && r.SubAddress != "40" && !shortReadPattern.MatchString(r.Command) {
+				report(where, "takes only 21xx here")
+			} else if !shortReadPattern.MatchString(r.Command) && !longReadPattern.MatchString(r.Command) {
+				report(where, "takes only 21xx or 22xxxx here")
 			}
 		} else if r.Header == "750" {
 			report(where, "header 750 needs a sub_address")

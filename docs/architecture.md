@@ -13,7 +13,7 @@ The Android foreground service is the core. It works with the screen off, with n
 `{ "version": 1, "requests": [ Request ] }`. One request can yield several signals.
 
 - `Request`: `header` (`"7E0"`), `command` (`"2128"`), `tier`, `status`, `source` (where the definition came from), `signals`.
-- `sub_address` (`"2A"` tire pressure, `"40"` body, nothing else) picks an ECU behind header `750`, and is required there. Every frame of the
+- `sub_address` (`"2A"` is tire pressure, `"40"` the body) picks an ECU behind header `750`, and is required there. It's 2A or from 40 up, and only `2A` and `40` take more than `21xx`. Every frame of the
   answer starts with it. The app and the validator both check it.
 - A request with `listen` (`"620"`, a CAN ID) in place of `header` and `command` waits for a frame the car broadcasts by itself. The adapter
   sends nothing. Bit offsets count from the frame's first data byte.

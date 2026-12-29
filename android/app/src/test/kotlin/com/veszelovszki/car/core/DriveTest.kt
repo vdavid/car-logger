@@ -105,7 +105,7 @@ class DriveTest {
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
         elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, setups, keepsFilters = keepsFilters)
-        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100))
+        session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses)
         try {
             session.initialize()
             onSession()
@@ -360,7 +360,8 @@ class DriveTest {
             assertTrue(stored.any { it.second == "tire_pressures_raw" })
             val fuel = candidates.of(realCatalog.requests.first { "$it" == "7C0 2129" })
             assertEquals("two refusals are enough: $fuel", Verdict.refused to 2, fuel.verdict to fuel.refused)
-            assertEquals(fuel.tries, elm.sent.count { it == "7C0" to "2129" })
+            // A miss right among others says nothing about the request, so it may be asked once more than the books say.
+            assertTrue("$fuel", elm.sent.count { it == "7C0" to "2129" } - fuel.tries in 0..1)
             assertEquals("", elm.filter)
             store.close()
         }

@@ -15,8 +15,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /** Answers each CR-terminated command from [script]. Unknown ones get `OK`, a null answer means silence. */
-private class FakeAdapter(private val script: Map<String, String?> = emptyMap(), private val onSpace: String? = null) {
+private class FakeAdapter(
+    private val script: Map<String, String?> = emptyMap(),
+    /** The answer to a space that a time-out sends. */
+    private val onSpace: String? = null,
+    /** The answer to anything with spaces ahead of it. */
+    private val spaced: String? = null,
+) {
+    /** Without the spaces ahead of it, as an ELM327 sees it. */
     val sent = CopyOnWriteArrayList<String>()
+    val typed = CopyOnWriteArrayList<String>()
     private val bytes = LinkedBlockingQueue<Int>()
     private val command = StringBuilder()
     @Volatile var onCommand: (String) -> Unit = {}
@@ -35,17 +43,23 @@ private class FakeAdapter(private val script: Map<String, String?> = emptyMap(),
     }
 
     val output = object : OutputStream() {
-        override fun write(b: Int) {
-            if (b == ' '.code) {
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (String(b, off, len) == " ") {
                 sent += " "
                 onSpace?.let(::push)
-            } else if (b != '\r'.code) {
+            } else super.write(b, off, len)
+        }
+
+        override fun write(b: Int) {
+            if (b != '\r'.code) {
                 command.append(b.toChar())
             } else {
-                val line = command.toString().also { command.clear() }
+                val text = command.toString().also { command.clear() }
+                val line = text.trimStart()
+                typed += text
                 sent += line
                 onCommand(line)
-                val answer = if (line in script) script[line] else "OK\r\r>"
+                val answer = if (spaced != null && text != line) spaced else if (line in script) script[line] else "OK\r\r>"
                 answer?.let(::push)
             }
         }
@@ -56,18 +70,63 @@ class ElmSessionTest {
     private val quick = ElmTimeouts(atMs = 300, obdMs = 300, resyncMs = 300, strayMs = 100)
 
     private fun session(adapter: FakeAdapter, events: MutableList<ElmEvent> = mutableListOf()) =
-        ElmSession(adapter.input, adapter.output, quick) { synchronized(events) { events += it } }
+        ElmSession(adapter.input, adapter.output, quick, subAddresses = setOf("2A", "40", "C3")) { synchronized(events) { events += it } }
 
     private fun ready(adapter: FakeAdapter) = session(adapter).also { it.send("ATCAF1") }
 
     @Test fun `initializes in order and identifies the adapter`() {
         val adapter = FakeAdapter(mapOf("ATZ" to "ATZ\r\r\rELM327 v1.5\r\r>", "ATE0" to "ATE0\rOK\r\r>"))
         assertEquals("ELM327 v1.5", session(adapter).initialize())
-        assertEquals(listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0"), adapter.sent)
+        assertEquals(listOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0", "ATI"), adapter.sent)
+    }
+
+    @Test fun `init fails when the reset isn't confirmed, since the old settings may still be on`() {
+        for (answer in listOf("OK\r\r>", "?\r\r>", "STOPPED\r\r>")) {
+            val adapter = FakeAdapter(mapOf("ATZ" to answer))
+            assertThrows(IOException::class.java) { session(adapter).initialize() }
+            assertEquals(listOf("ATZ", "ATZ"), adapter.sent)
+        }
+    }
+
+    @Test fun `spaces go ahead of every hex request, unless the adapter can't take them`() {
+        val reset = "ELM327 v1.5\r\r>"
+        val adapter = FakeAdapter(mapOf("ATZ" to reset, "ATI" to reset, "0100" to "7E8064100BE3FA813\r\r>"))
+        val session = session(adapter).also { it.initialize() }
+        session.request("7E0", "0100")
+        assertEquals("    0100", adapter.typed.last())
+        assertEquals("ATSH7E0", adapter.typed.dropLast(1).last())
+
+        val picky = FakeAdapter(mapOf("ATZ" to reset), spaced = "?\r\r>")
+        session(picky).also { it.initialize() }.request("7E0", "0100")
+        assertEquals("0100", picky.typed.last())
+    }
+
+    @Test fun `an echo with the spaces in it goes away too`() {
+        val adapter = FakeAdapter(mapOf("0100" to "    0100\r7E8064100BE3FA813\r\r>"))
+        assertEquals(listOf("7E8064100BE3FA813"), ready(adapter).send("0100").lines)
+    }
+
+    @Test fun `a prompt in the middle of a line doesn't end the answer`() {
+        for (answer in listOf("7E803410>D32\r\r>", ">7E803410D32\r\r>", "7E803410D32>\r\r>", "SEARCHING...>7E803410D32\r\r>")) {
+            val session = ready(FakeAdapter(mapOf("010D" to answer)))
+            assertEquals(answer, listOf("7E803410D32"), session.send("010D").lines)
+        }
+        // Cut off for good: that's a time-out, and never a short answer.
+        assertTrue(ready(FakeAdapter(mapOf("010D" to "7E803410>"), onSpace = "STOPPED\r\r>")).send("010D").timedOut)
+    }
+
+    @Test fun `header 750 needs a sub-address, everywhere`() {
+        val adapter = FakeAdapter()
+        val session = ready(adapter)
+        for (ask in listOf<() -> Any>(
+            { session.request("750", "0104") }, { session.requestFiltered("750", "2101") }, { session.send("ATSH750") }, { session.send("at sh 750") },
+            { session.send("ATFCSD40300000") }, { session.request("2E4", "0100") }, { session.request("DA10F1", "0100") },
+        )) assertThrows(CommandRefused::class.java) { ask() }
+        assertEquals(listOf("ATCAF1"), adapter.sent)
     }
 
     @Test fun `init fails when a setting isn't confirmed`() {
-        val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r>", "ATCAF1" to "?\r\r>"))
+        val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>", "ATCAF1" to "?\r\r>"))
         assertThrows(IOException::class.java) { session(adapter).initialize() }
     }
 
@@ -188,7 +247,7 @@ class ElmSessionTest {
             Thread.sleep(1)
             inFlight.set(false)
         }
-        val headers = listOf("7E0", "7E2", "7C0", "750")
+        val headers = listOf("7E0", "7E2", "7C0", "7B0")
         headers.map { header ->
             thread { repeat(10) { session.request(header, "21" + header.takeLast(2)) } }
         }.forEach { it.join() }
@@ -351,19 +410,31 @@ class ElmSessionTest {
         assertEquals(behind750, adapter.sent.drop(1))
         session.requestBehind750("40", "2101")
         assertTrue("ATCEA40" in adapter.sent && "ATFCSD40300000" in adapter.sent)
+        val before = adapter.sent.size
+        session.requestBehind750("C3", "21F0")
+        assertEquals(behind750.map { it.replace("2A", "C3").replace("2101", "21F0") }, adapter.sent.drop(before))
+        session.requestBehind750("40", "22F0AA")
         assertFalse(session.isClosed)
     }
 
     @Test fun `behind 750, everything else is refused before a byte goes out`() {
         val adapter = FakeAdapter()
         val session = ready(adapter)
-        for (subAddress in listOf("", "01", "04", "2a", "2B", "7E0", "2A\r04")) {
+        for (subAddress in listOf("", "01", "04", "2a", "2B", "7E0", "2A\r04", "4", "C", "C3 ", "0xC3")) {
             assertThrows(CommandRefused::class.java) { session.requestBehind750(subAddress, "2101") }
         }
-        for (hex in listOf("04", "3000", "3B01", "1101", "ATRV", "ATMA", "", "22010203040506")) {
-            assertThrows(CommandRefused::class.java) { session.requestBehind750("2A", hex) }
+        assertThrows("fits, but the catalog doesn't have it", CommandRefused::class.java) { session.requestBehind750("C4", "21F0") }
+        val odd = ElmSession(adapter.input, adapter.output, quick, subAddresses = setOf("04", "1F", "2B", "3A"))
+        for (subAddress in listOf("04", "1F", "2B", "3A")) {
+            assertThrows("in the catalog, but doesn't fit", CommandRefused::class.java) { odd.requestBehind750(subAddress, "21F0") }
         }
-        for (raw in listOf("ATCEA", "ATCEA2A", "ATCEA40", "at cea 2a", "ATCEA01")) {
+        for (hex in listOf("04", "3000", "3B01", "1101", "ATRV", "ATMA", "", "22010203040506", "21", "210102", "2201", "0104", "010C", "03", "0600", "07", "0902")) {
+            for (subAddress in listOf("2A", "40", "C3")) {
+                assertThrows("$subAddress $hex", CommandRefused::class.java) { session.requestBehind750(subAddress, hex) }
+            }
+        }
+        assertThrows("three bytes are for 2A and 40", CommandRefused::class.java) { session.requestBehind750("C3", "22F190") }
+        for (raw in listOf("ATCEA", "ATCEA2A", "ATCEA40", "ATCEAC3", "at cea 2a", "ATCEA01")) {
             assertThrows(CommandRefused::class.java) { session.send(raw) }
             assertThrows(CommandRefused::class.java) { session.request("7E0", raw) }
         }

@@ -3,6 +3,7 @@ package com.veszelovszki.car.core
 import com.veszelovszki.car.elm.HeardLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -137,6 +138,26 @@ class DecoderTest {
         val lines = listOf(line("6201122"), line("6203344"), line("6215566"), line("62077", true), line("62088", false))
         assertEquals(0x77, Decoder.broadcast("620", lines)!![0].toInt())
         assertNull(Decoder.broadcast("620", listOf(line("STOPPED"), line("6200", true))))
+    }
+
+    @Test fun `the catalog refuses a sub-address that doesn't fit, and what it may not be asked`() {
+        fun parse(subAddress: String, command: String) = Catalog.parse(
+            File("../../catalog/signals.json").readText().replaceFirst(
+                "\"requests\": [",
+                """"requests": [{"header": "750", "sub_address": "$subAddress", "command": "$command", "tier": "once", "status": "candidate",
+                    "source": "made up", "signals": [{"key": "raw_made_up", "name": "Made up", "raw": true}]},""",
+            ),
+        )
+        for (value in 0..0xFF) {
+            val subAddress = "%02X".format(value)
+            if (value < 0x40 && value != 0x2A) assertThrows(subAddress, IllegalArgumentException::class.java) { parse(subAddress, "21F0") }
+            else assertTrue(subAddress in parse(subAddress, "21F0").subAddresses)
+        }
+        for (bad in listOf("", "4", "c3", "C30", "2A ")) assertThrows(bad, IllegalArgumentException::class.java) { parse(bad, "21F0") }
+        for ((subAddress, command) in listOf("C3" to "22F0AA", "C3" to "0100", "40" to "0104", "2A" to "03")) {
+            assertThrows("$subAddress $command", IllegalArgumentException::class.java) { parse(subAddress, command) }
+        }
+        parse("40", "22F0AA")
     }
 
     @Test fun `the catalog refuses what the app may never send`() {

@@ -7,13 +7,15 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - A new `versionName` needs notes at the top of `../ui/src/notes.json`, for the Software page. `pnpm test` in `ui/` fails without them.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
-- Talk to a running app with `scripts/car.sh` (over SSH to the phone, or `CAR_PHONE=adb` over USB): `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <2A|40> <hex>` (the tire pressure or body ECU behind 750), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
+- Talk to a running app with `scripts/car.sh` (over SSH to the phone, or `CAR_PHONE=adb` over USB): `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <sub-address> <hex>` (an ECU behind 750 that the catalog has), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
 
 ## Safety
 
 - `CommandGate` sees every command. Loosening it is the owner's decision.
 - `ATMA` only works through `ElmSession.listen`, which ends the session if the adapter doesn't confirm it stopped.
-- `ATCEA` only works through `ElmSession.requestBehind750`, with 2A or 40 and nothing else. `CommandGate` says why another value could clear fault codes.
+- `ATCEA` only works through `ElmSession.requestBehind750`, with 2A or 40 to FF, and only for what the catalog has. It sends `21xx`, or to 2A and 40 also `22xxxx`. `CommandGate` says why anything else
+  could clear fault codes. Header 750 without a sub-address is refused everywhere, for the same reason.
+- A prompt counts only after a line end, and four spaces go ahead of every hex request (`ElmSession.resync` says why). `initialize` checks that the adapter takes them, and does without if not.
 - An ECU outside 7E0–7E7 needs `ElmSession.requestFiltered`: by itself, an ELM327 may only hear 7E8–7EF. `REQ` doesn't set the filter, which makes it good for comparing.
 - `RAW` hex goes to the last `RAW ATSH` header, or 7DF. Any other `RAW AT` setup keeps the poller to the speed alone for a minute, then the adapter gets reset.
 

@@ -48,7 +48,7 @@ class CommandGateTest {
 
     @Test fun `allows the AT commands we need`() = listOf(
         "ATZ", "ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0", "ATSP6", "ATDPN", "ATRV", "ATI", "AT@1", "ATST64",
-        "ATAT1", "ATSH7C0", "ATSHDA10F1", "ATCRA", "ATCRA7C8", "ATCF7C8", "ATCM7FF", "ATFCSH7C0", "ATFCSD300000",
+        "ATAT1", "ATSH7C0", "ATSH7DF", "ATCRA", "ATCRA7C8", "ATCF7C8", "ATCM7FF", "ATFCSH7C0", "ATFCSD300000",
         "ATFCSM1", "ATMA", "ATCSM1",
     ).forEach { allowed(it) }
 
@@ -57,11 +57,24 @@ class CommandGateTest {
         "ATSPC", "ATCSM0", "ATCSM", "ATCSM2", "ATMA04", "ATMR04", "ATMT04", "ATBI", "ATCEA04", "ATSH", "ATSH7E", "ATZ04", "ATRTR", "ATE1", "ATAL", "ATCRA7C80",
     ).forEach(::refused)
 
-    @Test fun `allows two sub-addresses, and no other`() {
-        listOf("ATCEA", "ATCEA2A", "ATCEA40", "ATFCSD2A300000", "ATFCSD40300000").forEach { allowed(it) }
-        for (value in (0..0xFF) - setOf(0x2A, 0x40)) refused("ATCEA%02X".format(value))
-        for (value in (0..0xFF) - setOf(0x2A, 0x40, 0x30)) refused("ATFCSD%02X300000".format(value))
-        listOf("ATCEA2", "ATCEA2A04", "ATCEA402A", "ATFCSD2A", "ATFCSD2A3000", "ATFCSD2A300001", "ATFCSD2A30000004", "ATFCSD2A040000")
+    @Test fun `a sub-address can't look like a frame type, apart from 2A`() {
+        allowed("ATCEA")
+        for (value in 0..0xFF) {
+            val hex = "%02X".format(value)
+            val fits = value >= 0x40 || value == 0x2A
+            if (fits) allowed("ATCEA$hex") else refused("ATCEA$hex")
+            // 30 is the plain flow control frame, for ECUs with a header of their own.
+            if (fits) allowed("ATFCSD${hex}300000") else if (value != 0x30) refused("ATFCSD${hex}300000")
+        }
+        listOf("ATCEA4", "ATCEA4004", "ATCEA402A", "ATFCSD40", "ATFCSD4030", "ATFCSD403000", "ATFCSD40300001", "ATFCSD4030000004", "ATFCSD40040000", "ATFCSD40013000")
             .forEach(::refused)
     }
+
+    @Test fun `only headers of diagnostics, and none of 29 bits`() {
+        for (id in 0..0x7FF) "%03X".format(id).let { if (id >= 0x700) allowed("ATSH$it") else refused("ATSH$it") }
+        listOf("ATSHDA10F1", "ATSH18DA10F1", "ATCP18", "ATFCSH2E4", "ATFCSHDA10F1", "ATFCSH18DA10F1").forEach(::refused)
+    }
+
+    @Test fun `three bytes are the most that any request has`() =
+        listOf("010C0D05", "21010203", "22F190F1", "0201000000", "09020304050607").forEach(::refused)
 }

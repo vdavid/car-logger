@@ -64,6 +64,9 @@ data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals
 data class Catalog(val requests: List<Request>) {
     val speed = requests.single { it.isSpeed }
 
+    /** Who the app may ask behind header 750. */
+    val subAddresses = requests.mapNotNullTo(HashSet()) { (it.ask as? Ask.Query)?.subAddress }
+
     companion object {
         private val header = Regex("7[0-9A-F]{2}")
         private val canId = Regex("[0-9A-F]{3}")
@@ -93,7 +96,7 @@ data class Catalog(val requests: List<Request>) {
                 Ask.Query(json.getString("header"), json.getString("command"), subAddress).also {
                     require(header.matches(it.header)) { "bad header ${it.header}" }
                     require((it.header == "750") == (subAddress != null)) { "750, and only that, needs a sub-address" }
-                    require(subAddress == null || subAddress in ElmSession.SUB_ADDRESSES) { "bad sub-address $subAddress" }
+                    require(subAddress == null || ElmSession.fitsBehind750(subAddress, it.command)) { "$subAddress ${it.command} can't go behind 750" }
                     require(!it.command.startsWith("AT") && CommandGate.check(it.command) == GateResult.Allowed(it.command)) {
                         "the gate refuses ${it.command}"
                     }
