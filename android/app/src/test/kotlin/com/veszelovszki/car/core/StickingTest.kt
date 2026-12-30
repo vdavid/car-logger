@@ -112,9 +112,9 @@ class StickingTest {
             if (live == listOf(false, true)) unbroken++
         }
         println("RATE sticking: ${speeds / SEEDS} speeds, $short without a long gap, $unbroken unbroken, $blameless without blame, of $SEEDS")
-        // Of 40 drives, 0.12.0 got 430 speeds, 19, 23, and 34 here, and the limits were 410, 13, 17, and 29. So few drives leave a lot to luck, so it's 160 now, with the same limits times four, but 60 for the drives without a long gap.
-        // 0.13.0 got 433, 78, 90, and 133 of these, and 0.14.0 got 426, 66, 90, and 130.
-        assertTrue("${speeds / SEEDS} speeds, $short, $unbroken, $blameless", speeds / SEEDS >= 410 && short >= 60 && unbroken >= 4 * 17 && blameless >= 4 * 29)
+        // The limits are what 0.12.0 got in 40 drives, less some luck: 410 speeds, and 17 and 29 of 40. For the drives without a long gap it's 60 of 160, up from 52.
+        // It's 640 drives, since 160 still leave that to luck: 0.14.0 got 58 of the first 160, and 249 of all 640. 0.13.0 got 78 of 160.
+        assertTrue("${speeds / SEEDS} speeds, $short, $unbroken, $blameless", speeds / SEEDS >= 410 && short >= 4 * 60 && unbroken >= 16 * 17 && blameless >= 16 * 29)
     }
 
     /** What makes it deaf and what helps are guesses, so whichever is true, the app has to find a way. */
@@ -325,6 +325,6 @@ class StickingTest {
     }
 
     private companion object {
-        const val SEEDS = 160
+        const val SEEDS = 640
     }
 }
