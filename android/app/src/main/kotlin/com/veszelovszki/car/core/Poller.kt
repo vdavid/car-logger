@@ -753,7 +753,8 @@ class Poller(
             val first = schedules.getValue(requests.first())
             lastEcu = ecu(requests.last())
             val steady = steady()
-            for (request in requests) if (request !in steady && !request.isSpeed) (if (request.isCandidate) spare else background).spend(took / requests.size)
+            // What [Discovery] asks is nobody's share, or minutes of it would keep the candidates waiting for an hour.
+            if (discovery?.isOn != true) for (request in requests) if (request !in steady && !request.isSpeed) (if (request.isCandidate) spare else background).spend(took / requests.size)
             if (requests.size == 1) {
                 first.costMs = learned(first.costMs, took)
                 first.usualMs += (took - first.usualMs) / 4

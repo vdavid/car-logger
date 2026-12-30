@@ -32,6 +32,7 @@ class DiscoveryTest {
     private var speed = 0
     private var isOpen = false
     private var isGone = false
+    private var screen = emptyMap<String, Long>()
 
     /** Only it stays silent. */
     private val mute = "750/40 21F9"
@@ -74,7 +75,7 @@ class DiscoveryTest {
         }
         try {
             session.initialize()
-            Poller(session, catalog, clock, events, discovery = discovery).run({ look(); clock.mono() >= end }, { true })
+            Poller(session, catalog, clock, events, showing = { screen }, discovery = discovery).run({ look(); clock.mono() >= end }, { true })
         } finally {
             session.close()
             elm.disconnect()
@@ -142,7 +143,7 @@ class DiscoveryTest {
         var from = 0
         var to = 0
         drive(100) {
-            if (stood() < 65_000) from = elm.asked.size
+            if (marks().isEmpty()) from = elm.asked.size
             to = elm.asked.size
             go()
         }
@@ -206,6 +207,48 @@ class DiscoveryTest {
         }
         assertTrue(elm.asked.drop(left).filter { "AT" !in it }.toSet().size > 10)
         assertEquals("left", discovery.state()["ended"])
+    }
+
+    /** With a screen that wants a lot, and others behind 750 that are due and would share the setup. */
+    @Test fun theOpenScreenAndSharedSetupsDontGetIn() {
+        screen = mapOf("rpm" to 1_000L, "hv_current_a" to 1_000L, "coolant_c" to 2_000L, "tire_pressures_raw" to 2_000L)
+        val go = go("door") { isOpen = it == 0 }
+        var from = 0
+        var to = 0
+        var after = 0
+        drive(130) {
+            if (marks().isEmpty()) from = elm.asked.size
+            if (discovery.isOn) to = elm.asked.size
+            go()
+            if (stood() >= 90_000 && discovery.isOn) discovery.leave()
+            if (stood() < 95_000) after = elm.asked.size
+        }
+        fun questions(names: List<String>) = names.filter { "AT" !in it }.toSet()
+        // The speed may bring the rpm along in the same question.
+        assertEquals(setOf("750/40 21F1"), questions(elm.asked.subList(from, to)).filterNot { it.startsWith("7E0 010D") }.toSet())
+        assertTrue(questions(elm.asked.drop(after)).containsAll(setOf("7E2 218A", "7E0 0105")))
+    }
+
+    /** Ten minutes of it, and then the same questions go out as if it had never been on, the untried and rare ones too. */
+    @Test fun normalPollingComesBackWithAllItsShares() {
+        fun questionsAfter(isUsed: Boolean): Map<Boolean, Int> {
+            File(folder.root, "samples.db").delete()
+            var from = 0
+            drive(900) {
+                if (isUsed && stood() >= 65_000 && marks().isEmpty()) {
+                    discovery.start()
+                    discovery.choose("mirrors", "", 2, 3_000, true)
+                }
+                if (stood() >= 665_000 && discovery.isOn) discovery.leave()
+                if (stood() < 670_000) from = elm.asked.size
+            }
+            val byName = catalog.requests.associateBy { "$it" }
+            return elm.asked.drop(from).mapNotNull(byName::get).groupingBy { it.isCandidate }.eachCount()
+        }
+        val usual = questionsAfter(isUsed = false)
+        val back = questionsAfter(isUsed = true)
+        println("In the next 230 s, candidates and others: $back, without the mode $usual")
+        for (isCandidate in listOf(true, false)) assertTrue("$back, usually $usual", back.getValue(isCandidate) >= usual.getValue(isCandidate) * 0.8)
     }
 
     @Test fun twentyMinutesWithoutATapEndIt() {
@@ -289,12 +332,18 @@ class DiscoveryTest {
         assertEquals("an item without any request", root.length(), plan.known.size)
         for (id in plan.known) assertEquals(id, root.getJSONArray(id).length(), plan.requests(id, false).size)
         assertTrue(plan.known.all { plan.requests(it, false).size in 1..6 })
+        val windows = plan.known.filter { it.startsWith("window-") }
+        assertEquals(4, windows.size)
+        assertEquals("each window has an ECU of its own", 4, windows.map { id -> plan.requests(id, false).map { "$it".substringBeforeLast(' ') }.toSet().single() }.toSet().size)
         val rows = mutableListOf<String>()
         for ((id, isWide) in plan.known.map { it to false } + listOf("mirrors", "defrost-rear", "seat-passenger", "window-lock").map { it to true }) {
             File(folder.root, "samples.db").delete()
             val go = go(id, isWide = isWide)
             drive(if (isWide) 400 else 110) { go() }
             assertEquals("$id ${marks()}", "finished", marks().last())
+            val chosen = lines.map(::JSONObject).first { it.optString("phase") == "chosen" }
+            assertEquals(id, isWide, chosen.getBoolean("wide"))
+            assertEquals(id, plan.requests(id, isWide).map { "$it" }, chosen.getJSONArray("requests").let { all -> List(all.length(), all::getString) })
             val times = times()
             rows += "$id${if (isWide) " (wide)" else ""}: ${plan.requests(id, isWide).size} requests, ready ${times[0] / 100 / 10.0} s, steps ${times.drop(1).map { it / 100 / 10.0 }} s"
         }
