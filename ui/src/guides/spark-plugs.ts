@@ -102,7 +102,7 @@ export default {
 					id: 'arms-off',
 					do: 'Pry the caps off the wiper arms, undo the nuts, and lift the arms off.',
 					detail:
-						'One nut on the driver’s side, two on the other. Wrap the screwdriver’s tip in tape.',
+						'One nut on each arm. (The American car has two on the other side.) Wrap the screwdriver’s tip in tape.',
 					view: {
 						camera: 'bay',
 						open: ['hood'],
@@ -132,7 +132,7 @@ export default {
 				},
 				{
 					id: 'motor-off',
-					do: 'Unplug the wiper motor, undo its 4 bolts, and slide it out of its rubber mount.',
+					do: 'Unplug the wiper motor, undo its bolts, and slide it out of its rubber mount. The European parts list has 2 bolts, the American manual 4.',
 					view: {
 						camera: 'bay',
 						open: ['hood'],
@@ -172,7 +172,7 @@ export default {
 				},
 				{
 					id: 'tray-off',
-					do: 'Undo the metal tray’s 9 bolts, and lift it out.',
+					do: 'Undo the metal tray’s bolts, and lift it out. The European parts list has 8, the American manual 9.',
 					view: {
 						camera: 'bay',
 						open: ['hood'],
@@ -306,7 +306,7 @@ export default {
 				{
 					id: 'tray-on',
 					do: 'Bolt the metal tray back in. Bend the air guide and the seal back into their claws, and clip the cables on.',
-					torque: { nm: 12, what: 'Tray, 9 bolts' },
+					torque: { nm: 12, what: 'Tray bolts' },
 					view: {
 						camera: 'bay',
 						open: ['hood'],
@@ -333,7 +333,7 @@ export default {
 				{
 					id: 'motor-on',
 					do: 'Push the wiper motor into its rubber mount, bolt it down, and plug it in.',
-					torque: { nm: 5.5, what: 'Wiper motor, 4 bolts. That’s barely more than snug' },
+					torque: { nm: 5.5, what: 'Wiper motor bolts. That’s barely more than snug' },
 					view: {
 						camera: 'bay',
 						open: ['hood'],
