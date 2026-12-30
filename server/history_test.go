@@ -145,3 +145,51 @@ func TestBefore(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// An upload that commits right after a request took its view of the database must still be in the next answer.
+func TestHistoryNeverKeepsWhatAnUploadChangedMeanwhile(t *testing.T) {
+	ts := newTestServer(t)
+	ts.mustPost(deviceA, num(1, baseTS, "battery_12v", 14.6))
+	ts.store.history.onSnapshot = func() {
+		ts.store.history.onSnapshot = nil
+		ts.mustPost(deviceA, num(2, baseTS+1000, "battery_12v", 14.5))
+	}
+	for i, want := range []int64{1, 2, 2} {
+		h, err := ts.store.driveHistory(t.Context(), deviceA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Through != want || h.Drives[0].V12.N != want {
+			t.Errorf("request %d: through %d with %d readings, want %d of both", i, h.Through, h.Drives[0].V12.N, want)
+		}
+	}
+}
+
+// Whatever the timing, what an answer says it has is in it.
+func TestHistoryUnderUploads(t *testing.T) {
+	ts := newTestServer(t)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range int64(400) {
+			if _, err := ts.store.ingest(t.Context(), deviceA, []sample{num(i+1, baseTS+i, "battery_12v", 14.6)}); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		h, err := ts.store.driveHistory(t.Context(), deviceA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Through > 0 && h.Drives[0].V12.N != h.Through {
+			t.Fatalf("through %d with %d readings", h.Through, h.Drives[0].V12.N)
+		}
+	}
+}

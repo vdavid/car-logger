@@ -42,8 +42,8 @@ type access int
 const (
 	accessWrite access = iota
 	accessRead
-	// accessEither also lets the phone in, whose token otherwise only writes. Only for sums: never raw samples, the odometer, or anything
-	// that tells where the car was.
+	// accessEither also lets the phone in, whose token otherwise only writes. David decided that the phone may read all of the car's data
+	// (AGENTS.md). Still, it's only what its pages use, so a route gets this when a page needs it.
 	accessEither
 	accessOpen
 )

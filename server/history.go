@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -332,56 +333,63 @@ type historyCache struct {
 	// One request at a time, so a record is never newer than the request's own view of the database.
 	building sync.Mutex
 	mu       sync.Mutex
-	// changes counts the uploads to a drive.
-	changes map[int64]int64
-	drives  map[int64]cachedDrive
+	uploads  map[int64]uploadCount
+	// drives is only for whoever holds building.
+	drives map[int64]cachedDrive
+	// onSnapshot is for tests: it runs once a request has its view of the database.
+	onSnapshot func()
 }
 
+// uploadCount counts the uploads that touched a drive, from before their commit, and those that aren't through with it.
+type uploadCount struct{ begun, running int64 }
+
 type cachedDrive struct {
-	changes int64
+	begun   int64
 	history driveHistory
 }
 
-// changed is called before and after an upload's commit. Before, so a request that sees the new samples never trusts an old record.
-// After, so a record that was made in between, without them, doesn't stay.
-func (c *historyCache) changed(trips map[string]*tripSpan) {
+// begin is called before an upload's commit, and what it returns after it.
+func (c *historyCache) begin(trips map[string]*tripSpan) (end func()) {
+	c.count(trips, uploadCount{1, 1})
+	return func() { c.count(trips, uploadCount{0, -1}) }
+}
+
+func (c *historyCache) count(trips map[string]*tripSpan, by uploadCount) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.changes == nil {
-		c.changes = map[int64]int64{}
+	if c.uploads == nil {
+		c.uploads = map[int64]uploadCount{}
 	}
 	for _, t := range trips {
-		c.changes[t.id]++
+		n := c.uploads[t.id]
+		c.uploads[t.id] = uploadCount{n.begun + by.begun, n.running + by.running}
 	}
 }
 
-func (c *historyCache) get(trip int64) (driveHistory, int64, bool) {
+func (c *historyCache) counts() map[int64]uploadCount {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	now := c.changes[trip]
-	cached, ok := c.drives[trip]
-	return cached.history, now, ok && cached.changes == now
-}
-
-func (c *historyCache) put(trip int64, d cachedDrive) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.drives == nil {
-		c.drives = map[int64]cachedDrive{}
-	}
-	c.drives[trip] = d
+	return maps.Clone(c.uploads)
 }
 
 func (s *store) driveHistory(ctx context.Context, device string) (history, error) {
 	s.history.building.Lock()
 	defer s.history.building.Unlock()
 	h := history{Drives: []driveHistory{}, Adapter: [][]*int64{}}
+	// What a record made from this request's view surely has: every upload that ended before the view, so counted before it. A record
+	// is kept under that count only, and never while an upload was running.
+	before := s.history.counts()
 	err := s.readTx(ctx, func(tx *sql.Tx) error {
 		var through sql.NullInt64
 		if err := tx.QueryRowContext(ctx, sqlThrough, device).Scan(&through); err != nil {
 			return err
 		}
 		h.Through = through.Int64
+		if s.history.onSnapshot != nil {
+			s.history.onSnapshot()
+		}
+		// What this view may have: every upload that began before it, so counted after it. An old record has to match that.
+		after := s.history.counts()
 		trips, err := queryAll(ctx, tx, sqlDrives, func(rows *sql.Rows) (t struct {
 			id, from, to int64
 			uuid         string
@@ -392,8 +400,9 @@ func (s *store) driveHistory(ctx context.Context, device string) (history, error
 			return err
 		}
 		for i, t := range trips {
-			d, changes, ok := s.history.get(t.id)
-			if !ok {
+			cached, ok := s.history.drives[t.id]
+			d := cached.history
+			if !ok || cached.begun != after[t.id].begun {
 				samples := map[string][]point{}
 				for _, key := range historyKeys {
 					samples[key], err = queryAll(ctx, tx, sqlDriveSamples, func(rows *sql.Rows) (p point, err error) {
@@ -408,7 +417,13 @@ func (s *store) driveHistory(ctx context.Context, device string) (history, error
 					}
 				}
 				d = reduceDrive(t.uuid, t.from, t.to, samples)
-				s.history.put(t.id, cachedDrive{changes, d})
+				delete(s.history.drives, t.id)
+				if n := before[t.id]; n.running == 0 {
+					if s.history.drives == nil {
+						s.history.drives = map[int64]cachedDrive{}
+					}
+					s.history.drives[t.id] = cachedDrive{n.begun, d}
+				}
 			}
 			if i < len(trips)-detailedDrives {
 				d = d.withoutDetails()

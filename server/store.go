@@ -195,8 +195,7 @@ func (s *store) ingest(ctx context.Context, device string, samples []sample) (in
 			return ingestResult{}, err
 		}
 	}
-	s.history.changed(b.trips)
-	defer s.history.changed(b.trips)
+	defer s.history.begin(b.trips)()
 	if err := tx.Commit(); err != nil {
 		return ingestResult{}, err
 	}
