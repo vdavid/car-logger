@@ -1351,8 +1351,8 @@
       ]
     },
     {
-      "header": "7E0", "command": "2128", "tier": "once", "status": "tried",
-      "source": "OBDb only (CC BY-SA 4.0), no second definition found. Sources disagree on whether this car answers: the European 2015, 2017, and 2018 Auris do, in km, while the 2012, 2014, and 2015 Prius v don't. See CLAUDE.md.",
+      "header": "7E0", "command": "2128", "tier": "once", "status": "verified",
+      "source": "OBDb only (CC BY-SA 4.0), no second definition found. Sources disagree on whether this car answers: the European 2015, 2017, and 2018 Auris do, in km, while the 2012, 2014, and 2015 Prius v don't. On this car it answers, and on 2026-12-29 the owner compared it with the dashboard: the same km. See CLAUDE.md.",
       "signals": [
         { "key": "odometer_km", "name": "Odometer", "unit": "km", "bit_offset": 0, "bit_length": 24, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 999999, "null_raw": 16777215 }
       ]

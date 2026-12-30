@@ -28,6 +28,8 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 ## Candidates, fault codes, and trips
 
+- **What the app learned belongs to one adapter** (`Car.met`, by its address, which stays on the phone and out of the log). With another one, silence and trouble are forgotten and `Tuner` starts over. Answers and refusals stay, since those are the car's.
+- `Splits` tells apart what a code leaves open, once a second signal has proved itself on the road. docs/architecture.md, `split`. The proof is in `splits.json`, and changes in the catalog start it over.
 - `Candidates` remembers every `candidate` across restarts. Two refusals end it. Silence takes six tries over three days, and then it's asked once a week. One that hangs the adapter, drops the connection, or costs the speed rests for the day, and for good after three such days. It keys by the request's name, so a changed request starts over.
 - `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is twelve commands.
 - Proven candidates also fill the gaps between the fast requests. `Schedule.costMs` learns how long each takes, and one that wouldn't be done in time isn't asked. One too long for any
@@ -80,10 +82,13 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 - The sign frames most likely come once a second, so a 400 ms listen hears them 40% of the time. That's why they get so many turns: fewer, and a limit is old before it shows.
 - `Broadcasts` decodes the signs, lanes, and the car ahead. They aren't `listen` requests in the catalog, since `Poller` would then listen for each one by itself.
-- A full buffer splits the group in two. Any other trouble turns capture off until the service starts again, across reconnects too.
+- A full buffer splits the group in two. Any other trouble turns capture off until the service starts again, across reconnects too, or until David turns the switch on. A connection that went away by itself (`ElmSession.isLost`) is no trouble, and one that hung while listening is only after the second time in a row, since fading Bluetooth looks the same.
 - A filter that stays on makes the car look silent. So three missed speeds right after a listen reset the adapter, and if that brings the speed back, capture goes off.
 
 ## Traps
+
+- **David has a V-LINK since 2026-12-29.** It answers in 135 ms (one in ten over 176), says `NO DATA` after 240 ms, and none of 2,700 answers was missing on the first evening. The notes on “David's adapter” below are about the first one, an `OBDII` clone. What they led to stays, since it costs a good adapter nothing.
+- `AdapterName` decides which paired device is the adapter, for the connector, both receivers, and the companion link. Names of paired devices are private: only the page gets them.
 
 - **The adapter outlives the ignition.** With the car off it stays connected and says `NO DATA`. The poller then asks for the speed only, every 5 s, later 20 s, and after 10 minutes the service lets go and stops.
 - **David's adapter lies now and then** (`DavidsAdapter` in the tests plays it): about 6% false `NO DATA`, a second prompt that comes late, and only a CR stops its listening (the space other ELM327s take does nothing). So a known request is asked twice, a bare
@@ -93,7 +98,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
   - `ATSP6` is set directly, `ATI` never goes out by itself, and `ATSH` goes ahead of every request. `ATSP0` comes only after three minutes of silence, with `ATSP6` right after it.
   - `LateAnswers` gives a late answer to its question, if there's a single one it can belong to. `Poller.takeLate` stores it with the time of the question. An answer that an earlier identical question may still be waiting for gets that one's time, or is dropped after a second.
   - After two misses in a row the poller sends what `Tuner.cure` says (`ATCRA`/`ATAR`, `ATPC`, or `ATSP6`), and asks again. `Tuner` counts what helped.
-  - `Tuner` also tries seven ways to talk to it, half a minute of asking each, unless the first one gets 90% in time. The result is in `adapter.json` and in the log. A much worse rate later starts it over.
+  - `Tuner` also tries seven ways to talk to it, half a minute of asking each, unless the first one gets 90% in time. The result is in `adapter-tuning.json` and in the log. A much worse rate later starts it over.
   - One of them, `Talk.isBare`, sends every byte as version 0.2 did: no spaces, filters, sub-addresses, or cures, and `ATSP0` in the setup. Only requests that are harmless without spaces go out then, so it has to be four times better to stay.
   - On the evening of the same day it answered one question in a hundred, without floods, and none of the cures helped. Before that, `ATSP6` gave `CAN ERROR` for ten minutes, until the car was restarted. Nobody knows whether that's the same trouble.
     `ATST` does nothing on it: `NO DATA` comes after 100 ms, whatever is set.

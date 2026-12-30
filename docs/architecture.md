@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-car ── OBDII adapter ──(Bluetooth SPP)── android service ── phone's SQLite ──(HTTPS, private net)── server ── SQLite on the NAS
+car ── V-LINK adapter ─(Bluetooth SPP)── android service ── phone's SQLite ──(HTTPS, private net)── server ── SQLite on the NAS
                                               │                                                    │
                                               └── state JSON ── UI in a WebView                    └── reads ── other tools
 ```
@@ -17,7 +17,7 @@ The Android foreground service is the core. It works with the screen off, with n
   answer starts with it. The app and the validator both check it.
 - A request with `listen` (`"620"`, a CAN ID) in place of `header` and `command` waits for a frame the car broadcasts by itself. The adapter
   sends nothing. Bit offsets count from the frame's first data byte.
-- `tier`: `fast` (about 1 s), `medium` (10 s), `slow` (60 s), `once` (at connect, then every 5 minutes and just before a clean stop).
+- `tier`: `fast` (about 1 s), `quick` (2 s, for the gear), `medium` (10 s), `slow` (60 s), `once` (at connect, then every 5 minutes and just before a clean stop).
 - `status`: `standard` (service 01, defined by SAE), `verified` (value compared with this car), `tried` (this car answered it, and the value is
   plausible but not compared), `candidate` (from another Prius or the standard, never answered here). All may run while driving, see "Pace". The phone
   remembers how each candidate did (android/CLAUDE.md).
@@ -26,9 +26,12 @@ The Android foreground service is the core. It works with the screen off, with n
 - A `Signal` with `"raw": true` has only `key` and `name` besides: the whole answer as hex text (`A5A3A6A700`), for one we can't surely read yet.
   At most 500 bytes, and longer ones are dropped. They're stored and uploaded, and reach the page only while All readings is open.
 - `record` (`"0B24"`) is for service 06, and required there: which of the answer's records to read, by test and unit ID. Bit offsets then count from the record's value.
+- `split` is for a code that stands for two things: `{ "text": "A/B", "standing": "A", "otherwise": "B", "by": "<another signal>", "says": "<its text>" }`. A can only be true while the car stands, and
+  then the other signal says that. Which signal tells may be a guess, so the app checks it (`Splits.kt`): never "standing" while the code says something else, over 20 looks above 20 km/h, and at least once when it
+  could be true. Two contradictions end it for good, and the log says so. Until it's proved, and whenever a value is old or missing, the reading stays `A/B`. Moving always means B.
 - `personal` (true) on a request: the answer could identify the car or its keys. It's stored and uploaded like any other, and stays out of the text log, the journal, the candidates' books, and the debug server's output,
   unless someone asks with `SHOW` in front. The app treats service 09 and anything of 21 and 22 that isn't in the catalog the same way.
-- **The private catalog**: `catalog/private/signals.json`, gitignored and optional, has the same format and holds only raw candidates. The build puts it into the APK, and the app
+- **The private catalog**: `catalog/private/signals.json`, gitignored and optional, has the same format. Its candidates are raw, and what's worked out may be decoded. None is `fast`, and none listens. The build puts it into the APK, and the app
   adds its requests after the public ones. A request in both is taken from the public one. How to make it: catalog/CLAUDE.md.
 - Bit offsets count from the first data byte after the service and PID echo. Big-endian. Value = raw * mul / div + add.
 
@@ -39,18 +42,23 @@ The adapter answers about four questions a second, and speed, rpm, and battery c
 1. Speed, whenever it's due.
 2. A careful slot, about every two seconds, right after a good speed answer. Candidates that never answered go first, the least tried and then the `medium`
    ones ahead. After them the proven one that has waited the most of its intervals. Anything behind 750 takes twelve commands and makes rpm and current late, so it gets the slot
-   only every five seconds, by turns: a proven one, then one that never answered.
+   only every five seconds, by turns: a proven one, then one that never answered. One that was never even asked goes out after every speed, as long as rpm and current keep up and the adapter lost nothing for a minute.
+   An ECU that said nothing to three different questions has its others asked after everyone else's.
 3. Rpm and current, when they're due.
-4. Everything else that isn't a candidate, the longest waiting first.
-5. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
+4. The `quick` ones, like the gear.
+5. Everything else that isn't a candidate, the longest waiting first.
+6. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
 
-`PaceTest` measures it on a simulated copy of David's adapter, with the private catalog or as many made-up requests, more than 900 candidates in all. The first try of all takes about
+`PaceTest` measures it. On a copy of the V-LINK, with nobody behind 750 answering and nothing to listen to, as in the car, each of the 930 candidates had its first try after 29 minutes of driving, and all but those
+behind 750 after 16. Speed goes out every 1.07 s, rpm and current every 1.13 s, and the gear every 2.4 s. Version 0.11.3 took 45 minutes on the same copy, without a gear.
+
+The rest of the numbers are from a copy of David's first adapter, with the private catalog or as many made-up requests, more than 900 candidates in all. The first try of all takes about
 70 minutes of driving, spread over as many drives as it takes, and the `medium` ones come in the first three. If the car then answered every single one, which it won't, `medium` ones would get a turn every 40 s
 (70 s behind 750), `slow` ones every 5 minutes, and `once` ones every 80 minutes. The fewer it answers, the faster the rest. Speed goes out every 1.1 s, rpm and current every 1.2 s.
 While the engine runs, the air flow (`7E0 0110`) goes out every 11 s like the everyday `medium` ones, once the car answered it, and the engine load only every 40 s to make room. The fuel counter needs that.
 A candidate that proves useful becomes `tried` or `standard`, which gives it its full pace, and takes that from the others.
 
-**While the car stands**, doors and belts matter more than rpm. Once every speed was 0 for five seconds, proven `medium` candidates go right behind the speed. When none is due, the careful slot comes next, then rpm and current, and the rest. Apart from
+**While the car stands**, the gear goes right behind the speed. Then doors and belts matter more than rpm. Once every speed was 0 for five seconds, proven `medium` candidates come next. When none is due, the careful slot comes next, then rpm and current, and the rest. Apart from
 the careful slot, only what's done before the speed is due goes out, and questions to one ECU behind 750 share a setup. Every fifth round keeps the usual order. In the simulation that makes a `medium` value 7 s old at any moment (median, 57 s at worst),
 in place of 20 to 30 s while driving. Rpm and current are then 3 to 4 s old (25 s at worst), coolant 22 s, and speed goes out every 1.02 s. With the first speed above 0, the usual order is back.
 
@@ -102,7 +110,7 @@ app is on the screen. Otherwise it's a 404.
   `window.car.receiveSignalInfo(info)`: once after `ready()`, see "All readings".
 - Page to native: `window.CarNative.ready()`, `.connect()`, `.reconnect()` (from scratch, whatever is going on; a second tap changes nothing), `.disconnect()`, `.openBluetoothSettings()`, `.setKeepScreenOn(bool)` (right now, which
   the page decides from the state).
-- From the settings: `.settingsOpen(bool)`, `.saveSetting('keepScreenOn' | 'learnDoors' | 'iconDot', bool)` (kept on the phone, comes back in the state),
+- From the settings: `.settingsOpen(bool)`, `.saveAdapterName(text)` (takes anything, `AdapterName.kt` makes a name of it; another adapter gets connected at once), `.saveSetting('keepScreenOn' | 'learnDoors' | 'iconDot', bool)` (kept on the phone, comes back in the state),
   `.sendNow()`, `.fixAutoStart()` (asks for the permission, or registers again), `.fixLocation()` (goes wherever `location`'s missing piece can be
   fixed), `.openLog()`.
 - From Service: `.snooze(id)` and `.unsnooze(id)`, see "What's due". From the settings, `.fixIconDot()` asks for the notification permission, or opens the phone's
@@ -121,14 +129,15 @@ interface CarState {
     reconnecting?: true             // someone tapped Reconnect, and nothing came of it yet; `detail` says how far it is
     since: number
   }
-  signals: Record<string, { num?: number; text?: string; ts: number; tier: 'fast' | 'medium' | 'slow' | 'once'; changed?: number }>
+  signals: Record<string, { num?: number; text?: string; ts: number; tier: 'fast' | 'quick' | 'medium' | 'slow' | 'once'; changed?: number }>
   upload: { pending: number; lastSuccess?: number; error?: string; sending?: boolean }
   trip?: { id: string; startedAt: number; startKm?: number }
   app: { version: string; built: string }   // built: YYYY-MM-DD
-  settings: { keepScreenOn: boolean; learnDoors: boolean; iconDot: boolean }
+  settings: { keepScreenOn: boolean; learnDoors: boolean; iconDot: boolean; adapterName: string }
+  pairedDevices?: string[]          // names of what's paired with the phone; only while the settings are open, and only for the page
   canShowDot?: boolean              // Android would show a dot on the app's icon; missing until it looked
   autoStart?: 'on' | 'off' | 'no-permission' // starts by itself in a vehicle; missing until Android answered
-  learningPaused?: boolean          // listening went wrong, so it's off until the service starts again
+  learningPaused?: boolean          // listening went wrong, so it's off until the service starts again, or the switch is turned on again
   parked?: {                        // missing while the car answers, and when nobody knows (lost on the road)
     at: number
     spot?: { lat: number; lon: number; radiusM: number }  // the car is within radiusM of it; missing without a good location
@@ -227,7 +236,7 @@ interface Attention {
 ## Passive capture
 
 While the car is on, parked or driving, the phone listens to the car's broadcasts for up to 400 ms about every three seconds: for road signs while it moves, and to
-find the door and gear signals. Changed frames go to a file of their own (`captures.jsonl`, `{ "ts", "id", "data" }`), read over the debug server. As frames they never
+find the door and gear signals. If the first 60 listens hear nothing at all, it's every 30 seconds until something comes. Changed frames go to a file of their own (`captures.jsonl`, `{ "ts", "id", "data" }`), read over the debug server. As frames they never
 reach the UI or the server.
 
 A few get decoded too (`Broadcasts.kt`, layouts from opendbc), and become samples like any other, in the tier `slow`. **Nobody has seen them on this car yet**:
@@ -245,7 +254,7 @@ but they get far fewer listens than the signs. Collision warnings are in All rea
 
 ## Signal keys the UI knows
 
-`speed_kmh`, `rpm`, `coolant_c`, `fuel_trim_long_pct`, `outside_c`, `engine_load_pct`, `battery_12v`, `odometer_km`, `fuel_pct`, `gear` (`P R N D B`),
+`speed_kmh`, `rpm`, `coolant_c`, `fuel_trim_long_pct`, `outside_c`, `engine_load_pct`, `battery_12v`, `odometer_km`, `fuel_pct`, `gear` (`P R N D B`, or `P/N` from a source that may be unable to tell these two apart),
 `hv_soc_pct`, `hv_current_a` (positive is discharging), `hv_block_min_v`, `hv_block_max_v`, `door_fl`, `door_fr`, `door_rl`, `door_rr`,
 `tailgate`, `hood` (each `open` or `closed`), `mil` (`on` or `off`), `fault_count`. Any may be missing.
 

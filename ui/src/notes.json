@@ -1,5 +1,14 @@
 [
 	{
+		"version": "0.12.0",
+		"notes": [
+			"Drive shows the gear, next to the speed. If the app can’t be sure which of two it is, both light up.",
+			"In the settings, you can type the adapter’s Bluetooth name, or pick it from what’s paired with the phone.",
+			"With another adapter, the app asks the car again for everything that stayed silent. That happens now too, since the old adapter lost many answers.",
+			"Switching “Listen to the car” off and on makes the app listen again after something went wrong. A lost connection doesn’t switch it off any more."
+		]
+	},
+	{
 		"version": "0.11.3",
 		"notes": [
 			"The app now works with the new adapter, VLINK, and no longer looks for the old one."

@@ -21,7 +21,8 @@
 even after the car answered it. The app takes it along when it's there (docs/architecture.md, "Catalog"), and everything works without it.
 
 - Make the lists from your own copy of Techstream with [ddb2cat](https://github.com/brlumen/ddb2cat), one per variant of the car, and keep them outside the repo.
-- Then, from `catalog/`: `go run ./techstream -picks <picks file> <list>...`, and `go run ./validate private/signals.json`. Run both again after a change to `signals.json`, since whatever is public is skipped.
+- What's worked out already goes whole into a catalog of its own, `private/known.json`, decoded and as `tried`. `-known private/known.json` puts it first and skips those requests in the lists.
+- Then, from `catalog/`: `go run ./techstream -known private/known.json -picks <picks file> <list>...`, and `go run ./validate private/signals.json`. Run both again after a change to `signals.json`, since whatever is public is skipped.
 - The optional picks file, private too, says what to try first and how often: lines of address, request, and tier (`750/2A 2130 slow`), `#` for comments. The rest is `once`, in the order of the lists.
 - David wants everything on the lists in. The tool leaves out only what has no address, or one that the gate doesn't allow, and prints it. Requests without a name come last.
 - A name that could stand for a VIN, a serial number, a code, or a key makes a request `personal`, and so does having no name (docs/architecture.md, "Catalog").
@@ -32,7 +33,7 @@ even after the car answered it. The app takes it along when it's there (docs/arc
 
 The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 by itself (`A6`). Its `ATRV` read 16.1 V while the car said 14.65 V: don't trust `ATRV`.
 
-- **7E0 `2128` answers**, 24 bits. The value fits the owner's own log. Not compared with the dashboard yet, so it's `tried`, like `2192` and `218A`.
+- **7E0 `2128` answers**, 24 bits. The value fits the owner's own log. `verified`: on 2026-12-29 David compared it with the dashboard, and it was the same. `2192` and `218A` are `tried`.
 - 7E0 `01A0`: NO DATA, so there's no `01A6`. `0131` answers.
 - 7E2 `2192` answers with 8 blocks of about 25.7 V: the lithium pack, as expected.
 - 7E2 `218A` answers, about +2 A with the engine off. Positive is discharging: on a real drive, the charge went up while the current showed charging.
@@ -42,6 +43,12 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
   sets the filter for every ECU outside that range, 7B0 and 7C4 included. If it's still silent, look for another source.
 - Nothing listened to yet: doors, gear, and frame 0x611 are open. That's the next session, sections 5 and 6 of [probe.md](probe.md).
 - With the car switched off, the adapter still answers and the car gives NO DATA.
+
+## With the V-LINK adapter (2026-12-29, parked, READY)
+
+- **7C0 `2129` (fuel) answers.** So its silence was the first adapter's. Not compared with the gauge yet.
+- Nobody behind 750 answered, on either adapter.
+- Listening to 620, 127, 0B4, 3BC, 614, and 3B7 gave no frame at all.
 
 ## Reading the fuel trims
 
@@ -89,9 +96,9 @@ The car is a 2019 Prius Plus (ZVW40/41, lithium battery): third-generation elect
 
 OBDb's `fmt`, checked against its schema and `python/can/signals.py`: `bix` defaults to 0, counts from the first byte after the echo, most significant bit first. `sign` defaults to false, `mul` and `div` to 1, `add` to 0. Value = raw * mul / div + add, the same as ours. `filter` lists the years a request applies to, and `dbgfilter` the years nobody has confirmed.
 
-## Odometer: a real chance, not a sure thing
+## Odometer
 
-7E0 `2128`, 24 bits, km. The scale is solid. Whether this car answers is open.
+7E0 `2128`, 24 bits, km. The scale is solid, this car answers, and it matches the dashboard (2026-12-29). What follows is for other cars.
 
 - For: the Auris hybrid answers it for 2015, 2017, and 2018. On the 2018 one the reading rose by 16 while `0131` (km since codes were cleared) rose by 15, so the unit is km. That car's ECU names itself ZWE18#, 2ZR-FXE, European.
 - Against: the 2012, 2014, and 2015 Prius v refuse it, and so do the 2010, 2011, and 2013–2015 Prius and the 2011–2016 CT 200h.

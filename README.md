@@ -27,7 +27,7 @@ Works on my car:
 
 - **Speed, engine rpm, coolant, outside temperature, 12 V battery, and hybrid battery charge**, live while driving
 - **Hybrid battery current and blocks**, so the app knows when the battery drives and when it charges
-- **Total km**. The value looks right, but I haven't compared it with the dashboard yet.
+- **Total km**, the same number as on the dashboard
 - **It runs by itself.** It starts when the phone notices it's in a vehicle, stores everything offline, and uploads when it can.
 - **Away from the car**, it shows the last known values, the last trip, and where it's parked, on a small OpenStreetMap map. That part is new, and I haven't tried it on a drive yet.
 
@@ -43,7 +43,7 @@ car ── OBD-II adapter ──(Bluetooth)── Android app ──(HTTPS)─�
                                        └── UI in a WebView
 ```
 
-- **Adapter**: an ELM327 clone that calls itself `OBDII`. Mine drops ~6% of the answers, and the app works around that.
+- **Adapter**: an ELM327 clone, V-LINK, which answers in ~135 ms and didn't lose one on its first evening. My first one, `OBDII`, lost most of them on bad days, and the app still copes with that.
 - **[`android/`](android/)** (Kotlin): talks to the adapter, stores every reading in SQLite, and hosts the UI.
 - **[`ui/`](ui/)** (Svelte, three.js): the five screens. Comes with a simulator, so you can work on it without a car.
 - **[`server/`](server/)** (Go, SQLite): optional. Keeps the history, and lets other tools read it.
@@ -88,7 +88,7 @@ That's a full app without accounts, tokens, or a server. These files are optiona
 
 I wrote zero lines of this by hand, so I'd do the same with your version: clone it, open it with your AI agent, and tell it which car, adapter, and phone you have. It'll find [AGENTS.md](AGENTS.md) by itself. Start with these:
 
-1. **The adapter's name**: `DEVICE_NAME` in [`AdapterConnector.kt`](android/app/src/main/kotlin/com/veszelovszki/car/AdapterConnector.kt), if yours isn't `OBDII`.
+1. **The adapter's name**: type or pick it in the app's settings, if yours isn't `VLINK`.
 2. **The signals**: [`catalog/CLAUDE.md`](catalog/CLAUDE.md) says what my car answered and which cars are close relatives. Set everything Toyota-specific in `signals.json` back to `candidate`, since your car hasn't answered anything yet.
 3. **The first session in the car**: [`catalog/probe.md`](catalog/probe.md) is a checklist, parked, ~15 minutes.
 4. **The numbers that are about my car**: a 45 L tank (`fuel_pct` in the catalog), a 201.6 V battery (`ui/src/logic/power.ts`), and Stockholm time (`server/reads.go`).
