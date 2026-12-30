@@ -347,7 +347,7 @@ class StoreTest {
         }
     }
 
-    private fun volts(value: Double) = listOf(Reading("battery_12v", num = value))
+    private fun volts(value: Double) = listOf(Reading("system_12v", num = value), Reading("battery_12v", num = value - 1))
     private fun Store.adapterSamples() = unconfirmed(100_000).filter { it.key == "adapter_v" }.map { it.text }
 
     @Test fun `the adapter's voltmeter starts no trip, and becomes a sample with the car's next answer`() {
@@ -386,9 +386,27 @@ class StoreTest {
         assertEquals("$start 14800 0 14600", store.adapterSamples().single())
         assertNull("the car was switched on later", session(start + hour, 14.8, 5_000, 14.6, 20_000))
         assertNull("too long after", session(start + 2 * hour, 14.8, 300, 14.6, 130_000))
-        assertNull("it began to charge in between", session(start + 3 * hour, 12.4, 300, 14.6, 20_000))
-        store.record(start + 4 * hour, rpm(7))
-        assertEquals(4, store.adapterSamples().size)
+        assertEquals("the V-LINK reads a volt low", 14_600L, session(start + 5 * hour, 13.6, 300, 14.6, 20_000))
+        assertNull("it began to charge in between", session(start + 6 * hour, 12.4, 300, 14.6, 20_000))
+        store.record(start + 7 * hour, rpm(7))
+        assertEquals(5, store.adapterSamples().size)
+    }
+
+    @Test fun `the voltmeter's reading on a drive is kept, and says nothing about the car`() {
+        val store = open()
+        val volts = listOf(Reading("battery_12v", num = 13.6))
+        store.measured(start, volts)
+        assertEquals("no trip, nothing to keep it in", 0, store.pending)
+        store.record(start, rpm(1))
+        store.measured(start + 60_000, volts)
+        assertEquals(listOf(13.6), store.unconfirmed(10).filter { it.key == "battery_12v" }.map { it.num })
+        assertEquals(store.unconfirmed(10).size.toLong(), store.pending)
+        assertEquals(start, store.lastAnswerAt)
+        assertEquals(start, store.trips().single().lastAt)
+        store.measured(start + hour, volts)
+        assertEquals("the car was gone by then", 2, store.unconfirmed(10).size)
+        store.close()
+        assertEquals(start, open().lastAnswerAt)
     }
 
     @Test fun `a value that a raw answer has already is shown and not stored`() {

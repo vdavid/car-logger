@@ -49,7 +49,9 @@
 	const opens = $derived((page: Past) => (live.driving ? undefined : () => onpast(page)));
 
 	const volts = $derived(live.last('battery_12v'));
-	const weak = $derived(volts.kind === 'live' && (volts.num ?? 0) < lowVolts);
+	/** The adapter may be off by a volt, so the car's own number decides. */
+	const own = $derived(live.last('system_12v'));
+	const weak = $derived(own.kind === 'live' && (own.num ?? 0) < lowVolts);
 	const trim = $derived(live.last('fuel_trim_long_pct'));
 	const cleared = $derived(live.last('since_codes_cleared_km'));
 	const sent = $derived(live.car ? upload(live.car.upload, live.now) : undefined);
@@ -129,7 +131,9 @@
 					value="{numberOr(volts, 1)} V"
 					warn={weak}
 					old={volts.kind === 'old'}
-					note={ageOf(volts) ?? (weak ? 'Low, so charge it soon' : undefined)}
+					note={weak
+						? 'Low, so charge it soon'
+						: `At the OBD port${volts.kind === 'old' ? `, ${ageOf(volts)}` : ''}`}
 				/>
 			{/if}
 			{#if trim.kind !== 'missing'}

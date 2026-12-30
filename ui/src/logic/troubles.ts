@@ -7,7 +7,7 @@ import { parseFaults } from './faultNames';
 import { liveNum, liveText, read } from './reading';
 
 export const hotCoolant = 110;
-/** Below this the 12 V battery is nearly empty, whether or not the car is charging it. */
+/** By the car's own number, since the adapter's may be off by a volt. Below this the 12 V battery is nearly empty, whether or not the car is charging it. */
 export const lowVolts = 11.8;
 /** Percent. An engine that corrects its mixture by more has a reason, like a vacuum leak or a tired sensor. */
 export const normalTrim = 10;
@@ -32,7 +32,7 @@ export function troublesOf(car: CarState | null, now: number): string[] {
 	if (summary.bad) list.push(summary.text);
 	else if (named.length) list.push(plural(named.length, 'fault code', 'fault codes'));
 
-	const volts = liveNum(get('battery_12v'));
+	const volts = liveNum(get('system_12v'));
 	if (volts !== undefined && volts < lowVolts) list.push('12 V battery is low');
 	return list;
 }

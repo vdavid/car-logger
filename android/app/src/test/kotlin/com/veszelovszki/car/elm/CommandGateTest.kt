@@ -52,6 +52,15 @@ class CommandGateTest {
         assertTrue("$checked", checked > 100_000)
     }
 
+    /** It goes out every minute. `ATV` and `ATR` need a digit to set something, so an ELM327 answers `?` to each of these, and none is hex that could go to the car. */
+    @Test fun `the question for the adapter's voltage can't turn into a setting or a request`() {
+        val voltage = "ATRV"
+        for (i in voltage.indices) for (odd in listOf(voltage.removeRange(i, i + 1), voltage.take(i + 1) + voltage.drop(i))) {
+            refused(odd)
+            assertTrue(odd, odd.any { it !in "0123456789ABCDEF" } && odd.none(Char::isDigit))
+        }
+    }
+
     @Test fun `refuses what one lost character makes dangerous`() {
         listOf("010D0C", "0142", "0146", "0640", "0240", "0942", "22F190", "21043B0").forEach(::refused)
         listOf("010D", "010C", "0104", "0131", "2141", "218A", "2104", "03", "07", "22A190").forEach { allowed(it) }

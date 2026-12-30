@@ -819,10 +819,12 @@
       ]
     },
     {
-      "header": "7E2", "command": "2101", "tier": "slow", "status": "candidate",
-      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Calculated load, Manifold air pressure, Intake air temperature, Ambient temperature, Atmosphere pressure, Engine coolant temperature, Engine speed, Vehicle speed, Engine run time, and more.",
+      "header": "7E2", "command": "2101", "tier": "slow", "status": "tried",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Calculated load, Manifold air pressure, Intake air temperature, Ambient temperature, Atmosphere pressure, Engine coolant temperature, Engine speed, Vehicle speed, Engine run time, and more. The two bytes read here are laid out as in vincent1449p's sheet. On this car, the outside temperature was the same as in 7E2 0146 on both drives that had the two (2026-12-30, 1 and 2 °C), and the 12 V system 0.22 V under 7E0 0142.",
       "signals": [
-        { "key": "raw_7e2_2101", "name": "Hybrid overview, undecoded", "raw": true }
+        { "key": "raw_7e2_2101", "name": "Hybrid overview", "raw": true },
+        { "key": "outside_c", "name": "Outside temperature", "unit": "°C", "bit_offset": 24, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 60 },
+        { "key": "system_12v", "name": "12 V system, by the car", "unit": "V", "bit_offset": 152, "bit_length": 16, "signed": false, "mul": 1, "div": 1000, "add": 0, "min": 5, "max": 17 }
       ]
     },
     {

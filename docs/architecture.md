@@ -54,7 +54,7 @@ filter, like 7B0. An adapter that loses nothing gets its header only for another
 `ReplayTest` proves it with the times of a real record (`adapter-pace.tsv`: 243 questions, 747 settings, and 10 listens in 91 seconds of version 0.13.0, parked). How old a value is at any moment, as median and worst, in seconds:
 
 - In the record itself: speed 0.5 and 1.4, rpm 4.5 and 22, current 3.6 and 21. The charge wasn't asked for at all.
-- Now, on every screen: speed 0.6 and 1.9, and rpm, current, charge, gear, and what Service shows 1.2 and up to 4.1. 19 of 20 moments are under 2.5. Exceptions are what the page wants less often: temperatures and the fuel (5 s, at worst 5.8), whole kilometers, the parking
+- Now, on every screen: speed 0.6 and 1.9, and rpm, current, charge, gear, and what Service shows 1.2 and up to 4.1. 19 of 20 moments are under 2.5. Exceptions are what the page wants less often: temperatures and the fuel (5 s, at worst 6), whole kilometers, the outside temperature, the parking
   brake, and the steering wheel (10 s), and the coolant where it only matters for its warning (20 s).
 - A standing car's gear may take two questions, and then the Car screen is no worse than that.
 
@@ -72,6 +72,7 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 - `seq` rises by one per install and never repeats. `device` in the upload is a UUID made at install, since a reinstall starts `seq` over. `ts` is Unix milliseconds. Exactly one of `num` and `text`.
 - A trip starts at the first answer from the car and ends after five minutes without one.
 - The phone stores a value when it changes, and at least once a minute while it keeps arriving.
+- `battery_12v` is measured at the OBD port by the adapter since 0.14.0, and was the car's own number before. `battery_12v_source` (`obd port`) is stored at the start of each session of the new kind. `system_12v` is the car's own.
 - `adapter_v` is the one sample with a time of its own in it: `"<ts> <mV> <ms since the car answered, or -> <the car's own mV, or ->"`. The adapter measures the 12 V battery also while the car sleeps, and
   that's no answer of the car's, so it goes into the next trip's samples and starts or prolongs none.
 - An hour of driving is about 12,500 samples (speed, rpm, and current are two thirds, raw answers one twentieth): 1.1 MB on the phone until the second upload,

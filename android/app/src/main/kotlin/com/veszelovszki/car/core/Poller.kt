@@ -19,6 +19,9 @@ interface PollerEvents {
     /** The adapter's own voltmeter. It may be off by more than a volt. [isFirst] is the one before the first question of a session. */
     fun adapterVolts(ts: Long, volts: Double, isFirst: Boolean) {}
     fun readings(ts: Long, tier: Tier, readings: List<Reading>)
+
+    /** The same from the adapter itself, while the car is on. It's no sign of life from the car. */
+    fun measured(ts: Long, tier: Tier, readings: List<Reading>) {}
     fun log(line: String)
 
     /** Whether the car's air flow, which it's known to answer, may be asked for now. First thing in a session, and with each change. */
@@ -155,6 +158,17 @@ class Poller(
     /** What the adapter's voltage says while the car is silent. Null while that isn't sure. */
     private var isCarOn: Boolean? = null
 
+    /** When the voltmeter was read last while the car answered. */
+    private var voltsAt: Long? = null
+    private var hasToldSource = false
+    private var isVoltsTurn = false
+
+    /** The next question has to show that the adapter still hears the car. */
+    private var voltsUnproven = false
+
+    /** How often in a row it didn't. */
+    private var deafAfterVolts = 0
+
     /** The last voltage was one that only a running car has. */
     private var wasCharging = false
     private var voltageAt = 0L
@@ -280,7 +294,7 @@ class Poller(
                     continue
                 }
                 val next = next()
-                if (next == null) idle() else {
+                if (next == null) if (isVoltsTurn) measureLive() else idle() else {
                     ask(batch(next))
                     if (!live && !voltageResetDue) askVoltage()
                 }
@@ -323,6 +337,26 @@ class Poller(
         events.silent(isOn)
     }
 
+    /**
+     * The adapter's voltmeter asks the car nothing and takes no longer than a setting. It gets only time that nobody else needs, and only once the adapter showed that it
+     * still hears the car after it: [AdapterVoltage]. One that lost an answer in the last minute is left alone.
+     */
+    private fun mayMeasure(now: Long) = voltage.isProven && deafAfterVolts < MAX_DEAF_AFTER_VOLTS && !session.talk.isBare && speedMisses == 0 && now - lostAt >= RELIABLE_AFTER_MS &&
+        now - (voltsAt ?: liveSince) >= (shownKeys["battery_12v"] ?: VOLTS_EVERY_MS) && room(now) >= VOLTS_ROOM_MS
+
+    private fun measureLive() {
+        isVoltsTurn = false
+        voltsAt = clock.mono()
+        voltsUnproven = true
+        val volts = volts(session.send("ATRV")) ?: return
+        // Until 0.13.0 this was the car's own number, which is higher or lower by as much as the adapter is off.
+        val source = if (hasToldSource) emptyList() else listOf(Reading("battery_12v_source", text = "obd port"))
+        hasToldSource = true
+        events.measured(clock.wall(), Tier.slow, listOf(Reading("battery_12v", num = volts)) + source)
+    }
+
+    private fun volts(reply: ElmReply) = reply.lines.singleOrNull()?.let(VOLTAGE::matchEntire)?.groupValues?.get(1)?.toDouble()?.takeIf { it in POSSIBLE_V }
+
     /** Null for no voltage, and for one that no 12 V system has: with its first character lost, 12.8 is a tidy 2.8. */
     private fun measure(isFirst: Boolean): Double? {
         if (!voltage.mayAsk) return null
@@ -334,7 +368,7 @@ class Poller(
             throw e
         }
         if (reply.timedOut) voltage.lost() else voltage.returned(clock.mono())
-        val volts = reply.lines.singleOrNull()?.let(VOLTAGE::matchEntire)?.groupValues?.get(1)?.toDouble()?.takeIf { it in POSSIBLE_V }
+        val volts = volts(reply)
         if (volts != null) events.adapterVolts(clock.wall(), volts, isFirst)
         return volts
     }
@@ -430,6 +464,10 @@ class Poller(
         // A candidate never makes what works wait for long.
         if ((steady + listOfNotNull(rest)).all { waited(it, now) < OVERDUE }) carefully(now)?.let { return it }
         val due = steady.map { it to waited(it, now) }.filter { it.second >= 1 }
+        if (due.isEmpty() && mayMeasure(now)) {
+            isVoltsTurn = true
+            return null
+        }
         // When it gets tight, what's nearest to too old goes first. Otherwise, another question to the same ECU saves setting its header, so that goes ahead of one that waited a little longer.
         val next = (if (room(now) < TIGHT_MS) due.map { it.first }.filter { !schedules.getValue(it).isFailing }.minByOrNull { deadline(it, now) } else null)
             ?: due.maxByOrNull { (request, waited) -> waited + if (ecu(request) == lastEcu) SAME_ECU else 0.0 }?.first
@@ -776,6 +814,11 @@ class Poller(
     private fun known(ask: Ask.Query, reply: ElmReply): Boolean {
         val isInTime = Decoder.answer(ask, reply.lines).let { it is Answer.Data || it is Answer.Refused }
         deaf = if (isInTime) 0 else deaf + 1
+        if (voltsUnproven) {
+            voltsUnproven = false
+            deafAfterVolts = if (isInTime) 0 else deafAfterVolts + 1
+            if (deafAfterVolts == MAX_DEAF_AFTER_VOLTS) events.log("The adapter missed the answer after measuring the voltage $deafAfterVolts times in a row, so that's off until the next connection")
+        }
         if (!isInTime) {
             missedKnown = true
             lostAt = clock.mono()
@@ -983,7 +1026,7 @@ class Poller(
         const val FIRST_COST_BEHIND_750_MS = 550L
 
         /** Some answers take longer than usual. */
-        const val SPARE_MS = 300L
+        const val SPARE_MS = 400L
 
         const val MOST_COST_MS = 900L
         const val FIRST_LISTEN_MS = 600L
@@ -1056,6 +1099,9 @@ class Poller(
         const val GIVE_UP_AFTER_MS = 3_600_000L
         const val STUCK_PROBE_MS = 10_000L
         const val VOLTAGE_EVERY_MS = 30_000L
+        const val VOLTS_EVERY_MS = 60_000L
+        const val VOLTS_ROOM_MS = 300L
+        const val MAX_DEAF_AFTER_VOLTS = 3
         const val RESET_EVERY_SEARCHES = 3
 
         /**

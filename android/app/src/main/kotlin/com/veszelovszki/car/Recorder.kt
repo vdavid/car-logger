@@ -56,6 +56,11 @@ class Recorder(private val store: Store, private val parking: Parking) : PollerE
         AppState.show(ts, tier, believed)
     }
 
+    override fun measured(ts: Long, tier: Tier, readings: List<Reading>) {
+        guarded { store.measured(ts, readings) }
+        AppState.show(ts, tier, readings)
+    }
+
     override fun airFlow(isAsked: Boolean) = store.airFlow(isAsked)
 
     override fun log(line: String) = AppState.log(line)

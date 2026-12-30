@@ -246,14 +246,28 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         return believed
     }
 
+    /** What the adapter measured while the car was on. It goes into the running trip, and doesn't start, prolong, or keep one alive: the car said nothing. */
+    @Synchronized
+    fun measured(ts: Long, readings: List<Reading>) {
+        val current = trip ?: return
+        if (abs(ts - lastAnswer) > TRIP_GAP_MS) return
+        transaction {
+            for (reading in readings) {
+                write("INSERT INTO samples (ts, trip, key, num, text) VALUES (?, ?, ?, ?, ?)", ts, current.id, reading.key, reading.num, reading.text)
+                if (reading.key in LAST_VALUES) write("INSERT OR REPLACE INTO last_values VALUES (?, ?, ?, ?)", reading.key, ts, reading.num, reading.text)
+            }
+        }
+        pending += readings.size
+    }
+
     /** What the car says about its 12 V system soon after the adapter did, both while it was on, tells how far off the adapter is. */
     private fun compareAdapter(ts: Long, readings: List<Reading>) {
         val check = check ?: return
-        val mv = readings.find { it.key == "battery_12v" }?.num?.let { (it * 1_000).roundToLong() }
+        val mv = readings.find { it.key == "system_12v" }?.num?.let { (it * 1_000).roundToLong() }
         if (ts - check.ts in 0..CHECK_MS) {
             if (mv == null) return
             // More apart than that, the car started to charge in between.
-            write("UPDATE adapter_volts SET car_mv = ? WHERE ts = ? AND mv - ? BETWEEN -500 AND 2000", mv, check.ts, mv)
+            write("UPDATE adapter_volts SET car_mv = ? WHERE ts = ? AND mv - ? BETWEEN -1500 AND 2000", mv, check.ts, mv)
         }
         this.check = null
     }

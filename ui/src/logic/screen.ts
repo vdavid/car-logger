@@ -125,8 +125,16 @@ export function locationLine(state: CarState['location']): { text: string; fix?:
 /** The speed comes every second, so after this long without anything, the numbers on the screen are old ones. */
 const quietAfter = 5000;
 
+/** The adapter measures these itself, so they say nothing about the car. */
+const adapterOwn = ['battery_12v', 'battery_12v_source'];
+
 const lastHeard = (state: CarState) =>
-	Math.max(-Infinity, ...Object.values(state.signals).map(({ ts }) => ts));
+	Math.max(
+		-Infinity,
+		...Object.entries(state.signals).flatMap(([key, { ts }]) =>
+			adapterOwn.includes(key) ? [] : [ts]
+		)
+	);
 
 /** Whether values arrive right now. A connection alone says little. */
 export const isFlowing = (state: CarState | null, now: number) =>

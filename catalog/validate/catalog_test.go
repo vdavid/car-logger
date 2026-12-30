@@ -51,6 +51,8 @@ func TestGoldenDecodes(t *testing.T) {
 		{key: "fuel_trim_short_pct", answer: "41 06 7A", num: -4.6875}, // 122
 		{key: "fuel_trim_long_pct", answer: "41 07 8C", num: 9.375},    // 140
 		{key: "coolant_c", answer: "41 05 66", num: 62},                // 102 - 40
+		{key: "outside_c", answer: "61 01 80 00 00 26 00 5A 00 00 00 00 00 00 00 00 00 00 00 00 00 39 1C 80", num: -2},      // 38 - 40
+		{key: "system_12v", answer: "61 01 80 00 00 26 00 5A 00 00 00 00 00 00 00 00 00 00 00 00 00 39 1C 80", num: 14.62}, // 14620 / 1000
 		{key: "since_codes_cleared_km", answer: "41 31 07 01", num: 1793},
 		{key: "mil", answer: "41 01 00 07 E5 00", text: "off"},
 		{key: "mil", answer: "41 01 82 07 E5 00", text: "on"}, // 1000 0010: light on, two codes

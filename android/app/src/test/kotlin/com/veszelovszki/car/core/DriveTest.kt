@@ -116,6 +116,10 @@ class DriveTest {
             for (reading in store.record(ts, readings)) stored += Triple(ts, reading.key, reading.num)
             onReadings(false)
         }
+        override fun measured(ts: Long, tier: Tier, readings: List<Reading>) {
+            store.measured(ts, readings)
+            for (reading in readings) stored += Triple(ts, reading.key, reading.num)
+        }
         override fun log(line: String) { log += line }
     }
 
@@ -192,13 +196,40 @@ class DriveTest {
         assertTrue("${asked("010D")}", asked("010D") < 60 + 20 + 3 * 24 + 25 + 5)
     }
 
-    @Test fun `the adapter's voltmeter is read once before the first question, and never while the car answers`() {
+    @Test fun `the adapter's voltmeter is read before the first question, and then once a minute`() {
         open()
-        setups = { if (it == "ATRV") "14.8V" else null }
+        setups = { if (it == "ATRV") "13.6V" else null }
         connect(stop = forSeconds(300))
-        assertEquals(1, asked("ATRV"))
+        assertTrue("${asked("ATRV")}", asked("ATRV") in 5..7)
         assertTrue(elm.sent.indexOfFirst { it.second == "ATRV" } < elm.sent.indexOfFirst { it.second == "010D" })
-        assertEquals(listOf(14.8 to true), measured.map { it.second to it.third })
+        assertEquals("only the first may be from a battery at rest", listOf(13.6 to true), measured.map { it.second to it.third })
+        val own = stored.filter { it.second == "battery_12v" }
+        assertTrue("$own", own.size in 4..6 && own.all { it.third == 13.6 })
+        assertEquals("says where it's from", listOf("obd port"), store.unconfirmed(10_000).filter { it.key == "battery_12v_source" }.map { it.text })
+        assertTrue("${longestSpeedGap()}", longestSpeedGap() <= 1_800)
+    }
+
+    @Test fun `nonsense from the voltmeter is no voltage`() {
+        open()
+        for (odd in listOf("3.6V", "?", "OK", "136V", "13.6")) {
+            setups = { if (it == "ATRV") odd else null }
+            connect(stop = forSeconds(150))
+        }
+        assertTrue(stored.none { it.second == "battery_12v" })
+    }
+
+    @Test fun `an adapter that misses the next answer after its voltmeter three times isn't asked for it any more`() {
+        open()
+        var isDeaf = false
+        setups = { command ->
+            if (command == "ATRV") { isDeaf = true; "13.6V" }
+            else if (command == "010D" && isDeaf && live.lastOrNull() == true) { isDeaf = false; "NO DATA" }
+            else null
+        }
+        connect(stop = forSeconds(900))
+        // One more if another question came before the speed and got its answer.
+        assertTrue("${asked("ATRV")} $log", asked("ATRV") in 4..5)
+        assertTrue("$log", log.any { "voltage" in it })
     }
 
     @Test fun `after the ignition goes off, the battery's voltage comes with what's asked anyway`() {

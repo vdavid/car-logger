@@ -4,7 +4,7 @@
 [probe.md](probe.md) is the checklist for trying it on the parked car.
 
 - ❌ **No `014x`, `024x`, `064x`, or `094x`, and no two values in one question**: one lost character could make them clear fault codes, or ask for a session (`couldTurnInto`, `CommandGate` says how). That took out `0142` (12 V) and `0146` (outside temperature), which this car
-  answered. Leads for both from requests that pass: 7E2 `2181` (its ninth word is the 12 V system, about 0.2 V lower) and 7E2 `2101` (see "Faster polling later"). Neither is compared yet.
+  answered. Both come from 7E2 `2101` now: `outside_c`, the same as `0146` on both drives that had the two, though only at 1 and 2 °C, and `system_12v`, 0.22 V under `0142`. `battery_12v` is the adapter's own measurement.
 - After any edit, from `catalog/`: `go run ./validate` and `go test ./...` (Go 1.27.5: `mise x go@1.27.5 -- go …`).
 - `validate/catalog.go` `Decode` is the reference decoder, and its golden tests are what the Kotlin one should match. Every signal needs a golden decode.
 - A new service 01 PID also needs its answer length in `standardLengths`. It starts as a `candidate`, and becomes `standard` once this car answered.

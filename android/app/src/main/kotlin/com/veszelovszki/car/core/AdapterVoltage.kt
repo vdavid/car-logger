@@ -21,6 +21,9 @@ class AdapterVoltage(saved: String? = null, private val log: (String) -> Unit = 
     private var hasReset = false
     private var lastReset: Long? = null
 
+    /** The car answered right after it, so it may go out while the car is on too. */
+    val isProven get() = verdict == Verdict.FINE
+
     val mayAsk get() = verdict != Verdict.BAD
 
     /** Right before it goes out. */

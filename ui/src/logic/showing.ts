@@ -16,7 +16,7 @@ const wish = (seconds: number, ...keys: string[]): Wishes =>
 const now = 3;
 /** Temperatures and the fuel, which take minutes to change. There are many, and they would make the power, the charge, and the gear late. */
 const calm = 5;
-/** Whole kilometers, a lamp, and the wheels in the picture. */
+/** Whole kilometers, the outside temperature, a lamp, and the wheels in the picture. */
 const soon = 10;
 
 /** Any screen on the road warns of a hot engine, and the gear and the speed decide which screen opens. */
@@ -34,7 +34,8 @@ export function showing(screen: ScreenName, inside: boolean, page?: Page): Wishe
 			...wish(now, 'hv_block_1_v', 'hv_current_a', 'hv_soc_pct'),
 			...wish(soon, 'hv_block_1_mohm')
 		};
-	if (page === 'twelve') return { ...always, ...wish(now, 'battery_12v', 'battery_12v_c') };
+	if (page === 'twelve')
+		return { ...always, ...wish(now, 'battery_12v_c'), ...wish(calm, 'battery_12v') };
 	switch (screen) {
 		case 'drive':
 			return { ...always, ...picture, ...wish(now, 'rpm', 'hv_current_a', 'hv_soc_pct') };
@@ -54,7 +55,8 @@ export function showing(screen: ScreenName, inside: boolean, page?: Page): Wishe
 						)
 					: {
 							...wish(now, 'hv_soc_pct', 'locks'),
-							...wish(calm, 'outside_c', 'cabin_c', 'fuel_pct'),
+							...wish(calm, 'cabin_c', 'fuel_pct'),
+							...wish(soon, 'outside_c'),
 							...wish(now, ...openings.map(({ key }) => key), ...windows.map(({ key }) => key)),
 							...wish(soon, ...tires.map(({ key }) => key))
 						})
@@ -69,8 +71,9 @@ export function showing(screen: ScreenName, inside: boolean, page?: Page): Wishe
 		case 'service':
 			return {
 				...always,
-				...wish(now, 'mil', 'fault_count', 'battery_12v', 'hv_block_min_v', 'hv_block_max_v'),
-				...wish(now, 'fuel_trim_long_pct', 'since_codes_cleared_km')
+				...wish(now, 'mil', 'fault_count', 'hv_block_min_v', 'hv_block_max_v'),
+				...wish(now, 'fuel_trim_long_pct', 'since_codes_cleared_km'),
+				...wish(calm, 'battery_12v')
 			};
 		case 'trips':
 			return {};

@@ -170,7 +170,8 @@
 				{#if value !== undefined}
 					<h1>{number(value, 1)}<span>V</span></h1>
 					<p class="words">
-						{volts.kind === 'old' ? `Read ${ago(volts.age)}` : 'Now'}{lastC === undefined
+						Measured at the OBD port, {volts.kind === 'old' ? ago(volts.age) : 'now'}{lastC ===
+						undefined
 							? ''
 							: `, battery at ${number(lastC)} °C`}.
 						{value >= chargingVolts
@@ -178,6 +179,12 @@
 							: 'Nothing charges it, and the car’s electronics draw from it. At rest it has more.'}
 					</p>
 				{/if}
+				<p class="words small">
+					Since version 0.14.0, the adapter measures it. Before, the car told it, so the line over
+					time may have a step there{off !== undefined && Math.abs(off) >= 0.05
+						? `: the adapter reads ${number(Math.abs(off), 1)} V too ${off < 0 ? 'low' : 'high'}`
+						: ''}.
+				</p>
 				<Heading text="How full it is" />
 				{#if rested?.full}
 					<p class="picked">

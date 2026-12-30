@@ -17,7 +17,7 @@
 		"parking_brake": 10,
 		"steering_deg": 10,
 		"odometer_km": 10,
-		"outside_c": 5,
+		"outside_c": 10,
 		"cabin_c": 5,
 		"hv_soc_pct": 3,
 		"fuel_pct": 5,
@@ -57,7 +57,7 @@
 		"coolant_c": 20,
 		"mil": 3,
 		"fault_count": 3,
-		"battery_12v": 3,
+		"battery_12v": 5,
 		"hv_block_min_v": 3,
 		"hv_block_max_v": 3,
 		"fuel_trim_long_pct": 3,
@@ -90,7 +90,7 @@
 		"speed_kmh": 3,
 		"gear": 3,
 		"coolant_c": 20,
-		"battery_12v": 3,
+		"battery_12v": 5,
 		"battery_12v_c": 3
 	}
 }

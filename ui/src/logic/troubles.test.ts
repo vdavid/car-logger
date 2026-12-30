@@ -24,7 +24,10 @@ describe('troubles', () => {
 	it('has none for a healthy or a silent car', () => {
 		expect(troublesOf(null, now)).toEqual([]);
 		expect(
-			troublesOf(car({ mil: 'off', fault_count: 0, fault_codes: '', battery_12v: 14.6 }), now)
+			troublesOf(
+				car({ mil: 'off', fault_count: 0, fault_codes: '', system_12v: 14.6, battery_12v: 11.7 }),
+				now
+			)
 		).toEqual([]);
 	});
 	it('minds doors and the parking brake only on the move', () => {
@@ -36,7 +39,7 @@ describe('troubles', () => {
 		]);
 	});
 	it('warns from live values, and keeps stored codes', () => {
-		const values = { coolant_c: 115, battery_12v: 11.2, mil: 'on', fault_count: 2 };
+		const values = { coolant_c: 115, system_12v: 11.2, mil: 'on', fault_count: 2 };
 		expect(troublesOf(car(values), now)).toEqual([
 			'Engine is too hot',
 			'Engine light on, 2 fault codes',

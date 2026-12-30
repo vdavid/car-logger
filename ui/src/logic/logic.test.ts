@@ -190,7 +190,9 @@ describe('the status line', () => {
 	const signals = (age: number) =>
 		({
 			speed_kmh: { num: 0, ts: now - age, tier: 'fast' },
-			coolant_c: { num: 60, ts: now - 90_000, tier: 'medium' }
+			coolant_c: { num: 60, ts: now - 90_000, tier: 'medium' },
+			// The adapter's own, which says nothing about the car.
+			battery_12v: { num: 13.6, ts: now, tier: 'slow' }
 		}) as const;
 	const connected = (age: number, since: number) => {
 		const car = { ...state(signals(age)), link: { phase: 'live', since: now - since } } as CarState;
