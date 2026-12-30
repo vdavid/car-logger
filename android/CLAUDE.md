@@ -14,6 +14,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 - `CommandGate` sees every command. Loosening it is the owner's decision.
 - `ATMA` only works through `ElmSession.listen`, which ends the session if the adapter doesn't confirm it stopped.
+- `ATTA` only works through `ElmSession.requestBehind750` too, with the sub-address it asks, and goes back to F1. Without it an ELM327 drops the answers from there, since it waits for ones that start with F1. An adapter that says `?` to `ATTAF1` is asked without.
 - `ATCEA` only works through `ElmSession.requestBehind750`, with 2A or 40 to FF, and only for what the catalog has. It sends `21xx`, or to 2A and 40 also `22xxxx`. `CommandGate` says why anything else
   could clear fault codes. Header 750 without a sub-address is refused everywhere, for the same reason.
 - A prompt after an empty line ends a reply. Any other does so only if 700 ms of silence follow, so an adapter without line ends works, slowly.
@@ -28,10 +29,10 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 ## Candidates, fault codes, and trips
 
-- **What the app learned belongs to one adapter** (`Car.met`, by its address, which stays on the phone and out of the log). With another one, silence and trouble are forgotten and `Tuner` starts over. Answers and refusals stay, since those are the car's.
+- **What the app learned belongs to one adapter and one way to ask** (`Car.met`, by its address, which stays on the phone and out of the log, and by `ASKING`: raise that when a new way may turn silence into answers). With another one, silence and trouble are forgotten and `Tuner` starts over. Answers and refusals stay, since those are the car's.
 - `Splits` tells apart what a code leaves open, once a second signal has proved itself on the road. docs/architecture.md, `split`. The proof is in `splits.json`, and changes in the catalog start it over.
 - `Candidates` remembers every `candidate` across restarts. Two refusals end it. Silence takes six tries over three days, and then it's asked once a week. One that hangs the adapter, drops the connection, or costs the speed rests for the day, and for good after three such days. It keys by the request's name, so a changed request starts over.
-- `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is twelve commands.
+- `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is 14 commands.
 - Proven candidates also fill the gaps between the fast requests. `Schedule.costMs` learns how long each takes, and one that wouldn't be done in time isn't asked. One too long for any
   gap (behind 750) shares the careful slot, every five seconds at most. Order and measured pace: docs/architecture.md, "Pace". `PaceTest` guards both.
 - `ElmSession.requestBehind750` takes up to four questions for one setup. The next one goes out only after an answer from that very ECU, and the teardown always follows. The poller uses it only while the car stands.

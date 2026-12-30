@@ -395,7 +395,7 @@ class Poller(
         .maxByOrNull { (_, waited) -> waited }?.first
 
     /**
-     * For those that never answered: the least tried ahead, and among those the ones whose ECU isn't [muteEcus], then the medium ones, then the catalog's order. When there's
+     * For those that never answered: the least tried ahead, and among those the medium ones, then those whose ECU isn't [muteEcus], then the catalog's order. When there's
      * none, for the proven one that has waited the most intervals. One that this drive didn't ask yet counts from the drive's start, or
      * hundreds of rare ones would keep the frequent ones from a second turn.
      *
@@ -430,7 +430,7 @@ class Poller(
     private fun leastTried(requests: List<Request>): Request? {
         val mute = muteEcus()
         return requests.filterNot(::isProven)
-            .minWithOrNull(compareBy({ candidates.of(it).tries }, { it != airFlow }, { ecu(it) in mute }, { it.tier }))
+            .minWithOrNull(compareBy({ candidates.of(it).tries }, { it != airFlow }, { it.tier != Tier.medium && ecu(it) in mute }, { it.tier }))
     }
 
     private fun ecu(request: Request) = "$request".substringBeforeLast(' ')

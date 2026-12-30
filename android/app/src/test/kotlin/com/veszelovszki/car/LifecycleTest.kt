@@ -123,6 +123,10 @@ class LifecycleTest {
         hush()
         assertFalse(car.met("00:11:22:33:44:01"))
         assertEquals(1, car.candidates.of(silent).tries)
+        car.lastAdapter.edit().remove("asking").apply()
+        assertTrue("the same one, asked in a new way", car.met("00:11:22:33:44:01"))
+        assertEquals(0, car.candidates.of(silent).tries)
+        assertFalse(car.met("00:11:22:33:44:01"))
         assertTrue(car.met("00:11:22:33:44:02"))
         assertFalse(AppState.lastLines(500).any { "33:44" in it })
     }
@@ -201,7 +205,7 @@ class LifecycleTest {
         service.startCommand(0, 3)
         assertEquals(asked + 1, logged("Reconnecting:"))
         waitFor("a new connection", seconds = 15) { logged("Connected over") == connected + 2 }
-        assertEquals("Found the adapter, getting it ready.", AppState.link.detail)
+        waitFor("the setup") { AppState.link.detail == "Found the adapter, getting it ready." }
         Thread.sleep(300)
         assertEquals("no third one", connected + 2, logged("Connected over"))
         service.destroy()

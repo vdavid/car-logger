@@ -47,7 +47,7 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 ## With the V-LINK adapter (2026-12-29, parked, READY)
 
 - **7C0 `2129` (fuel) answers.** So its silence was the first adapter's. Not compared with the gauge yet.
-- Nobody behind 750 answered, on either adapter.
+- Nobody behind 750 answered, on either adapter. That was without `ATTA`, so the adapter may have dropped the answers ([RaceChrono's forum](https://racechrono.com/forum/d/2178-2178) has a bus capture of that). With it, nobody has tried yet.
 - Listening to 620, 127, 0B4, 3BC, 614, and 3B7 gave no frame at all.
 
 ## Reading the fuel trims

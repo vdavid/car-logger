@@ -123,7 +123,7 @@ Seen on all three Prius v and on AU 2015 and 2018. The best-supported group here
 
 - **750, sub-address 2A, `2130`**: five bytes, raw / 58 − 0.5 bar. **`2116`**: temperatures, −40 °C.
 - Two European Aurises (2015 and 2018) answered `2130`, one of them `2116` as well. The 2017 Auris and all Prius v refused. Toyota lists a tire pressure warning system on every Prius+ in 2020 (UK).
-- It needs `ATCEA2A`, which our gate refuses and which only exists from ELM327 1.4 up. Zero means no reading.
+- It needs `ATCEA2A` and `ATTA2A`, which only exist from ELM327 1.4 up. Zero means no reading.
 - It shows sensors registered in the car, so it doesn't help with unregistered ones.
 
 ## 1b. Data by listening

@@ -39,7 +39,7 @@ class Car private constructor(context: Context) {
     /** What works with the adapter that [met] saw last. */
     val tuner = File(context.filesDir, "adapter-tuning.json").let { Tuner(read(it), AppState::log, save = write(it)) }
     val splits = File(context.filesDir, "splits.json").let { Splits(catalog, read(it), AppState::log, save = write(it)) }
-    private val lastAdapter = context.getSharedPreferences("adapter", Context.MODE_PRIVATE)
+    internal val lastAdapter = context.getSharedPreferences("adapter", Context.MODE_PRIVATE)
 
     private fun read(file: File) = try { file.readText() } catch (_: IOException) { null }
     private fun write(file: File): (String) -> Unit = {
@@ -47,16 +47,17 @@ class Car private constructor(context: Context) {
     }
 
     /**
-     * Before the first question to an adapter. What the app learned about another one says nothing about this one, so that starts over. Returns
-     * whether it did. The [address] stays in this phone, and out of the log.
+     * Before the first question to an adapter. What the app learned about another one, or while it asked in another way, says nothing about this one, so that
+     * starts over. Returns whether it did. The [address] stays in this phone, and out of the log.
      */
     fun met(address: String): Boolean {
-        if (address.isEmpty() || lastAdapter.getString("address", null) == address) return false
+        if (address.isEmpty()) return false
+        if (lastAdapter.getString("address", null) == address && lastAdapter.getInt("asking", 0) == ASKING) return false
         // Last, so whatever goes wrong before it is tried again next time.
         if (!candidates.startOver()) return false
         tuner.startOver()
-        lastAdapter.edit().putString("address", address).apply()
-        AppState.log("Another adapter than last time: what stayed silent gets asked again")
+        lastAdapter.edit().putString("address", address).putInt("asking", ASKING).apply()
+        AppState.log("Another adapter, or another way to ask: what stayed silent gets asked again")
         return true
     }
 
@@ -88,6 +89,9 @@ class Car private constructor(context: Context) {
     }
 
     companion object {
+        /** Goes up whenever the app asks in a way that may get an answer where there was silence. 1 is the first with the tester address behind 750. */
+        private const val ASKING = 1
+
         private val baseline =
             if (BuildConfig.ODOMETER_BASELINE_KM > 0) Baseline(BuildConfig.ODOMETER_BASELINE_TS, BuildConfig.ODOMETER_BASELINE_KM) else null
         private var car: Car? = null

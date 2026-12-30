@@ -5,7 +5,8 @@
 			"Drive shows the gear, next to the speed. If the app can’t be sure which of two it is, both light up.",
 			"In the settings, you can type the adapter’s Bluetooth name, or pick it from what’s paired with the phone.",
 			"With another adapter, the app asks the car again for everything that stayed silent. That happens now too, since the old adapter lost many answers.",
-			"Switching “Listen to the car” off and on makes the app listen again after something went wrong. A lost connection doesn’t switch it off any more."
+			"Switching “Listen to the car” off and on makes the app listen again after something went wrong. A lost connection doesn’t switch it off any more.",
+			"The app asks the computers for the body, the windows, and the tires in a new way, since the adapter may have dropped their answers. Whether they answer now, the next drives will tell."
 		]
 	},
 	{

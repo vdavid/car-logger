@@ -119,6 +119,7 @@ Ignition on, winter wheels on, and wait a minute or more, since values arrive sl
 ATSP6
 ATSH750
 ATCRA758
+ATTA2A
 ATCEA2A
 ATFCSH750
 ATFCSD2A300000
@@ -127,6 +128,7 @@ ATFCSM1
 2116
 2115
 ATCEA
+ATTAF1
 ATFCSM0
 ATAR
 ```

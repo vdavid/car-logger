@@ -273,7 +273,7 @@ class PaceTest {
             assertTrue("$state", speeds.average() <= 1_110 && speeds.max() < 1_800)
             if (state == "Standing") {
                 assertTrue("$behind $other", maxOf(behind.first, other.first) < 12_000 && maxOf(behind.second, other.second) < 70_000)
-                assertTrue("$rpm $current $coolant", maxOf(rpm.first, current.first) < 5_000 && coolant.second < 120_000)
+                assertTrue("$rpm $current $coolant", maxOf(rpm.first, current.first) < 5_000 && coolant.second < 150_000)
             }
         }
         for (request in mediumBehind750) if (privateCatalog != null) ages("Standing, $request", listOf(request), start + 630_000, start + 1_020_000)

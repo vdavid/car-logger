@@ -41,9 +41,9 @@ The adapter answers about four questions a second, and speed, rpm, and battery c
 
 1. Speed, whenever it's due.
 2. A careful slot, about every two seconds, right after a good speed answer. Candidates that never answered go first, the least tried and then the `medium`
-   ones ahead. After them the proven one that has waited the most of its intervals. Anything behind 750 takes twelve commands and makes rpm and current late, so it gets the slot
+   ones ahead. After them the proven one that has waited the most of its intervals. Anything behind 750 takes 14 commands and makes rpm and current late, so it gets the slot
    only every five seconds, by turns: a proven one, then one that never answered. One that was never even asked goes out after every speed, as long as rpm and current keep up and the adapter lost nothing for a minute.
-   An ECU that said nothing to three different questions has its others asked after everyone else's.
+   An ECU that said nothing to three different questions has its others asked after everyone else's, but for the `medium` ones.
 3. Rpm and current, when they're due.
 4. The `quick` ones, like the gear.
 5. Everything else that isn't a candidate, the longest waiting first.
