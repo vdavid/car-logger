@@ -26,6 +26,8 @@ private class FakeAdapter(
     private val spaced: String? = null,
     /** The answer to anything with more than four. */
     private val many: String? = null,
+    /** How long a line it takes. It answers `?` to a longer one. */
+    private val room: Int = Int.MAX_VALUE,
 ) {
     /** Without the spaces ahead of it, as an ELM327 sees it. */
     val sent = CopyOnWriteArrayList<String>()
@@ -67,7 +69,7 @@ private class FakeAdapter(
                 typed += text
                 sent += line
                 onCommand(line)
-                val answer = if (many != null && text.startsWith("     ")) many else if (spaced != null && text != line) spaced else if (answers.containsKey(line)) answers[line] else if (line in script) script[line] else if (line == "ATI") "ELM327 v2.1\r\r>" else "OK\r\r>"
+                val answer = if (text.length > room) "?\r\r>" else if (many != null && text.startsWith("     ")) many else if (spaced != null && text != line) spaced else if (answers.containsKey(line)) answers[line] else if (line in script) script[line] else if (line == "ATI") "ELM327 v2.1\r\r>" else "OK\r\r>"
                 answer?.let(::push)
             }
         }
@@ -272,6 +274,16 @@ class ElmSessionTest {
             assertEquals(listOf("ATSH7E0", "    2141"), adapter.typed.takeLast(2))
             assertEquals("tried once", if (round == 0) 1 else 0, adapter.typed.count { it.startsWith("     ") })
             assertEquals(if (round == 0) 2 else 1, adapter.sent.count { it == "ATZ" })
+        }
+    }
+
+    @Test fun `an adapter whose line has no room for many spaces and the longest setting gets four`() {
+        for (room in 16..25) {
+            val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>"), room = room)
+            val session = ElmSession(adapter.input, adapter.output, quick)
+            session.initialize()
+            session.request("7E0", "2141")
+            assertEquals("room for $room", listOf("ATSH7E0", "    2141"), adapter.typed.takeLast(2))
         }
     }
 

@@ -270,7 +270,7 @@ class ElmSession(
         spacesTried = true
         takesMany = false
         if (!quirks.hungOnMany) repeat(2) {
-            val reply = exchange("ATH1", ahead = WIDE_PADDING, isTrial = true)
+            val reply = exchange("ATH1", ahead = TRIAL_PADDING, isTrial = true)
             if (reply.timedOut) {
                 // Whatever state it's in, a reset gets it out, like at the start of a connection. Then it's tried with fewer.
                 quirks.hungOnMany = true
@@ -882,6 +882,9 @@ class ElmSession(
          * settings too, since a setting that lost its beginning can be a request: `ATCF040`, `ATST32`.
          */
         private const val WIDE_PADDING = "            "
+
+        /** With `ATH1`, as long as [WIDE_PADDING] with `ATFCSD40300000`. An adapter with room for less has to fail the trial, or it'd fail the settings. */
+        private const val TRIAL_PADDING = "                      "
 
         /** CAN with 11 bits and 500 kbit/s. A search for it takes six seconds, and fails while the adapter is deaf. */
         private const val CAR_PROTOCOL = "ATSP6"
