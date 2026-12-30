@@ -142,6 +142,9 @@ class ElmSession(
     /** Whether [PADDING] goes ahead of every hex request. Not if the adapter showed that it can't take it. [resync] says why it's there. */
     val takesSpaces get() = spacesWork && talk.spaces
 
+    /** Whether the adapter knows `ATTA`. Null until someone asked behind 750 since the last reset. */
+    private var takesTester: Boolean? = null
+
     private var questionCount = 0L
 
     /** Those that got a `NO DATA`, since the last one that got an answer. */
@@ -409,12 +412,15 @@ class ElmSession(
         }
         val setups = listOf("ATSH750", receiveFilter("750"), "ATFCSH750", "ATFCSD${subAddress}300000", "ATFCSM1").map(::allowed)
         val address = allowed("ATCEA$subAddress")
-        val restores = listOf(allowed("ATCEA"), gate("ATFCSM0"), gate("ATAR"), gate("ATSH7DF"))
+        val restores = listOf(gate("ATFCSM0"), gate("ATAR"), gate("ATSH7DF"))
+        val tester = allowed("ATTA$subAddress")
         val ownAnswer = answerId("750") + subAddress
         lock.withLock {
             for (command in commands) checkQuestion(label, "750/$subAddress", command, needsMore = true)
-            undoing(restores) {
-                (setups + address).forEach(::setUp)
+            val hasTester = takesTester()
+            // The sub-address goes last and is taken back first, so nothing else happens while it's on.
+            undoing(listOfNotNull(allowed("ATCEA"), if (hasTester) allowed(USUAL_TESTER) else null) + restores) {
+                (setups + listOfNotNull(if (hasTester) tester else null, address)).forEach(::setUp)
                 for (command in commands) {
                     val reply = exchange(command, to = "750/$subAddress")
                     onReply(reply)
@@ -422,6 +428,17 @@ class ElmSession(
                 }
             }
         }
+    }
+
+    /**
+     * Tries it with the value it has anyway. An adapter that doesn't know the command couldn't take it back either, so it never gets another
+     * one, and answers behind 750 may stay hidden there.
+     */
+    private fun takesTester(): Boolean = takesTester ?: run {
+        val reply = confirm(allowed(USUAL_TESTER))
+        if (isClosed) throw IOException("the adapter hung on $USUAL_TESTER")
+        if (!reply.isOk && !reply.timedOut && reply.lines != listOf("?")) throw IOException("$USUAL_TESTER answered ${reply.shownLines}")
+        (reply.lines == listOf("OK") && !reply.timedOut).also { takesTester = it }
     }
 
     /**
@@ -534,13 +551,13 @@ class ElmSession(
     private fun gate(raw: String): String {
         val command = allowed(raw)
         if (command == MONITOR) refuse(raw, "only listen() may use it")
-        val isBehind750 = command.startsWith("ATCEA") || command == "ATSH750" || command == "ATFCSH750" ||
+        val isBehind750 = command.startsWith("ATCEA") || command.startsWith("ATTA") || command == "ATSH750" || command == "ATFCSH750" ||
             command.startsWith("ATFCSD") && command != "ATFCSD300000"
         if (isBehind750) refuse(raw, "only requestBehind750() may use it")
         return command
     }
 
-    private fun allowed(raw: String): String = when (val result = CommandGate.check(raw)) {
+    private fun allowed(raw: String): String = when (val result = CommandGate.check(raw, subAddresses)) {
         is GateResult.Allowed -> result.command
         is GateResult.Refused -> refuse(raw, result.reason)
     }
@@ -559,7 +576,10 @@ class ElmSession(
         val isAt = command.startsWith("AT")
         if (!isAt && !formattingConfirmed) refuse(command, "send ATCAF1 first, the adapter was reset")
         if (hasLateBytes() && !isLoose && command !in resets) settle()
-        if (command in resets) formattingConfirmed = false
+        if (command in resets) {
+            formattingConfirmed = false
+            takesTester = null
+        }
         val known = header
         header = null // Until the reply is here and makes sense, whatever happens.
 
@@ -819,6 +839,9 @@ class ElmSession(
         private const val CAR_PROTOCOL = "ATSP6"
         private const val SPEED_HEADER = "7E0"
         private const val NOT_BARE = "version 0.2 didn't do this, and the app talks like it right now"
+
+        /** How the adapter wakes up. */
+        private const val USUAL_TESTER = "ATTAF1"
 
         /** The ELM327's own, 200 ms. */
         private const val USUAL_WAIT = "32"

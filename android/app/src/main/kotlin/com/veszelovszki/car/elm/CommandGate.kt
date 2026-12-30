@@ -30,6 +30,10 @@ sealed interface GateResult {
  *     that never goes on. For 6, A, and E, it's a consecutive frame, and for 7, B, and F, flow control: neither means anything on its own.
  *   - Our flow control frame, `XX 30 00 00`, goes out only after the ECU that was asked started a long answer. Read either way, it's at most
  *     service 30 with ID 00 and option 00, which hands control back to the car and moves nothing.
+ * - `ATTA` sends nothing by itself, and with 11-bit IDs its byte never goes out: it says which first byte an answer has to have while `ATCEA` is on. An
+ *   ELM327 drops all others, and expects F1. Toyota's ECUs behind 750 put their own sub-address there, so without it they look silent. Allowed are F1, which is how
+ *   it was, and the sub-addresses that the caller has in its catalog, as far as `ATCEA` takes them. Only [ElmSession.requestBehind750] may use it. If a run
+ *   of its characters gets lost, what's left is no command that changes what gets sent, or a lone byte that is no service below 40, apart from 2A, which reads.
  * - `ATWM`, `ATPP`, and protocols A–C also reach raw or reformatted sending. They stay out.
  *
  * No request has more than three bytes, since nothing uses longer ones.
@@ -70,7 +74,10 @@ object CommandGate {
         "ATMA", "ATCSM1",
     ).map(::Regex)
 
-    fun check(raw: String): GateResult {
+    private val testerAddress = Regex("ATTA(2A|[4-9A-F][0-9A-F])")
+
+    /** [subAddresses] are those that the caller may ask. Without any, `ATTA` can only be set back to F1. */
+    fun check(raw: String, subAddresses: Set<String> = emptySet()): GateResult {
         // Before any case mapping, so no exotic character can turn into an ASCII one. A tab is one too.
         if (raw.any { it !in ' '..'~' }) {
             return GateResult.Refused("control or non-ASCII character")
@@ -83,7 +90,7 @@ object CommandGate {
             // A bare CR makes the adapter repeat its last command.
             command.isEmpty() -> GateResult.Refused("empty command")
             command.startsWith("AT") ->
-                if (atCommands.any { it.matches(command) }) GateResult.Allowed(command)
+                if (atCommands.any { it.matches(command) } || testerAddress.matches(command) && (command == "ATTAF1" || command.drop(4) in subAddresses)) GateResult.Allowed(command)
                 else GateResult.Refused("AT command not on the allowlist")
             !hex.matches(command) -> GateResult.Refused("neither AT nor hex")
             command.length % 2 != 0 -> GateResult.Refused("odd number of hex digits")

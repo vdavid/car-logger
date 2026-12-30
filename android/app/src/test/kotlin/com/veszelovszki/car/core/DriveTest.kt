@@ -85,6 +85,7 @@ class DriveTest {
     private var bus: () -> List<String> = { listOf("6200000000000200000") }
     private var setups: (String) -> String? = { null }
     private var keepsFilters = false
+    private var takesTester = true
     private var capture: Capture? = null
     private var candidates = Candidates()
     private var asks = catalog
@@ -110,7 +111,7 @@ class DriveTest {
     }
 
     private fun connect(onSession: () -> Unit = {}, stop: () -> Boolean): Poller.End {
-        elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, { setups(it) }, keepsFilters = keepsFilters)
+        elm = FakeElm(clock, ::car, { bus() }, { command -> trouble(command) }, davids, { setups(it) }, keepsFilters = keepsFilters, takesTester = takesTester)
         session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), asks.subAddresses, asks.plain, quirks, clock::sleep)
         try {
             session.initialize()
@@ -524,6 +525,21 @@ class DriveTest {
         assertEquals(1, elm.sent.count { it.second == "ATCRA758" } - others)
         assertEquals(listOf(false, true), live)
         assertEquals("nothing left behind", "", elm.filter)
+    }
+
+    /** A real ELM327 drops answers that don't start with the tester address, and Toyota's start with the sub-address. */
+    @Test fun `who's behind 750 gets heard, unless the adapter doesn't know the tester address`() {
+        open()
+        val tires = realCatalog.requests.first { "$it" == "750/2A 2130" }
+        drive(1, 200) { 0 }
+        assertTrue("${candidates.of(tires)}", candidates.of(tires).answeredStill > 0)
+        assertTrue(stored.any { it.second == "tire_pressures_raw" })
+        candidates = Candidates()
+        takesTester = false
+        drive(1, 200) { 0 }
+        assertEquals("tried, and nothing heard: ${candidates.of(tires)}", 0, candidates.of(tires).run { answeredStill + disturbed })
+        assertTrue(candidates.of(tires).tries > 0)
+        assertEquals(listOf(false, true, false, true), live)
     }
 
     @Test fun `with an adapter that can't take spaces, the speed goes on and nothing risky goes out`() {

@@ -69,6 +69,34 @@ class CommandGateTest {
             .forEach(::refused)
     }
 
+    /** What an adapter may take a text for that lost one run of its characters, wherever that is. */
+    private fun cutShort(text: String) = text.indices.flatMap { from -> (from + 1..text.length).map { to -> text.removeRange(from, to) } }.toSet()
+
+    @Test fun `the tester address is F1, or what the catalog has behind 750`() {
+        val all = (0..0xFF).map { "%02X".format(it) }.toSet()
+        for (value in all) {
+            if (value == "F1") allowed("ATTA$value") else refused("ATTA$value")
+            val fits = value.toInt(16) >= 0x40 || value == "2A"
+            assertEquals(value, fits, CommandGate.check("ATTA$value", all) is GateResult.Allowed)
+            assertEquals("nobody asks it", value == "F1", CommandGate.check("ATTA$value", setOf("2B", "3A", "04")) is GateResult.Allowed)
+        }
+        assertEquals(GateResult.Allowed("ATTA40"), CommandGate.check("at ta 40", setOf("40")))
+        for (bad in listOf("ATTA", "ATTA4", "ATTA400", "ATTA4004", "ATTA40\r04", "ATTAG1", "ATTA F1 04", "ATTA*")) {
+            assertTrue(bad, CommandGate.check(bad, setOf("40", "4", "", "400", "4004", "G1", "F104")) is GateResult.Refused)
+        }
+    }
+
+    @Test fun `a tester address that lost some characters is nothing that changes the car, or what gets sent`() {
+        val sends = Regex("AT(CAF0|PP|WM|FCS|CEA|SH|SP|TP|MA|CSM0|BI|RTR|KW|IIA|JE|JS|V1).*")
+        for (value in listOf("2A") + (0x40..0xFF).map { "%02X".format(it) }) for (left in cutShort("ATTA$value")) {
+            if (left.startsWith("AT")) assertTrue("ATTA$value to $left", !sends.matches(left))
+            // An odd last digit is a count of answers. A lone digit asks for nothing.
+            else if (left.length >= 2 && left.all { it in "0123456789ABCDEF" }) {
+                assertTrue("ATTA$value to $left", left.take(2).toInt(16).let { it >= 0x40 || it == 0x2A })
+            }
+        }
+    }
+
     @Test fun `plain flow control is one fixed frame, since behind 750 its first byte is a sub-address`() {
         allowed("ATFCSD300000")
         listOf("ATFCSD30", "ATFCSD3000", "ATFCSD300104", "ATFCSD300001", "ATFCSD300100", "ATFCSD30000000").forEach(::refused)

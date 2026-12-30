@@ -1,5 +1,8 @@
 package com.veszelovszki.car.elm
 
+import com.veszelovszki.car.core.Answer
+import com.veszelovszki.car.core.Ask
+import com.veszelovszki.car.core.Decoder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -695,14 +698,17 @@ class ElmSessionTest {
     }
 
     private val behind750 = listOf(
-        "ATSH750", "ATCRA758", "ATFCSH750", "ATFCSD2A300000", "ATFCSM1", "ATCEA2A", "2101", "ATCEA", "ATFCSM0", "ATAR", "ATSH7DF",
+        "ATSH750", "ATCRA758", "ATFCSH750", "ATFCSD2A300000", "ATFCSM1", "ATTA2A", "ATCEA2A", "2101", "ATCEA", "ATTAF1", "ATFCSM0", "ATAR", "ATSH7DF",
     )
+
+    /** The first one on a connection finds out whether the adapter knows `ATTA`. */
+    private val probe = listOf("ATTAF1")
 
     @Test fun `asks behind 750, and leaves nothing of it`() {
         val adapter = FakeAdapter(mapOf("2101" to "7582A0661010203\r\r>"))
         val session = ready(adapter)
         assertEquals(listOf("7582A0661010203"), session.requestBehind750("2A", "2101").lines)
-        assertEquals(behind750, adapter.sent.drop(1))
+        assertEquals(probe + behind750, adapter.sent.drop(1))
         session.requestBehind750("40", "2101")
         assertTrue("ATCEA40" in adapter.sent && "ATFCSD40300000" in adapter.sent)
         val before = adapter.sent.size
@@ -721,7 +727,7 @@ class ElmSessionTest {
         val adapter = FakeAdapter(mapOf("21F0" to "7582A0361F001\r\r>", "21F1" to "7582A037F2112\r\r>", "21F2" to "7582A0361F202\r\r>"))
         val session = ready(adapter)
         assertEquals(listOf("21F0", "21F1", "21F2"), batch(session, "21F0", "21F1", "21F2").map { it.command })
-        assertEquals(around("21F0", "21F1", "21F2"), adapter.sent.drop(1))
+        assertEquals(probe + around("21F0", "21F1", "21F2"), adapter.sent.drop(1))
         assertFalse(session.isClosed)
     }
 
@@ -731,7 +737,7 @@ class ElmSessionTest {
             val session = ready(adapter)
             assertEquals("$answer", listOf("21F0", "21F1"), batch(session, "21F0", "21F1", "21F2").map { it.command })
             // Getting in step again takes an `ATAR` more.
-            assertEquals("$answer", around("21F0", "21F1").filter { it != "ATAR" }, adapter.sent.drop(1).filter { it != " " && it != "ATAR" })
+            assertEquals("$answer", probe + around("21F0", "21F1").filter { it != "ATAR" }, adapter.sent.drop(1).filter { it != " " && it != "ATAR" })
             assertEquals("the filter is gone", listOf("ATAR", "ATSH7DF"), adapter.sent.takeLast(2))
             assertFalse(session.isClosed)
         }
@@ -779,7 +785,7 @@ class ElmSessionTest {
             }
         }
         assertThrows("three bytes are for 2A and 40", CommandRefused::class.java) { session.requestBehind750("C3", "22F190") }
-        for (raw in listOf("ATCEA", "ATCEA2A", "ATCEA40", "ATCEAC3", "at cea 2a", "ATCEA01")) {
+        for (raw in listOf("ATTAF1", "ATTA2A", "ATTA40", "at ta f1", "ATTA04", "ATCEA", "ATCEA2A", "ATCEA40", "ATCEAC3", "at cea 2a", "ATCEA01")) {
             assertThrows(CommandRefused::class.java) { session.send(raw) }
             assertThrows(CommandRefused::class.java) { session.request("7E0", raw) }
         }
@@ -803,7 +809,7 @@ class ElmSessionTest {
         val refusing = FakeAdapter(mapOf("ATCEA2A" to "?\r\r>"))
         val session = ready(refusing)
         assertThrows(IOException::class.java) { session.requestBehind750("2A", "2101") }
-        assertEquals(behind750 - "2101", refusing.sent.drop(1))
+        assertEquals(probe + (behind750 - "2101"), refusing.sent.drop(1))
         assertFalse(session.isClosed)
 
         for (restore in listOf("ATCEA", "ATFCSM0", "ATAR", "ATSH7DF")) {
@@ -814,6 +820,48 @@ class ElmSessionTest {
         val silent = ready(FakeAdapter(mapOf("2101" to null)))
         assertTrue(silent.requestBehind750("2A", "2101").timedOut)
         assertTrue(silent.isClosed)
+    }
+
+    @Test fun `an adapter that doesn't know the tester address is asked as before, and keeps its session`() {
+        val adapter = FakeAdapter(mapOf("ATTAF1" to "?\r\r>", "2101" to "7582A0661010203\r\r>", "ATZ" to "ELM327 v1.3\r\r>"))
+        val session = ready(adapter)
+        val without = behind750.filterNot { it.startsWith("ATTA") }
+        repeat(2) { assertEquals(listOf("7582A0661010203"), session.requestBehind750("2A", "2101").lines) }
+        assertEquals("tried once", probe + without + without, adapter.sent.drop(1))
+        assertFalse(session.isClosed)
+        // After a reset nobody knows.
+        session.initialize()
+        val before = adapter.sent.size
+        session.requestBehind750("2A", "2101")
+        assertEquals(probe + without, adapter.sent.drop(before))
+    }
+
+    @Test fun `a tester address that can't be taken back ends the session, and an odd or missing answer to the first try sets none`() {
+        var tries = 0
+        val stuck = FakeAdapter()
+        stuck.onCommand = { if (it == "ATTAF1" && ++tries == 2) stuck.answers["ATTAF1"] = "?\r\r>" }
+        val session = ready(stuck)
+        session.requestBehind750("2A", "2101")
+        assertTrue(session.isClosed)
+
+        val odd = FakeAdapter(mapOf("ATTAF1" to "ELM327 v2.1\r\r>"))
+        assertThrows(IOException::class.java) { ready(odd).requestBehind750("2A", "2101") }
+        assertEquals(probe, odd.sent.drop(1).distinct())
+
+        val silent = FakeAdapter(mapOf("ATTAF1" to null), onSpace = "STOPPED\r\r>")
+        val going = ready(silent)
+        going.requestBehind750("2A", "2101")
+        assertFalse(going.isClosed || "ATTA2A" in silent.sent)
+    }
+
+    @Test fun `an answer from another sub-address is nobody's`() {
+        for (answer in listOf("758400661010203\r\r>", "758F10661010203\r\r>", "7580661010203\r\r>", "758400661010203\r758C30661010203\r\r>")) {
+            val session = ready(FakeAdapter(mapOf("2101" to answer)))
+            val reply = session.requestBehind750("2A", "2101")
+            val decoded = Decoder.answer(Ask.Query("750", "2101", "2A"), reply.lines)
+            assertFalse("$answer: $decoded", decoded is Answer.Data || decoded is Answer.Refused)
+            assertFalse(session.isClosed)
+        }
     }
 
     @Test fun `no command slips in behind 750`() {
@@ -828,7 +876,7 @@ class ElmSessionTest {
         started.await()
         val others = List(3) { thread { repeat(5) { session.request("7E0", "010D") } } }
         (others + asking).forEach { it.join() }
-        val sent = adapter.sent.drop(1).joinToString(" ")
+        val sent = adapter.sent.drop(1).joinToString(" ").replaceFirst("ATTAF1 ATSH750", "ATSH750")
         assertEquals("", sent.replace(behind750.joinToString(" "), "").replace("ATSH7E0 010D", "").trim())
         assertEquals(5, adapter.sent.count { it == "ATCEA2A" })
     }

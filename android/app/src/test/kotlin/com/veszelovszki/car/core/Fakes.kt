@@ -132,6 +132,8 @@ class FakeElm(
     private val buffer: Int = 60,
     /** Only a reset gets rid of a group's filter. */
     private val keepsFilters: Boolean = false,
+    /** False for an adapter that says `?` to `ATTA`. */
+    private val takesTester: Boolean = true,
 ) {
     val sent = CopyOnWriteArrayList<Pair<String, String>>()
 
@@ -149,6 +151,9 @@ class FakeElm(
     @Volatile var isListening = false
     private var header = "7DF"
     private var subAddress = ""
+
+    /** With a sub-address, only answers that start with this get through. */
+    private var tester = "F1"
     private var last = ""
     private var owesPrompt = false
     private var isHung = false
@@ -229,6 +234,7 @@ class FakeElm(
                 header = "7DF"
                 filter = ""
                 subAddress = ""
+                tester = "F1"
                 say("ATZ\r\r\rELM327 v2.1\r\r>")
             }
             command == "ATI" -> say("ELM327 v2.1\r\r>")
@@ -244,6 +250,10 @@ class FakeElm(
                 if (command.matches(Regex("ATCRA..."))) filter = command.drop(5) + "/7FF"
                 if (command.startsWith("ATCF")) filter = command.drop(4) + "/7FF"
                 if (command.startsWith("ATCM")) filter = filter.take(4) + command.drop(4)
+                if (command.startsWith("ATTA")) {
+                    if (!takesTester) return say("?\r\r>")
+                    tester = command.drop(4)
+                }
                 if (command.startsWith("ATCEA")) subAddress = command.drop(5)
                 if (command in setOf("ATAR", "ATCRA") && !(keepsFilters && !filter.endsWith("7FF"))) filter = ""
                 say("OK\r\r>")
@@ -253,6 +263,7 @@ class FakeElm(
                 val isFalse = davids?.isFalseNoData() == true
                 val ecu = if (subAddress.isEmpty()) header else "$header/$subAddress"
                 val lines = if (isFalse) null else car(ecu, command)?.let { frames(header, it, subAddress) }
+                    ?.filter { subAddress.isEmpty() || it.drop(3).startsWith(tester) }
                     ?.filter { if (filter.isEmpty()) it.startsWith("7E") else passes(it) }?.ifEmpty { null }
                     .let { if (sticking == null) it else sticking.print(it, manner) }
                 if (lines == null) clock.pass(davids?.silenceMs ?: 0)
