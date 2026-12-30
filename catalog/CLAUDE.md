@@ -12,6 +12,7 @@
 - A Toyota-specific request becomes `tried` once this car answered it (the debug server's `CANDIDATES` says so), and `verified` only after its value matched this car. Say in `source` when and against what.
 - The odometer stays the last request: a Go test counts on it.
 - An answer with an unsure layout is a `raw` signal, under a key the UI doesn't know: `raw_<ecu>_<command>`. Those need no golden decode, one test covers them all.
+- A value with `"stored": false` is shown and not kept, since the raw answer next to it is. That's for answers whose values belong together, like the battery blocks.
 - Never add services beyond 01, 03, 06, 07, 09, 21, and 22, and never 0604 or 0608 (`CommandGate` says why). The public Prius lists mix in writes: `3B…` and `30…` rows change settings, turn off traction control, and drive the battery fan. Never copy those.
 - ❌ **From 780, the airbag computer, only service 21, and only while the car stands.** David decided that. Candidates there stay raw, and `Request.onlyStandingStill` makes the poller wait for a minute at speed 0 (the app doesn't know the gear, so a very long red light counts too). The tier of `2104`, the belt buckles, is medium, so a belt can be tried out in seconds.
 
@@ -49,6 +50,14 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 - **7C0 `2129` (fuel) answers.** So its silence was the first adapter's. Not compared with the gauge yet.
 - Nobody behind 750 answered, on either adapter. That was without `ATTA`, so the adapter may have dropped the answers ([RaceChrono's forum](https://racechrono.com/forum/d/2178-2178) has a bus capture of that). With it, nobody has tried yet.
 - Listening to 620, 127, 0B4, 3BC, 614, and 3B7 gave no frame at all.
+
+## Batteries (answers up to 2026-12-30)
+
+- 7E2 `2181`: the first eight 16-bit words are the blocks, on OBDb's scale. They fit between the lowest and highest of `2192`, except when the load changed between the two answers. The ninth word is the 12 V system, on OBDb's scale for the Prius v (raw * 47 / 38550 − 40), and reads about 0.2 V under `0142`. What's behind it is open.
+- **`2181` is medium and `2192` slow**, since the first has all eight. Four frames in place of three, and the pace of the fast ones stayed the same.
+- 7E2 `2195`: eight bytes, all the same the first time. If they never differ, they're no measurement. The battery page then says so by itself.
+- 7E2 `2141` byte 4 fits as the 12 V battery's temperature. Compare it with a thermometer in the boot to make it `verified`.
+- Nothing gives single cells, though the battery's computer measures them. Whether any request passes them on is open.
 
 ## Reading the fuel trims
 

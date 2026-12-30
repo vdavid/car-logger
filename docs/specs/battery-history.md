@@ -7,12 +7,13 @@ David's wish (2026-12-30): the Service screen's rows “Battery blocks”, “Fa
 - **Eight block voltages in one answer** (7E2 `2181`), and a resistance per block (`2195`). Scales from OBDb.
 - **No single cells.** Toyota's rescue guide for the Prius+ has 56 lithium cells of 3.6 V in series, 201.6 V. The car counts eight blocks, so a block is seven cells. That division is ours, and nobody has opened this battery to check. “Per cell” is always a block's voltage divided by seven, and the page says so: one weak cell among seven hides in it.
 - **The 12 V battery's own temperature** (7E2 `2141`, byte 4), called “auxiliary battery temperature” by OBDb for the Prius v and the CT 200h.
+- **Not which block sits where**, and not where the temperature sensors are. The picture's order is assumed, and the page says so.
 - **Fault codes** from the engine and the hybrid computer only, and the km since they were cleared.
 
 ## What the pages don't claim
 
-- **No percentage per block.** Voltage says how full a lithium cell is only at rest, and only with that very cell's curve. Toyota hasn't published this one's, nor its exact chemistry. The car's own charge is for the whole battery. The page says this in a sentence.
-- **No alarm colors for blocks.** Toyota's limit for this battery wasn't found. The older limit on Service (0.3 V, `wideSpread`) stays where it is.
+- **No percentage per block.** Voltage says how full a lithium cell is only at rest, and only with that very cell's curve, which isn't published. The cells are NCA ([Nikkei, 2011](https://www.nikkei.com/article/DGXNASFK21033_R20C11A9000000/)). A published NCA model (Kim et al. 2011, in PyBaMM) comes close to one owner's log between 40 and 62%, and there it's nearly a straight line: about 0.057 V per block for each percent. So a percentage would say nothing that the volts don't. The page only uses the slope, to say what a difference between two resting blocks means.
+- **No alarm colors for blocks.** Toyota's limit for this battery wasn't found. The numbers around the web (0.3 V, or over 1 V) are for the nickel packs, and Service's old 0.3 V mark came from there. It's gone.
 - **No percentage for the 12 V battery while the car charges it.** Around 14.6 V is the charger's voltage.
 - **Silence isn't health.** Between two drives nobody asks for codes, so those stretches are drawn as unknown.
 
@@ -26,7 +27,7 @@ David's wish (2026-12-30): the Service screen's rows “Battery blocks”, “Fa
 
 ## The 12 V battery at rest
 
-- **The adapter measures it for free**: `ATRV` asks the adapter, not the car. The poller already sends it while a connected car is silent. Those readings are kept now, at most one every five minutes, with how long ago the car last answered. There's one more at the start of each connection, before the first question to the car. The car isn't woken up, no connection lasts longer, and nothing connects more often.
+- **The adapter measures it for free**: `ATRV` asks the adapter, not the car. The poller already sends it while a connected car is silent. Those readings are kept now, at most one every five minutes, with how long ago the car last answered. There's one more at the start of each connection, before the first question to the car: that one is new. The car isn't woken up, no connection lasts longer, and nothing connects more often.
 - So a rested reading comes when the app connects before the car is switched on. The page says how: open the app next to the car first.
 - **The adapter may be off by a volt or more.** When the car was already on at that first reading, its own 12 V value follows within two minutes. The middle of at least three such pairs corrects the adapter. Until then there's no percentage.
 - **Percent, as a range, only after four hours of rest**, from two battery makers' tables for AGM batteries: East Penn (form 0004: 12.8, 12.6, 12.3, 12.0, 11.8 V for 100, 75, 50, 25, 0%) and EnerSys (Odyssey manual: 12.9, 12.6, 12.2, 11.9, 11.5 V), with 0.1 V of doubt either way, since the adapter counts in tenths. Four hours is EnerSys' number.
@@ -50,4 +51,4 @@ The phone deletes samples once the server has them, so the server sums them up.
 - **Fault codes**: now, when last cleared, then each known code with first seen, last seen, and how long it was there: at least from the first to the last time it was seen, at most between the clean checks around that. “Cleared” only if the km since clearing started over in that gap.
 - **12 V battery**: voltage over time, drives tinted, rested readings and David's checks as dots, temperature below.
 
-The battery picture is a component of its own (`ui/src/battery/`) with one contract: named nodes `block-1` to `block-8`, and in them `cell-<block>-<n>`. A model file with the same names replaces the one made in code. Which end of the battery is block 1 isn't known.
+The battery picture is a component of its own (`ui/src/battery/`), and `model.ts` in there is the only place that knows the model's file. The contract with it: named nodes `block-1` to `block-8`, and in them `cell-<block>-<n>`. The file is a copy from `prius-v-model`, `assemblies/hybrid-battery/`. Its sizes are right within about 1 cm.

@@ -24,6 +24,7 @@ The Android foreground service is the core. It works with the screen off, with n
 - `Signal`: `key` (snake_case with its unit, `odometer_km`), `name`, `unit`, `bit_offset`, `bit_length`, `signed`, `mul`, `div`, `add`,
   optional `min`/`max` (outside them the sample is dropped and logged), optional `map` (raw number to text), optional `null_raw`.
 - A `Signal` with `"raw": true` has only `key` and `name` besides: the whole answer as hex text (`A5A3A6A700`), for one we can't surely read yet.
+  Its values can stand next to it with `"stored": false`: the page gets them, and nobody keeps them twice.
   At most 500 bytes, and longer ones are dropped. They're stored and uploaded, and reach the page only while All readings is open.
 - `record` (`"0B24"`) is for service 06, and required there: which of the answer's records to read, by test and unit ID. Bit offsets then count from the record's value.
 - `split` is for a code that stands for two things: `{ "text": "A/B", "standing": "A", "otherwise": "B", "by": "<another signal>", "says": "<its text>" }`. A can only be true while the car stands, and
@@ -49,8 +50,8 @@ The adapter answers about four questions a second, and speed, rpm, and battery c
 5. Everything else that isn't a candidate, the longest waiting first.
 6. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
 
-`PaceTest` measures it. On a copy of the V-LINK, with nobody behind 750 answering and nothing to listen to, as in the car, each of the 930 candidates had its first try after 29 minutes of driving, and all but those
-behind 750 after 16. Speed goes out every 1.07 s, rpm and current every 1.13 s, and the gear every 2.4 s. Version 0.11.3 took 45 minutes on the same copy, without a gear.
+`PaceTest` measures it. On a copy of the V-LINK, with nobody behind 750 answering and nothing to listen to, as in the car, each of the 927 candidates had its first try after 29 minutes of driving, and all but those
+behind 750 after 16. Speed goes out every 1.07 s, rpm and current every 1.14 s, the eight battery blocks every 11 s or so, and the gear every 2.4 s. Version 0.11.3 took 45 minutes on the same copy, without a gear.
 
 The rest of the numbers are from a copy of David's first adapter, with the private catalog or as many made-up requests, more than 900 candidates in all. The first try of all takes about
 70 minutes of driving, spread over as many drives as it takes, and the `medium` ones come in the first three. If the car then answered every single one, which it won't, `medium` ones would get a turn every 40 s
@@ -74,6 +75,8 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 - `seq` rises by one per install and never repeats. `device` in the upload is a UUID made at install, since a reinstall starts `seq` over. `ts` is Unix milliseconds. Exactly one of `num` and `text`.
 - A trip starts at the first answer from the car and ends after five minutes without one.
 - The phone stores a value when it changes, and at least once a minute while it keeps arriving.
+- `adapter_v` is the one sample with a time of its own in it: `"<ts> <mV> <ms since the car answered, or -> <the car's own mV, or ->"`. The adapter measures the 12 V battery also while the car sleeps, and
+  that's no answer of the car's, so it goes into the next trip's samples and starts or prolongs none.
 - An hour of driving is about 12,500 samples (speed, rpm, and current are two thirds, raw answers one twentieth): 1.1 MB on the phone until the second upload,
   1.4 MB of JSON per upload before gzip, 0.9 MB on the server.
 
@@ -144,6 +147,8 @@ app is on the screen. Otherwise it's a 404.
   fixed), `.openLog()`.
 - From Service: `.snooze(id)` and `.unsnooze(id)`, see "What's due". From the settings, `.fixIconDot()` asks for the notification permission, or opens the phone's
   notification settings.
+- From the pages behind Service's battery and fault code rows: `.historyOpen(bool)`. While one is open, the phone sends `window.car.receiveHistory(history)`: at once with what it has,
+  again when the server answered, and every 30 seconds. `history` is `{ fetchedAt?, problem?, drives, adapter }`, with the drives and the adapter as in "History", and what isn't uploaded yet added.
 - From All readings: `.readingsOpen(bool)`. While it's open, the state has more in it, see "All readings".
 - From the map: `.openDirections()` (walking, to `parked.spot`) and `.openMapCredit()`. The page passes no address, so it can't choose one.
 - From the acknowledgements and the guides: `.openLink(address)`, in the browser. It opens only what's in the lists in `Links.kt`, which are exactly the acknowledgements' and the guides' sources' links, or an https link that stands, whole, in a `how_to` of the CRM's copy. The native side looks that up itself.
@@ -288,6 +293,8 @@ but they get far fewer listens than the signs. Collision warnings are in All rea
 `tailgate`, `hood` (each `open` or `closed`), `mil` (`on` or `off`), `fault_count`. Any may be missing.
 
 The doors and the gear most likely come from broadcast frames (catalog/CLAUDE.md). Until that's checked on the car, they stay unknown.
+The battery page takes `hv_block_1_v` to `hv_block_8_v` and `hv_block_1_mohm` to `hv_block_8_mohm`, and the 12 V page `battery_12v_c`. They're shown and never stored: `raw_7e2_2181`,
+`raw_7e2_2195`, and `raw_7e2_2141` have them.
 The catalog also has `fuel_l`, `hv_block_count`, and `since_codes_cleared_km`.
 
 ## Screens and what they need

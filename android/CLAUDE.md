@@ -50,6 +50,14 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - Version 3 of the database added `last_values` and `parking`, filled from the samples and trips that were there. `StoreTest` has version 2 as it shipped.
 - Version 2 built its first trips from the samples that hadn't been uploaded yet. The oldest of those may miss its beginning.
 
+## History
+
+- `HistoryCopy` keeps the server's `/v1/history` for offline, and adds what the server doesn't have yet: every sample above its `through`, summed up by `DriveHistory`. **The same rules are in the server's `history.go`**: change both and `catalog/history-golden.json` together.
+- It's fetched after the uploads that follow a drive, and when one of the pages opens, but only if something was uploaded since. A 404 or 403 means an older server.
+- `Store.adapterVolts` keeps the adapter's own voltmeter (`ATRV`), at most every five minutes, in `adapter_volts`. The poller reads it once before the first question of a session, and otherwise only while the car is silent, as before. It never touches the trip.
+- Version 5 of the database added `adapter_volts`. ❌ Each step in `openChecked` needs its own `if (db.version < n)`: the one for version 4 had none, and would have failed on every phone.
+- `StickingTest` and one of `PaceTest`'s tests play an adapter whose luck depends on a seed, and any change in the catalog shuffles it. Before picking another seed, run a few dozen on both versions and compare: the seed may change, the average may not.
+
 ## The parking spot
 
 - `Parking` decides, `PhoneLocator` asks Android, and `Recorder` tells it about speeds, the odometer, and the end of a session. One row in the database keeps it.
