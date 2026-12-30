@@ -50,6 +50,18 @@ type Signal struct {
 	Raw bool `json:"raw"`
 	// Record picks one record of a service 06 answer by its test ID and its unit's ID. The bits count from its value.
 	Record string `json:"record"`
+	// Split is for a code that stands for two things.
+	Split *Split `json:"split"`
+}
+
+// Split says how to tell them apart: Standing can only be true while the car stands, and then the signal By says Says. The app believes that only
+// once it has held on the road (Splits.kt). Until then, and whenever it isn't sure, the reading stays at Text.
+type Split struct {
+	Text      string `json:"text"`
+	Standing  string `json:"standing"`
+	Otherwise string `json:"otherwise"`
+	By        string `json:"by"`
+	Says      string `json:"says"`
 }
 
 const (
@@ -75,13 +87,13 @@ var (
 	// The only services this car may ever be asked for. The app's gate says why 0604 and 0608 are out.
 	commandPattern = regexp.MustCompile(`^(01[0-9A-F]{2}|03|06([1-9A-F][0-9A-F]|0[0-35-79A-F])|07|09[0-9A-F]{2}|21[0-9A-F]{2}|22[0-9A-F]{4})$`)
 
-	tiers    = []string{"fast", "medium", "slow", "once"}
+	tiers    = []string{"fast", "quick", "medium", "slow", "once"}
 	statuses = []string{"standard", "verified", "tried", "candidate"}
 
 	openClosed = []string{"open", "closed"}
 	// What the UI expects from the text signals.
 	textValues = map[string][]string{
-		"mil": {"on", "off"}, "gear": {"P", "R", "N", "D", "B"}, "parking_brake": {"on", "off"},
+		"mil": {"on", "off"}, "gear": {"P", "R", "N", "D", "B", "P/N"}, "parking_brake": {"on", "off"},
 		"door_fl": openClosed, "door_fr": openClosed, "door_rl": openClosed, "door_rr": openClosed,
 		"tailgate": openClosed, "hood": openClosed,
 	}
@@ -206,6 +218,15 @@ func Validate(c *Catalog) []string {
 			}
 		}
 	}
+	for _, r := range c.Requests {
+		for _, s := range r.Signals {
+			if s.Split != nil {
+				for _, p := range splitProblems(c, s) {
+					report(r.Header+" "+r.Command+" "+s.Key, "%s", p)
+				}
+			}
+		}
+	}
 	if fast > maxFastRequests {
 		report("catalog", "%d fast requests, at most %d keep up with the adapter", fast, maxFastRequests)
 	}
@@ -218,7 +239,7 @@ func signalProblems(r Request, s Signal) []string {
 			return []string{"a required field is missing"}
 		}
 		if s.Unit != nil || s.BitOffset != nil || s.BitLength != nil || s.Signed != nil || s.Mul != nil || s.Div != nil ||
-			s.Add != nil || s.Min != nil || s.Max != nil || s.Map != nil || s.NullRaw != nil || s.Record != "" {
+			s.Add != nil || s.Min != nil || s.Max != nil || s.Map != nil || s.NullRaw != nil || s.Record != "" || s.Split != nil {
 			return []string{"a raw signal is the whole answer, so it takes only a key and a name"}
 		}
 		if _, isText := textValues[s.Key]; isText {
@@ -289,6 +310,36 @@ func signalProblems(r Request, s Signal) []string {
 		}
 	}
 	return problems
+}
+
+func splitProblems(c *Catalog, s Signal) []string {
+	var problems []string
+	has := func(m map[string]string, text string) bool {
+		for _, t := range m {
+			if t == text {
+				return true
+			}
+		}
+		return false
+	}
+	split := *s.Split
+	if !has(s.Map, split.Text) {
+		problems = append(problems, fmt.Sprintf("split: the map has no %q", split.Text))
+	}
+	if split.Standing == "" || split.Otherwise == "" || split.Standing == split.Otherwise {
+		problems = append(problems, "split: standing and otherwise are the two things it can be")
+	}
+	if wanted, isText := textValues[s.Key]; isText && !(slices.Contains(wanted, split.Standing) && slices.Contains(wanted, split.Otherwise)) {
+		problems = append(problems, "split: into something the UI doesn't know")
+	}
+	for _, r := range c.Requests {
+		for _, by := range r.Signals {
+			if by.Key == split.By && by.Key != s.Key && has(by.Map, split.Says) {
+				return problems
+			}
+		}
+	}
+	return append(problems, fmt.Sprintf("split: no signal %s that can say %q", split.By, split.Says))
 }
 
 func rawRange(s Signal) (int64, int64) {

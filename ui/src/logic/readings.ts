@@ -39,6 +39,7 @@ export interface ReadingGroup {
 
 const paces: Record<Tier, string> = {
 	fast: 'At most once a second',
+	quick: 'At most every two seconds',
 	medium: 'At most every 10 seconds',
 	slow: 'At most once a minute',
 	once: 'At most every five minutes'

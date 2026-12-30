@@ -35,6 +35,8 @@ data class Trial(
     val lastAt: Long = 0,
     val lastRaw: String = "",
 ) {
+    /** Whether the ECU ever said anything to it, even no. */
+    val hasSpoken get() = answeredStill + answeredMoving + refused + odd > 0
     val tries get() = answeredStill + answeredMoving + refused + silent + odd + disturbed
 
     /**
@@ -72,6 +74,14 @@ data class Trial(
         }
     }
 
+    /**
+     * What it still says once there's another adapter: that the car answers it, or refuses it. Silence and trouble may have been the old one's.
+     */
+    fun withoutAdapter(): Trial {
+        val kept = Trial(request, answeredStill, answeredMoving, refused)
+        return if (kept.tries == 0) kept else kept.copy(lastAt = lastAt, lastRaw = lastRaw)
+    }
+
     companion object {
         const val SILENT_TRIES = 6
         const val SILENT_DAYS = 3
@@ -83,7 +93,12 @@ data class Trial(
 }
 
 /** Remembers how every `candidate` did. [save] gets each change, and a full disk only costs the memory of it. */
-class Candidates(known: List<Trial> = emptyList(), private val log: (String) -> Unit = {}, private val save: (Trial) -> Unit = {}) {
+class Candidates(
+    known: List<Trial> = emptyList(),
+    private val log: (String) -> Unit = {},
+    private val save: (Trial) -> Unit = {},
+    private val saveAll: (List<Trial>) -> Unit = { it.forEach(save) },
+) {
     private val trials = known.associateByTo(HashMap()) { it.request }
 
     @Synchronized
@@ -118,6 +133,21 @@ class Candidates(known: List<Trial> = emptyList(), private val log: (String) -> 
         } catch (e: SQLException) {
             log("Couldn't store how $request did: ${e.message}")
         }
+    }
+
+    /** For another adapter: whatever never answered nor refused gets asked again. False if it couldn't be stored, and then nothing changed. */
+    @Synchronized
+    fun startOver(): Boolean {
+        val fresh = trials.values.map { it.withoutAdapter() }
+        try {
+            saveAll(fresh)
+        } catch (e: SQLException) {
+            log("Couldn't start over with the candidates: ${e.message}")
+            return false
+        }
+        fresh.associateByTo(trials) { it.request }
+        disturbances.clear()
+        return true
     }
 
     private companion object {

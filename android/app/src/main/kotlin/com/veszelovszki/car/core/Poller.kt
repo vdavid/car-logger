@@ -28,8 +28,8 @@ interface PollerEvents {
  * slow adapter slows them alike and starves none.
  *
  * Candidates stay out of that, so however many there are, they can't crowd out what works. Those that never answered get a
- * careful slot about every two seconds, right after a good speed answer. Those that did share it, and also fill the time in
- * which nothing else is due, as long as they'll be done before the next fast request. Parked or driving makes no difference,
+ * careful slot about every two seconds, right after a good speed answer, and one that was never even asked gets one after every speed while rpm and
+ * current keep up and the adapter loses nothing. Those that did answer share it, and also fill the time in which nothing else is due, as long as they'll be done before the next fast request. Parked or driving makes no difference,
  * except for [Request.onlyStandingStill].
  *
  * While the car stands, what's on the screens matters more than rpm: [whileStanding]. Questions to one ECU behind 750 share a setup
@@ -47,6 +47,7 @@ class Poller(
     private val candidates: Candidates = Candidates(),
     private val tuner: Tuner = Tuner(),
     private val listenMs: Long = 300,
+    private val splits: Splits = Splits(catalog),
 ) {
     enum class End { ADAPTER_GONE, CAR_ASLEEP, NO_DATA, STOPPED }
 
@@ -147,6 +148,9 @@ class Poller(
 
     /** In this silence. */
     private var searches = 0
+
+    /** When the last known question stayed without an answer in time, or when nobody knew yet. */
+    private var lostAt = clock.mono()
 
     /** Since the last speed. */
     private var neededCure = false
@@ -304,6 +308,11 @@ class Poller(
         toldAirFlow = isAsked
     }
 
+    /** Those that go right behind the fast ones. Also one that tells two things apart, while that's open: [Splits]. */
+    private fun quick() = everyday.filter { tierOf(it) == Tier.quick }
+
+    private fun tierOf(request: Request) = splits.tierOf(request) ?: request.tier
+
     private fun everyday() = if (countsAir()) everyday + airFlow!! else everyday
 
     private fun next(): Request? {
@@ -327,7 +336,7 @@ class Poller(
             for (request in lastLook) schedules.getValue(request).let { if (!it.seemsUnsupported) it.lastRun = null }
         }
         if (standsFirst(now)) return whileStanding(now)
-        return carefully(now) ?: longestWaiting(fast, now) ?: longestWaiting(everyday(), now) ?: filler(now)
+        return carefully(now) ?: longestWaiting(fast, now) ?: longestWaiting(quick(), now) ?: longestWaiting(everyday(), now) ?: filler(now)
     }
 
     /**
@@ -351,13 +360,13 @@ class Poller(
         speedMisses == 0 && stillSince.let { it != null && now - it >= STANDING_AFTER_MS } && standingRounds % 5 != 0
 
     /**
-     * The proven medium ones go ahead of everything but the speed: someone getting in looks at doors and belts. When none is due, the
+     * The quick ones, like the gear, and then the proven medium ones go ahead of everything but the speed: someone getting in looks at doors and belts. When none is due, the
      * careful slot comes next, or a parked car would never get asked anything new. The rest goes only as far as it's done before the speed is due.
      */
     private fun whileStanding(now: Long): Request? {
         fun next(requests: List<Request>) = longestWaiting(requests.filter { fits(it, now) }, now)
         val due = untried.filter { it.tier == Tier.medium && isProven(it) && mayAsk(it) && waited(it, now) >= 1 }
-        return next(due) ?: (if (due.isEmpty()) carefully(now) else null) ?: next(fast) ?: next(everyday()) ?: filler(now)
+        return next(quick()) ?: next(due) ?: (if (due.isEmpty()) carefully(now) else null) ?: next(fast) ?: next(everyday()) ?: filler(now)
     }
 
     /** Whether it'll be done before the speed is due. */
@@ -386,7 +395,7 @@ class Poller(
         .maxByOrNull { (_, waited) -> waited }?.first
 
     /**
-     * For those that never answered: the least tried ahead, and among those the medium ones, then the catalog's order. When there's
+     * For those that never answered: the least tried ahead, and among those the ones whose ECU isn't [muteEcus], then the medium ones, then the catalog's order. When there's
      * none, for the proven one that has waited the most intervals. One that this drive didn't ask yet counts from the drive's start, or
      * hundreds of rare ones would keep the frequent ones from a second turn.
      *
@@ -395,13 +404,16 @@ class Poller(
      */
     private fun carefully(now: Long): Request? {
         val lastSpeed = schedules.getValue(catalog.speed).lastRun ?: return null
-        if (now - lastCandidate < CANDIDATE_EVERY_MS || speedMisses > 0 || now - lastSpeed > FRESH_SPEED_MS) return null
+        if (now - lastCandidate < CANDIDATE_QUICKLY_MS || speedMisses > 0 || now - lastSpeed > FRESH_SPEED_MS) return null
+        val isFull = now - lastCandidate >= CANDIDATE_EVERY_MS
+        // As long as rpm and current keep up and the adapter loses nothing, one that nobody ever asked goes out after every speed.
+        val keepsUp = now - lostAt >= RELIABLE_AFTER_MS && fast.all { it.isSpeed || waited(it, now) <= KEEPS_UP }
+        if (!isFull && !keepsUp) return null
         val due = untried.filter { mayAsk(it) && waited(it, now) >= 1 }
         val (long, short) = due.partition { schedules.getValue(it).isLong }
         val next = due.firstOrNull { it.onlyStandingStill } // Its chances are rare.
             ?: (if (now - lastLong >= LONG_EVERY_MS) nextLong(long, now) else null)
-            ?: leastTried(short)
-            ?: short.maxByOrNull { waited(it, now) }
+            ?: if (isFull) leastTried(short) ?: short.maxByOrNull { waited(it, now) } else leastTried(short.filter { candidates.of(it).tries == 0 })
         if (next != null) lastCandidate = now
         return next
     }
@@ -415,8 +427,19 @@ class Poller(
         return next
     }
 
-    private fun leastTried(requests: List<Request>) =
-        requests.filterNot(::isProven).minWithOrNull(compareBy({ candidates.of(it).tries }, { it != airFlow }, { it.tier }))
+    private fun leastTried(requests: List<Request>): Request? {
+        val mute = muteEcus()
+        return requests.filterNot(::isProven)
+            .minWithOrNull(compareBy({ candidates.of(it).tries }, { it != airFlow }, { ecu(it) in mute }, { it.tier }))
+    }
+
+    private fun ecu(request: Request) = "$request".substringBeforeLast(' ')
+
+    /** Those that said nothing at all to a few different questions. Most likely this car doesn't have them, so the rest of their questions can wait. */
+    private fun muteEcus(): Set<String> = untried.groupBy(::ecu).filterValues { requests ->
+        val trials = requests.map(candidates::of)
+        trials.none { it.hasSpoken } && trials.count { it.silent > 0 } >= MUTE_AFTER
+    }.keys
 
     /** A proven candidate that fits in before the next fast request. The medium ones first: those are on the screens. */
     private fun filler(now: Long): Request? {
@@ -455,7 +478,7 @@ class Poller(
             request == engineLoad && countsAir() -> 4 * Tier.medium.intervalMs
             // Those that wait for the car to stand have too few chances for that.
             request.isCandidate && !isProven(request) && !request.onlyStandingStill -> CANDIDATE_RETRY_MS
-            else -> request.tier.intervalMs
+            else -> tierOf(request).intervalMs
         }
         // Misses of a proven one are mostly the adapter's.
         val maxDoublings = if (request.isCandidate && isProven(request)) 1 else 20
@@ -585,7 +608,10 @@ class Poller(
         if (isKnown) {
             val isInTime = Decoder.answer(ask, reply.lines).let { it is Answer.Data || it is Answer.Refused }
             deaf = if (isInTime) 0 else deaf + 1
-            if (!isInTime) missedKnown = true
+            if (!isInTime) {
+                missedKnown = true
+                lostAt = clock.mono()
+            }
             // While the car is off, nothing would work.
             if (live && isUntouched && tuner.asked(clock.mono() - start, isInTime)) {
                 session.use(tuner.talk)
@@ -630,7 +656,7 @@ class Poller(
         val readings = decode(request, data.bytes)
         if (request.isSpeed) speed(readings.singleOrNull()?.num)
         readings.find { it.key == "rpm" }?.num?.let { rpm = it }
-        events.readings(ts, request.tier, readings)
+        for ((tier, told) in splits.took(ts, readings).groupBy({ it.tier ?: request.tier }, { it.reading })) events.readings(ts, tier, told)
     }
 
     private fun answered(request: Request, ask: Ask.Query, reply: ElmReply, ts: Long) {
@@ -759,6 +785,15 @@ class Poller(
         const val FAULT_CODES_RETRY_MS = 60_000L
         /** After every second speed, so about every two seconds. At exactly 2,000, half of them would slip to the third. */
         const val CANDIDATE_EVERY_MS = 1_500L
+        const val CANDIDATE_QUICKLY_MS = 800L
+
+        /** In intervals: how late rpm and current may be for that. */
+        const val KEEPS_UP = 1.2
+
+        const val RELIABLE_AFTER_MS = 60_000L
+
+        /** Different questions to one ECU. */
+        const val MUTE_AFTER = 3
         const val CANDIDATE_RETRY_MS = 120_000L
 
         /** A guess for a request that wasn't asked in this session yet. */

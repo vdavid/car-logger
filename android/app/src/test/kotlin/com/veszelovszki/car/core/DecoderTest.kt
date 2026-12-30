@@ -175,10 +175,21 @@ class DecoderTest {
         assertEquals(realCatalog.requests, Catalog.parse(public, extra(header = "\"7E0\"", command = "2128")).requests)
         for (behind in listOf("2A", "C3")) Catalog.parse(public, extra("\"750\", \"sub_address\": \"$behind\"", "21F0"))
         val numbers = """"bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0"""
+        assertEquals("one that's worked out needn't be raw", "raw_made_up_22f0aa", Catalog.parse(public, extra(status = "tried", tier = "quick", signal = numbers)).requests.last().signals.single().key)
         for (bad in listOf(
-            extra(tier = "fast"), extra(status = "tried"), extra(command = "04"), extra(command = "3BA700"), extra(signal = numbers),
+            extra(tier = "fast"), extra(command = "04"), extra(command = "3BA700"), extra(signal = numbers),
             extra("\"750\", \"sub_address\": \"C3\""), extra("\"750\", \"sub_address\": \"3C\"", "21F0"),
         )) assertThrows(bad, IllegalArgumentException::class.java) { Catalog.parse(public, bad) }
+    }
+
+    @Test fun `a split needs a signal that can settle it`() {
+        val public = File("../../catalog/signals.json").readText()
+        fun split(text: String = "a/b", by: String = "mil", says: String = "off") = extra(status = "tried", signal = """"bit_offset": 0, "bit_length": 8, "signed": false,
+            "mul": 1, "div": 1, "add": 0, "map": {"1": "a/b"}, "split": {"text": "$text", "standing": "a", "otherwise": "b", "by": "$by", "says": "$says"}""")
+        assertEquals("a", Catalog.parse(public, split()).requests.last().signals.single().split!!.standing)
+        for (bad in listOf(split(text = "a"), split(by = "rpm"), split(by = "nothing"), split(by = "raw_made_up_22f0aa"), split(says = "maybe"))) {
+            assertThrows(bad, IllegalArgumentException::class.java) { Catalog.parse(public, bad) }
+        }
     }
 
     /** Passes without the file, as in any clone but the owner's. */

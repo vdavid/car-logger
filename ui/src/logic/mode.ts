@@ -1,5 +1,6 @@
 import type { CarState } from '../bridge';
 import { liveNum, liveText, read } from './reading';
+import { parkOrNeutral } from './telltales';
 
 export interface Mode {
 	driving: boolean;
@@ -26,8 +27,10 @@ export function nextMode(previous: Mode, state: CarState, now: number): Mode {
 	const { phase } = state.link;
 	if (phase === 'adapter-only' || phase === 'stopped') return parked;
 	const speed = liveNum(read(state, 'speed_kmh', now));
-	const gear = liveText(read(state, 'gear', now));
-	if (phase !== 'live' || (speed === undefined && !gear))
+	const told = liveText(read(state, 'gear', now));
+	// Not knowing which of the two is like no gear at all: the time decides.
+	const gear = told === parkOrNeutral ? undefined : told;
+	if (phase !== 'live' || (speed === undefined && !told))
 		return previous.driving && now - previous.heard < lostFor ? previous : parked;
 
 	if (gear === 'P' && !(speed && speed > tooFastForP)) return parked;
@@ -39,7 +42,7 @@ export function nextMode(previous: Mode, state: CarState, now: number): Mode {
 			driving: true,
 			at: now,
 			heard: now,
-			way: gear === 'N' || gear === 'R' ? way : 'forward'
+			way: gear === 'N' || gear === 'R' || told === parkOrNeutral ? way : 'forward'
 		};
 	}
 	const stood = now - previous.at;

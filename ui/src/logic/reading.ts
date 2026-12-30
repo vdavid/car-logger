@@ -7,6 +7,7 @@ const hour = 60 * minute;
 /** A value older than this isn't live any more: a few missed rounds of its tier. */
 export const liveFor: Record<Tier, number> = {
 	fast: 5 * second,
+	quick: 8 * second,
 	medium: 30 * second,
 	slow: 150 * second,
 	once: 11 * minute
@@ -15,6 +16,7 @@ export const liveFor: Record<Tier, number> = {
 /** After this, the last value says nothing about now, so it's gone. The odometer's tier keeps its last value. */
 export const shownFor: Record<Tier, number> = {
 	fast: 2 * minute,
+	quick: 2 * minute,
 	medium: 30 * minute,
 	slow: 12 * hour,
 	once: Infinity

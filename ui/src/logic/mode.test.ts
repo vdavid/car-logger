@@ -89,6 +89,24 @@ describe('parked or a red light', () => {
 			)
 		).toEqual([false, true, true, true]);
 	});
+	it('goes by the time while a source can’t tell which of two gears it is', () => {
+		const either = 'P/N';
+		const drive: [number, Moment] = [20, { kmh: 40, gear: 'D' }];
+		expect(driving(drive, [stillFor / 1000 - 1, { kmh: 0, gear: either }])[1]).toBe(true);
+		expect(driving(drive, [stillFor / 1000 + 1, { kmh: 0, gear: either }])[1]).toBe(false);
+		// Long at a red light in D already, so now it's most likely parked.
+		expect(driving(drive, [120, { kmh: 0, gear: 'D' }], [1, { kmh: 0, gear: either }])).toEqual([
+			true,
+			true,
+			false
+		]);
+		// Rolling, it's surely N, and that changes nothing.
+		const back: [number, Moment] = [4, { kmh: 4, gear: 'R' }];
+		expect(
+			driving(drive, back, [2, { kmh: 2, gear: either }], [enough + 1, { kmh: 0, gear: either }])
+		).toEqual([true, true, true, false]);
+		expect(driving([60, { kmh: 0, gear: either }])).toEqual([false]);
+	});
 	it('goes by the time alone without a gear', () => {
 		const drive: [number, Moment] = [20, { kmh: 40 }];
 		expect(driving(drive, [stillFor / 1000 - 1, { kmh: 0 }])[1]).toBe(true);

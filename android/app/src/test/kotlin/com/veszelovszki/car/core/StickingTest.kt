@@ -134,15 +134,21 @@ class StickingTest {
     }
 
     @Test fun `a silent candidate counts as silent only when the adapter wasn't deaf`() {
-        candidates = Candidates()
-        tuner = Tuner()
-        drive(900, 1, measured)
-        // The car answers all of service 01 from 7E0, so none of those may look silent.
-        val wronged = realCatalog.requests.filter { it.isCandidate && "$it".startsWith("7E0 01") && candidates.of(it).silent > 0 }
-        val asked = realCatalog.requests.filter { it.isCandidate && "$it".startsWith("7E0 01") && candidates.of(it).tries > 0 }
-        println("${wronged.size} of ${asked.size} look silent")
-        assertTrue("$wronged", wronged.size * 20 <= asked.size)
-        assertTrue(realCatalog.requests.any { it.isCandidate && candidates.of(it).silent > 0 })
+        var silent = 0
+        var tries = 0
+        // Which ones it hits is chance, so one drive says little.
+        for (seed in 1..6) {
+            candidates = Candidates()
+            tuner = Tuner()
+            drive(900, seed, measured)
+            // The car answers all of service 01 from 7E0, so none of those may look silent.
+            val trials = realCatalog.requests.filter { it.isCandidate && "$it".startsWith("7E0 01") }.map { candidates.of(it) }
+            silent += trials.sumOf { it.silent }
+            tries += trials.sumOf { it.tries }
+            assertTrue(realCatalog.requests.any { it.isCandidate && candidates.of(it).silent > 0 })
+        }
+        println("$silent of $tries look silent")
+        assertTrue("$silent of $tries", silent * 40 <= tries)
     }
 
     @Test fun `with the car off for long, a search for the protocol comes now and then, and the usual one is back after it`() {

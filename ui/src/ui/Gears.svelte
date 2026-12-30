@@ -1,15 +1,19 @@
 <script lang="ts">
 	import type { Reading } from '../logic/reading';
-	import { gears } from '../logic/telltales';
+	import { gears, parkOrNeutral } from '../logic/telltales';
 
 	let { gear }: { gear: Reading } = $props();
-	const current = $derived(gear.kind === 'missing' ? undefined : gear.text);
+	const text = $derived(gear.kind === 'missing' ? undefined : gear.text);
+	const either = $derived(text === parkOrNeutral);
+	const current = $derived(either ? ['P', 'N'] : gears.filter((name) => name === text));
 </script>
 
-{#if current && gears.includes(current)}
-	<p role="img" aria-label="Gear {current}">
+{#if current.length}
+	<p role="img" aria-label="Gear {current.join(' or ')}">
 		{#each gears as name (name)}
-			<span class={{ current: name === current, faded: gear.kind === 'old' }}>{name}</span>
+			<span class={{ current: current.includes(name), either, faded: gear.kind === 'old' }}>
+				{name}
+			</span>
 		{/each}
 	</p>
 {/if}
@@ -35,6 +39,10 @@
 		color: var(--ink);
 		font-size: 34px;
 		font-weight: 600;
+	}
+	/* A source may be unable to tell two gears apart. */
+	.current.either {
+		font-size: 23px;
 	}
 	.current.faded {
 		color: var(--old);

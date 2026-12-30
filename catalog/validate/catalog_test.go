@@ -345,6 +345,35 @@ func TestValidateCatches(t *testing.T) {
 }
 
 // The same services as the app's gate, minus those the catalog has no use for.
+func TestSplit(t *testing.T) {
+	catalog := func(split string) string {
+		signal := `"name": "Made up", "unit": "", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0`
+		request := `"header": "7E3", "tier": "quick", "status": "tried", "source": "made up"`
+		return `{"version": 1, "requests": [
+			{` + request + `, "command": "21F1", "signals": [{"key": "lift", ` + signal + `, "map": {"0": "parked/loose", "1": "up"}, "split": ` + split + `}]},
+			{` + request + `, "command": "21F2", "signals": [{"key": "hook", ` + signal + `, "map": {"5": "in", "3": "out"}}]}]}`
+	}
+	const good = `{"text": "parked/loose", "standing": "parked", "otherwise": "loose", "by": "hook", "says": "in"}`
+	check := func(split string) []string {
+		c, err := Parse([]byte(catalog(split)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Validate(c)
+	}
+	if problems := check(good); len(problems) > 0 {
+		t.Error(problems)
+	}
+	for _, change := range [][2]string{
+		{`"text": "parked/loose"`, `"text": "parked"`}, {`"otherwise": "loose"`, `"otherwise": "parked"`}, {`"standing": "parked", `, ``},
+		{`"by": "hook"`, `"by": "hood"`}, {`"by": "hook"`, `"by": "lift"`}, {`"says": "in"`, `"says": "on"`},
+	} {
+		if problems := check(strings.Replace(good, change[0], change[1], 1)); len(problems) != 1 {
+			t.Errorf("%s: %v", change[1], problems)
+		}
+	}
+}
+
 func TestCommandPattern(t *testing.T) {
 	services := map[string]bool{}
 	for n := range 0x10000 {

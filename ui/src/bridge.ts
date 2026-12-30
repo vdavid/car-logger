@@ -12,7 +12,7 @@ export type Phase =
 	| 'live'
 	| 'stopped';
 
-export type Tier = 'fast' | 'medium' | 'slow' | 'once';
+export type Tier = 'fast' | 'quick' | 'medium' | 'slow' | 'once';
 
 export interface Signal {
 	num?: number;
@@ -55,12 +55,17 @@ export interface CarState {
 	trip?: { id: string; startedAt: number; startKm?: number };
 	/** `built` is a date, YYYY-MM-DD. */
 	app: { version: string; built: string };
-	settings: Record<Setting, boolean>;
+	settings: Record<Setting, boolean> & {
+		/** What the adapter calls itself in Bluetooth. */
+		adapterName: string;
+	};
+	/** The names of what's paired with the phone, only while the settings are open. */
+	pairedDevices?: string[];
 	/** Whether the app starts by itself in a vehicle. Missing until Android answered. */
 	autoStart?: 'on' | 'off' | 'no-permission';
 	/** Whether Android would show the dot that `iconDot` asks for. Missing until somebody looked. */
 	canShowDot?: boolean;
-	/** Listening for the door signals went wrong, so it's off until the next start. */
+	/** Listening for the door signals went wrong, so it's off until the next start, or until someone switches it on again. */
 	learningPaused?: boolean;
 	/** Missing while the car answers, and when nobody knows. The spot is missing without a good location. */
 	parked?: { at: number; spot?: Spot };
@@ -140,6 +145,8 @@ export interface CarNative {
 	openBluetoothSettings(): void;
 	setKeepScreenOn(on: boolean): void;
 	saveSetting(name: Setting, on: boolean): void;
+	/** Takes anything: without a letter or digit, it's the usual name. Another adapter gets connected at once. */
+	saveAdapterName(name: string): void;
 	/** While it's open, Android's Back calls `car.back()`. The Software page, All readings, and a trip's details count as open too. */
 	settingsOpen(open: boolean): void;
 	/** While All readings is open, the state also has the raw signals, and `changed`. */

@@ -36,6 +36,12 @@ type catalog struct {
 	Requests []request `json:"requests"`
 }
 
+// output has the known requests as they are, so nothing in them gets lost here.
+type output struct {
+	Version  int   `json:"version"`
+	Requests []any `json:"requests"`
+}
+
 // parameter is a P line: what one group of bits means.
 type parameter struct{ name, text string }
 
@@ -268,7 +274,7 @@ func (e *entry) request(tier string) request {
 	}
 }
 
-func run(publicPath, picksPath, outPath string, lists []string) error {
+func run(publicPath, knownPath, picksPath, outPath string, lists []string) error {
 	if len(lists) == 0 {
 		return errors.New("name at least one list from ddb2cat")
 	}
@@ -277,6 +283,23 @@ func run(publicPath, picksPath, outPath string, lists []string) error {
 		return err
 	} else if err := json.Unmarshal(data, &public); err != nil {
 		return fmt.Errorf("%s: %w", publicPath, err)
+	}
+	// They count like public ones: whatever is worked out already is no candidate any more.
+	complete := output{Version: 1}
+	if knownPath != "" {
+		data, err := os.ReadFile(knownPath)
+		if err != nil {
+			return err
+		}
+		var known struct{ Requests []json.RawMessage }
+		var ids catalog
+		if err := errors.Join(json.Unmarshal(data, &known), json.Unmarshal(data, &ids)); err != nil {
+			return fmt.Errorf("%s: %w", knownPath, err)
+		}
+		public.Requests = append(public.Requests, ids.Requests...)
+		for _, r := range known.Requests {
+			complete.Requests = append(complete.Requests, r)
+		}
 	}
 	var picks []pick
 	if picksPath != "" {
@@ -302,6 +325,9 @@ func run(publicPath, picksPath, outPath string, lists []string) error {
 	if err != nil {
 		return err
 	}
+	for _, r := range result.Requests {
+		complete.Requests = append(complete.Requests, r)
+	}
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
 	}
@@ -312,7 +338,7 @@ func run(publicPath, picksPath, outPath string, lists []string) error {
 	encoder := json.NewEncoder(file)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
-	if err := errors.Join(encoder.Encode(result), file.Close()); err != nil {
+	if err := errors.Join(encoder.Encode(complete), file.Close()); err != nil {
 		return err
 	}
 	for _, e := range entries {
@@ -326,16 +352,17 @@ func run(publicPath, picksPath, outPath string, lists []string) error {
 			kept++
 		}
 	}
-	fmt.Printf("%s: %d requests, %d of them kept out of the logs, %d left out\n", outPath, len(result.Requests), kept, len(left))
+	fmt.Printf("%s: %d requests, %d of them kept out of the logs, %d left out\n", outPath, len(complete.Requests), kept, len(left))
 	return nil
 }
 
 func main() {
 	public := flag.String("public", "signals.json", "the public catalog, whose requests are skipped")
+	known := flag.String("known", "", "a private catalog of requests that are worked out already; they go first, as they are")
 	picks := flag.String("picks", "", "what to try first: lines of `address request tier`")
 	out := flag.String("o", "private/signals.json", "where to write")
 	flag.Parse()
-	if err := run(*public, *picks, *out, flag.Args()); err != nil {
+	if err := run(*public, *known, *picks, *out, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

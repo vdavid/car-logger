@@ -47,15 +47,31 @@ enum class Trouble { DROPS_MID_ANSWER, GARBAGE, SILENT, SLOW, CUT_SHORT }
  * How David's adapter differs from an ELM327, measured on the moving car on 2026-12-28: answers take 119 to 210 ms, about
  * 6% are a false `NO DATA` after 110 ms, some prompts come twice with the second one late, and a space doesn't stop it.
  */
-class DavidsAdapter(private val random: Random, val sticking: Sticking? = null) {
+open class DavidsAdapter(private val random: Random, val sticking: Sticking? = null) {
     private var falseRun = 0
-    fun isFalseNoData(): Boolean {
+    open fun isFalseNoData(): Boolean {
         if (falseRun == 0 && random.nextInt(100) < 3) falseRun = random.nextInt(1, 4)
         return falseRun > 0 && falseRun-- > 0
     }
     /** On 2026-12-29 half of the good answers took under 130 ms, and one in ten over 220. A setting takes 20 ms. */
-    fun answerMs() = if (random.nextInt(10) == 0) random.nextLong(180, 260) else random.nextLong(118, 170)
-    fun promptsTwice() = random.nextInt(20) == 0
+    open fun answerMs() = if (random.nextInt(10) == 0) random.nextLong(180, 260) else random.nextLong(118, 170)
+    open fun settingMs() = 22L
+
+    /** What a `NO DATA` takes on top of [answerMs]. */
+    open val silenceMs = 0L
+    open fun promptsTwice() = random.nextInt(20) == 0
+}
+
+/**
+ * The adapter since 2026-12-29, measured that evening over 7,000 commands: half of the answers take under 135 ms and one in ten over 176, half
+ * of the settings under 17 ms and one in ten over 62, and a `NO DATA` 240 ms. None of them was false.
+ */
+class VLinkAdapter(private val random: Random) : DavidsAdapter(random) {
+    override fun isFalseNoData() = false
+    override fun answerMs() = if (random.nextInt(8) == 0) random.nextLong(165, 260) else random.nextLong(124, 150)
+    override fun settingMs() = if (random.nextInt(8) == 0) random.nextLong(40, 100) else random.nextLong(13, 21)
+    override val silenceMs = 105L
+    override fun promptsTwice() = false
 }
 
 /** How a question goes out, as far as that may matter to the adapter. */
@@ -189,7 +205,7 @@ class FakeElm(
         check(!isListening) { "$command while listening" }
         val manner = Manner(isAfterAti, setsHeader, clock.mono() - quietSince, text != command, fixedTiming)
         val sticking = davids?.sticking
-        clock.pass(if (command.startsWith("AT")) if (davids != null) 22 else 30 else davids?.answerMs() ?: 70)
+        clock.pass(if (command.startsWith("AT")) davids?.settingMs() ?: 30 else davids?.answerMs() ?: 70)
         quietSince = clock.mono()
         if (command.startsWith("AT")) {
             sticking?.hears(command)
@@ -239,6 +255,7 @@ class FakeElm(
                 val lines = if (isFalse) null else car(ecu, command)?.let { frames(header, it, subAddress) }
                     ?.filter { if (filter.isEmpty()) it.startsWith("7E") else passes(it) }?.ifEmpty { null }
                     .let { if (sticking == null) it else sticking.print(it, manner) }
+                if (lines == null) clock.pass(davids?.silenceMs ?: 0)
                 val isLost = isSearching && sticking != null && lines == null
                 if (isLost) clock.pass(6_250) else if (lines != null) isSearching = false
                 quietSince = clock.mono()

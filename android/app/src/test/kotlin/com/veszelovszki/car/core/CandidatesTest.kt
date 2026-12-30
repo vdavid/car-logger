@@ -4,7 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class CandidatesTest {
     private val request = Request(Ask.Query("7C0", "2129"), Tier.slow, Status.candidate, emptyList())
     private val day = 24 * 60 * 60_000L
@@ -31,6 +34,29 @@ class CandidatesTest {
     @Test fun `few tries on many days aren't enough`() {
         repeat(5) { record(Outcome.SILENT, noon + it * day) }
         assertEquals(Verdict.open, verdict)
+    }
+
+    @Test fun `another adapter brings back what was silent, and keeps what the car said`() {
+        fun request(command: String) = Request(Ask.Query("7E3", command), Tier.once, Status.candidate, emptyList())
+        val stored = mutableListOf<Trial>()
+        val all = Candidates(saveAll = { stored += it })
+        repeat(9) { all.record(request("21F0"), Outcome.SILENT, false, "NO DATA", noon + it / 3 * day) }
+        assertEquals(Verdict.silent, all.of(request("21F0")).verdict)
+        all.record(request("21F1"), Outcome.SILENT, false, "NO DATA", noon)
+        all.record(request("21F2"), Outcome.ANSWERED, false, "61F200", noon)
+        all.record(request("21F2"), Outcome.DISTURBED, false, "?", noon)
+        repeat(2) { all.record(request("21F3"), Outcome.REFUSED, false, "7F2112", noon) }
+        repeat(3) { all.record(request("21F4"), Outcome.DISTURBED, false, "?", noon + it * day) }
+        assertTrue(all.startOver())
+        assertEquals(listOf(Trial("7E3 21F0"), Trial("7E3 21F1"), Trial("7E3 21F4")), listOf("21F0", "21F1", "21F4").map { all.of(request(it)) })
+        assertEquals(Verdict.answers, all.of(request("21F2")).verdict)
+        assertTrue(all.mayAsk(request("21F2"), noon))
+        assertEquals(Verdict.refused, all.of(request("21F3")).verdict)
+        assertEquals(5, stored.size)
+
+        val broken = Candidates(listOf(Trial("7E3 21F0", silent = 2)), saveAll = { throw android.database.SQLException("full") })
+        assertFalse(broken.startOver())
+        assertEquals(2, broken.of(request("21F0")).silent)
     }
 
     @Test fun `a second refusal is final`() {

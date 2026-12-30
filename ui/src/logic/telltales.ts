@@ -41,3 +41,5 @@ export function telltalesOf(car: CarState | null, now: number): Telltales {
 }
 
 export const gears = ['P', 'R', 'N', 'D', 'B'];
+/** For a source that may be unable to tell these two apart. */
+export const parkOrNeutral = 'P/N';

@@ -26,6 +26,9 @@ object SignalInfo {
         "7E0 0142" to BATTERY, "7E0 2128" to DASHBOARD, "7E2 0146" to CLIMATE, "7E2 217D" to CLIMATE,
     ) + listOf("015B", "2181", "2187", "218A", "218E", "2192", "2195", "2198", "219B").associate { "7E2 $it" to BATTERY }
 
+    /** Whoever tells them. */
+    private val keys = mapOf("gear" to HYBRID)
+
     fun group(ask: Ask): String = when (ask) {
         is Ask.Query -> {
             val ecu = ask.header + (ask.subAddress?.let { "/$it" } ?: "")
@@ -41,7 +44,7 @@ object SignalInfo {
                 signal.key to listOfNotNull(
                     "name" to signal.name,
                     signal.unit?.let { "unit" to it },
-                    "group" to group(request.ask),
+                    "group" to (keys[signal.key] ?: group(request.ask)),
                     "request" to "$request",
                     if (signal.raw) "raw" to true else null,
                 ).toMap()

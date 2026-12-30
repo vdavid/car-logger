@@ -27,6 +27,20 @@ class PaceTest {
     private val catalog = Catalog.parse(File("../../catalog/signals.json").readText(), privateCatalog ?: madeUp())
     private val untried = catalog.requests.filter { it.isCandidate && !it.onlyStandingStill }
     private val answers = catalog.requests.associateBy({ it.name() }, { it })
+    private val gear = catalog.requests.first { request -> request.signals.any { it.split != null } }
+    private val split = gear.signals.firstNotNullOf { it.split }
+    private val gearKey = gear.signals.first { it.split != null }.key
+
+    /** What an answer has to be for the signal [key] to read as wanted. */
+    private fun saying(key: String, isWanted: (String) -> Boolean): String {
+        val signal = catalog.requests.flatMap { it.signals }.first { it.key == key }
+        val raw = signal.map.entries.first { isWanted(it.value) }.key
+        val bytes = (signal.bitOffset + signal.bitLength + 7) / 8
+        return "%0${bytes * 2}X".format(raw shl (bytes * 8 - signal.bitOffset - signal.bitLength))
+    }
+
+    /** With when they came. */
+    private val gears = mutableListOf<Pair<Long, String?>>()
     private lateinit var elm: FakeElm
     private lateinit var session: ElmSession
     private lateinit var store: Store
@@ -43,6 +57,8 @@ class PaceTest {
     private var trouble: (String) -> Trouble? = { null }
     private val airFlow = mutableListOf<Pair<Long, Boolean>>()
     private var stands: () -> Boolean = { false }
+    private var adapter: () -> DavidsAdapter = { DavidsAdapter(Random(1)) }
+    private var broadcasts: () -> List<String> = { listOf("6200000000000200000") }
 
     private fun Request.name() = "$this"
 
@@ -54,6 +70,9 @@ class PaceTest {
         val moves = request.tier != Tier.once
         val tick = clock.wall() / 100
         return echo + when {
+            // The second signal tells the truth here, as the catalog hopes.
+            request == gear -> saying(gearKey) { (it == split.text) == stands() }
+            request.signals.any { it.key == split.by } -> saying(split.by) { (it == split.says) == stands() }
             command == "010D" -> if (stands()) "00" else "%02X".format(tick / 10 % 99 + 1)
             command == "2128" -> "05CCDB"
             command.startsWith("01") -> "%08X".format(if (moves) (tick * 0x01010101) and 0x3FFFFFFF else 0x10101010).take(2 * STANDARD_LENGTH.getOrDefault(command, 4))
@@ -67,13 +86,15 @@ class PaceTest {
         val captures = CaptureLog(File(folder.root, "captures.jsonl")) { log += it }
         val capture = Capture(captures, clock, { true }, { log += it }, listenMs = 5)
         arrived.clear()
-        elm = FakeElm(clock, ::car, { listOf("6200000000000200000") }, trouble = { trouble(it) }, setups = { setups(it) }, davids = DavidsAdapter(Random(1)))
+        gears.clear()
+        elm = FakeElm(clock, ::car, { broadcasts() }, trouble = { trouble(it) }, setups = { setups(it) }, davids = adapter())
         session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), catalog.subAddresses, catalog.plain, sleep = clock::sleep)
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) { live += isLive }
             override fun answered(ts: Long) = store.answered(ts)
             override fun readings(ts: Long, tier: Tier, readings: List<Reading>) {
                 store.record(ts, readings)
+                readings.find { it.key == gearKey }?.let { gears += clock.mono() to it.text }
                 for (reading in readings) arrived.getOrPut(reading.key) { mutableListOf() } += clock.mono()
             }
             override fun airFlow(isAsked: Boolean) { airFlow += clock.mono() to isAsked }
@@ -143,8 +164,41 @@ class PaceTest {
         assertTrue("$allMs ms", allMs in 1..4_500_000)
         assertTrue("$mediumMs ms", mediumMs in 1..180_000)
         assertTrue("in motion too", untried.any { candidates.of(it).answeredMoving > 0 })
-        assertTrue("${gaps("7E0 010C").average()}", gaps("7E0 010C").average() <= 1_300)
+        // The gear costs this slow adapter some of its rpm.
+        assertTrue("${gaps("7E0 010C").average()}", gaps("7E0 010C").average() <= 1_600)
         assertEquals("$log", listOf(false, true), live)
+        store.close()
+    }
+
+    /**
+     * As on David's car with the adapter he has now: nobody behind 750 answers, neither does a third of the rest, and there's nothing to hear.
+     */
+    @Test fun `with a fast adapter, the untried ones are done in the first drives`() {
+        open("vlink.db")
+        adapter = { VLinkAdapter(Random(1)) }
+        broadcasts = { emptyList() }
+        silent = untried.filterIndexed { i, it -> it.isLong || i % 3 == 0 }.map { it.name() }.toSet()
+        val start = clock.mono()
+        var shortMs = 0L
+        var mediumMs = 0L
+        var allMs = 0L
+        fun areTried(which: (Request) -> Boolean) = untried.all { !which(it) || candidates.of(it).tries > 0 }
+        drive(5_400) {
+            val now = clock.mono() - start
+            if (mediumMs == 0L && areTried { it.tier == Tier.medium }) mediumMs = now
+            if (shortMs == 0L && areTried { !it.isLong }) shortMs = now
+            if (allMs == 0L && areTried { true }) allMs = now
+        }
+        fun tried(untilS: Long) = untried.count { (times(it.name()).firstOrNull() ?: Long.MAX_VALUE) - start <= untilS * 1_000 }
+        println("V-LINK: medium after ${mediumMs / 1_000} s, all not behind 750 after ${shortMs / 1_000} s, all ${untried.size} after ${allMs / 1_000} s")
+        println("V-LINK: tried after 15, 30, 60 min: ${tried(900)}, ${tried(1_800)}, ${tried(3_600)}")
+        for ((name, atMost) in listOf("7E0 010D" to 1_085, "7E0 010C" to 1_160, "7E2 218A" to 1_160, "7E0 0105" to 11_200, gear.name() to 2_500)) gaps(name).let {
+            println("V-LINK: $name every ${it.average().toInt()} ms, 95% within ${it[it.size * 95 / 100]}, ${it.last()} at worst")
+            assertTrue("$name every ${it.average()}", it.average() <= atMost)
+        }
+        println("V-LINK: ${elm.sent.count { it.second == "ATMA" }} listens")
+        // Before 0.12.0, on the same adapter: 45 minutes for all of them, short and long, and 341 in the first quarter of an hour.
+        assertTrue("$shortMs $allMs", shortMs in 1..1_000_000 && allMs in 1..1_860_000)
         store.close()
     }
 
@@ -162,7 +216,7 @@ class PaceTest {
         val air = gaps(AIR_FLOW)
         println("Air flow: every ${air.average().toInt()} ms, median ${air.median()}, ${air.last()} at worst, ${air.count { it > 25_000 }} of ${air.size} too late")
         if (air.average() > 15_000 || air.count { it > 25_000 } > air.size / 20) late += "air flow every ${air.average()} ms"
-        for ((request, atMost) in mapOf("7E0 010D" to 1_095, "7E0 010C" to 1_300, "7E2 218A" to 1_300, "7E0 0105" to 11_500, "7E0 0142" to 62_500)) {
+        for ((request, atMost) in mapOf("7E0 010D" to 1_110, "7E0 010C" to 1_300, "7E2 218A" to 1_300, "7E0 0105" to 12_000, "7E0 0142" to 64_000)) {
             val average = gaps(request).average()
             println("$request: every ${average.toInt()} ms")
             if (average > atMost) late += "$request every $average ms"
@@ -207,11 +261,18 @@ class PaceTest {
             val rpm = ages("$state, rpm", listOf(request("7E0 010C")), start + from, to)
             val current = ages("$state, current", listOf(request("7E2 218A")), start + from, to)
             val coolant = ages("$state, coolant", listOf(request("7E0 0105")), start + from, to)
+            val gearAge = ages("$state, gear", listOf(gear), start + from, to)
+            assertTrue("$gearAge", gearAge.first <= 2_000 && gearAge.second < 9_000)
+            // This adapter loses answers, and without a fresh one the app doesn't claim to know.
+            val told = gears.filter { it.first in start + from..to }.groupingBy { it.second }.eachCount()
+            println("$state, gears $told")
+            if (state == "Moving") assertTrue("$told", told.keys.none { it in setOf(split.text, split.standing, split.otherwise) })
+            else assertTrue("$told", told.keys.all { it in setOf(split.standing, split.text) } && told.getValue(split.standing) > 20 * (told[split.text] ?: 0))
             val speeds = times("7E0 010D").filter { it in start + from..to }.zipWithNext { a, b -> b - a }
             println("$state, speed every ${speeds.average().toInt()} ms, ${speeds.max()} ms at worst")
-            assertTrue("$state", speeds.average() <= 1_095 && speeds.max() < 1_800)
+            assertTrue("$state", speeds.average() <= 1_110 && speeds.max() < 1_800)
             if (state == "Standing") {
-                assertTrue("$behind $other", maxOf(behind.first, other.first) < 12_000 && maxOf(behind.second, other.second) < 60_000)
+                assertTrue("$behind $other", maxOf(behind.first, other.first) < 12_000 && maxOf(behind.second, other.second) < 70_000)
                 assertTrue("$rpm $current $coolant", maxOf(rpm.first, current.first) < 5_000 && coolant.second < 120_000)
             }
         }
@@ -260,8 +321,8 @@ class PaceTest {
         open("silent.db")
         drive(1_800)
         assertEquals("$log", listOf(false, true), live)
-        assertTrue("${gaps("7E0 010D").average()}", gaps("7E0 010D").average() <= 1_095)
-        assertTrue("${gaps("7E0 010C").average()}", gaps("7E0 010C").average() <= 1_320)
+        assertTrue("${gaps("7E0 010D").average()}", gaps("7E0 010D").average() <= 1_130)
+        assertTrue("${gaps("7E0 010C").average()}", gaps("7E0 010C").average() <= 1_600)
         assertTrue(usualWait(Tier.medium, isLong = false) <= 85)
         store.close()
     }
@@ -278,7 +339,7 @@ class PaceTest {
         drive(900)
         assertEquals("rests for the day", 0, times("7E0 2145").size)
         assertEquals("$log", listOf(false, true, false, true), live)
-        assertTrue("${gaps("7E0 010D").average()}", gaps("7E0 010D").average() <= 1_100)
+        assertTrue("${gaps("7E0 010D").average()}", gaps("7E0 010D").average() <= 1_110)
         assertTrue(otherMedium.all { it == culprit || times(it.name()).isNotEmpty() })
         store.close()
     }
@@ -348,7 +409,15 @@ class PaceTest {
             val requests = some(8, behind("40"), Tier.medium, 0) + listOf("C3", "C4", "DE", "F7").map { one(behind(it), "21FF", Tier.medium) } +
                 some(300, behind("2A"), Tier.once, 0x600) +
                 some(10, """"7E3"""", Tier.slow, 0x200) + some(100, """"7E3"""", Tier.once, 0x300) + some(330, """"7D5"""", Tier.once, 0x400)
-            return """{"version": 1, "requests": [${requests.joinToString()}]}"""
+            fun signal(key: String, more: String) = """{"key": "$key", "name": "Made up", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, $more}"""
+            // Nothing like a real one: a lamp whose blue and green look the same, and a temperature that may settle it.
+            val known = listOf(
+                """{"header": "7D5", "command": "21F1", "tier": "quick", "status": "tried", "source": "made up", "signals": [${signal(
+                    "lamp", """"map": {"70": "red", "90": "blue/green"}, "split": {"text": "blue/green", "standing": "green", "otherwise": "blue", "by": "lamp_heat", "says": "cold"}""",
+                )}]}""",
+                """{"header": "7E3", "command": "21F2", "tier": "slow", "status": "tried", "source": "made up", "signals": [${signal("lamp_heat", """"map": {"200": "cold", "17": "warm"}""")}]}""",
+            )
+            return """{"version": 1, "requests": [${(known + requests).joinToString()}]}"""
         }
 
         val STANDARD_LENGTH = Regex("\"(01[0-9A-F]{2})\": (\\d)").findAll(File("../../catalog/validate/catalog.go").readText())

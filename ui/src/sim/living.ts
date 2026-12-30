@@ -47,6 +47,7 @@ export const liveScenes: Record<string, (t: number) => Values> = {
 	'turn-left': () => ({ ...parked, lights: 'position', turn: 'left' }),
 	'turn-right': () => ({ ...parked, turn: 'right' }),
 	hazard: () => ({ ...parked, turn: 'hazard' }),
+	'gear-either': () => ({ gear: 'P/N', speed_kmh: 0 }),
 	reverse: () => ({ gear: 'R', speed_kmh: 0, lights: 'low', steering_deg: -320 }),
 	steering: () => ({ ...parked, steering_deg: 420 }),
 	wipers: () => ({ ...parked, wiper_front: 'on', wiper_rear: 'on' }),

@@ -54,7 +54,7 @@ func TestRun(t *testing.T) {
 	lists := []string{write("a.txt", toaster), write("b.txt", newer)}
 	out := filepath.Join(dir, "private", "signals.json")
 	picks := write("picks.txt", "# first\n750/40 21F0 medium\n\n7D9 21F6 slow # glows\n")
-	if err := run(write("public.json", public), picks, out, lists); err != nil {
+	if err := run(write("public.json", public), "", picks, out, lists); err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,12 +97,37 @@ func TestRun(t *testing.T) {
 	}
 
 	for _, bad := range []string{"7D9 21F2 once", "750/1F 21F0 once", "7D9 21FF once", "7D9 21F1 once\n7D9 21F1 once", "7D9 21F1 fast", "7D9 21F1"} {
-		if err := run(filepath.Join(dir, "public.json"), write("bad.txt", bad), out, lists); err == nil {
+		if err := run(filepath.Join(dir, "public.json"), "", write("bad.txt", bad), out, lists); err == nil {
 			t.Errorf("should refuse the picks %q", bad)
 		}
 	}
-	if err := run(filepath.Join(dir, "public.json"), "", out, []string{picks}); err == nil {
+	if err := run(filepath.Join(dir, "public.json"), "", "", out, []string{picks}); err == nil {
 		t.Error("should refuse a file that ddb2cat didn't make")
+	}
+}
+
+func TestKnown(t *testing.T) {
+	dir := t.TempDir()
+	path := func(name string) string { return filepath.Join(dir, name) }
+	const known = `{"version": 1, "requests": [{"header": "7D9", "command": "21F0", "tier": "quick", "status": "tried", "source": "tried on the toaster",
+		"signals": [{"key": "bread", "name": "Bread", "unit": "", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0}]}]}`
+	for name, text := range map[string]string{"public.json": public, "a.txt": toaster, "known.json": known} {
+		if err := os.WriteFile(path(name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := run(path("public.json"), path("known.json"), "", path("out.json"), []string{path("a.txt")}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path("out.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := string(data); strings.Count(text, `"21F0"`) != 3 || strings.Contains(text, "Bread level") || !strings.Contains(text, `"bit_length": 8`) {
+		t.Errorf("the known one should be there once, whole, and first: %s", text[:400])
+	}
+	if text, err := exec.Command("go", "run", "../validate", path("out.json")).CombinedOutput(); err != nil {
+		t.Errorf("%v: %s", err, text)
 	}
 }
 

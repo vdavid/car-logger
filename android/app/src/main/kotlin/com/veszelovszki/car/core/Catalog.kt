@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /** The names are the catalog's and the UI's words. */
 @Suppress("EnumEntryName")
-enum class Tier(val intervalMs: Long) { fast(1_000), medium(10_000), slow(60_000), once(300_000) }
+enum class Tier(val intervalMs: Long) { fast(1_000), quick(2_000), medium(10_000), slow(60_000), once(300_000) }
 
 @Suppress("EnumEntryName")
 enum class Status { standard, verified, tried, candidate }
@@ -31,6 +31,8 @@ data class Signal(
      * and the bits count from its value: two bytes each for the value, the minimum, and the maximum.
      */
     val record: String? = null,
+    /** For a code that stands for two things. */
+    val split: Split? = null,
     /** For people, on the page's All readings. */
     val name: String = key,
     val unit: String? = null,
@@ -82,13 +84,14 @@ data class Catalog(val requests: List<Request>) {
 
         /**
          * Throws on anything it doesn't understand: a catalog problem should fail a test, never a reading. [private] is the
-         * optional second catalog, of raw candidates only (catalog/CLAUDE.md). A request that both have is taken from [json].
+         * optional second catalog (catalog/CLAUDE.md), whose candidates are raw. A request that both have is taken from [json].
          */
         fun parse(json: String, private: String? = null): Catalog {
             val public = requests(json)
             val more = private?.let(::requests).orEmpty()
-            for (request in more) require(request.isCandidate && request.tier != Tier.fast && request.signals.all { it.raw }) {
-                "$request: the private catalog holds only raw candidates, and none of them fast"
+            for (request in more) {
+                require(request.ask is Ask.Query && request.tier != Tier.fast) { "$request: the private catalog holds only questions, and none of them fast" }
+                require(!request.isCandidate || request.signals.all { it.raw }) { "$request: a candidate in the private catalog is raw" }
             }
             val known = public.mapTo(HashSet()) { it.ask }
             val catalog = Catalog(public + more.filter { known.add(it.ask) })
@@ -96,6 +99,10 @@ data class Catalog(val requests: List<Request>) {
             require(keys.size == keys.toSet().size) { "a signal key appears twice" }
             require(catalog.speed.status == Status.standard && catalog.speed.signals.single().key == "speed_kmh") {
                 "the speed request must hold speed_kmh and nothing else"
+            }
+            for (signal in catalog.requests.flatMap { it.signals }) signal.split?.let { split ->
+                val by = catalog.requests.flatMap { it.signals }.find { it.key == split.by }
+                require(split.text in signal.map.values && by != null && by.key != signal.key && split.says in by.map.values) { "${signal.key}: a split that can't work" }
             }
             return catalog
         }
@@ -154,6 +161,9 @@ data class Catalog(val requests: List<Request>) {
                 map = map?.keys()?.asSequence()?.associate { it.toLong() to map.getString(it) } ?: emptyMap(),
                 nullRaw = if (json.has("null_raw")) json.getLong("null_raw") else null,
                 record = if (json.has("record")) json.getString("record").also { require(record.matches(it)) { "bad record $it" } } else null,
+                split = json.optJSONObject("split")?.let {
+                    Split(it.getString("text"), it.getString("standing"), it.getString("otherwise"), it.getString("by"), it.getString("says"))
+                },
                 name = json.optString("name", json.getString("key")),
                 unit = json.optString("unit").ifEmpty { null },
             )
