@@ -44,6 +44,8 @@ func (e *conflictError) Error() string {
 type store struct {
 	write *sql.DB
 	read  *sql.DB
+
+	history historyCache
 }
 
 func dsn(path string, params url.Values) string {
@@ -193,6 +195,8 @@ func (s *store) ingest(ctx context.Context, device string, samples []sample) (in
 			return ingestResult{}, err
 		}
 	}
+	s.history.changed(b.trips)
+	defer s.history.changed(b.trips)
 	if err := tx.Commit(); err != nil {
 		return ingestResult{}, err
 	}

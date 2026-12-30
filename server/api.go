@@ -69,6 +69,7 @@ func (a *api) routes() []route {
 		{"GET", "/v1/odometer/days", accessRead, a.getOdometerDays},
 		{"GET", "/v1/trips", accessRead, a.getTrips},
 		{"GET", "/v1/samples", accessRead, a.getSamples},
+		{"GET", "/v1/history", accessRead, a.getHistory},
 		{"GET", "/healthz", accessOpen, a.getHealth},
 	}
 }
@@ -370,6 +371,33 @@ func (a *api) getSamples(w http.ResponseWriter, r *http.Request) error {
 		res["next"] = next.String()
 	}
 	return writeJSON(w, http.StatusOK, res)
+}
+
+// getHistory is zipped if the client likes that: years of it are a few megabytes, and mostly digits.
+func (a *api) getHistory(w http.ResponseWriter, r *http.Request) error {
+	q, err := parseQuery(r, "device")
+	if err != nil {
+		return err
+	}
+	device := strings.ToLower(q.Get("device"))
+	if !uuidPattern.MatchString(device) {
+		return badRequest("device must be a UUID")
+	}
+	h, err := a.store.driveHistory(r.Context(), device)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Vary", "Accept-Encoding")
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		return writeJSON(w, http.StatusOK, h)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Encoding", "gzip")
+	zw := gzip.NewWriter(w)
+	if err := errors.Join(json.NewEncoder(zw).Encode(h), zw.Close()); err != nil {
+		slog.Warn("response not delivered", "err", err)
+	}
+	return nil
 }
 
 func (a *api) getHealth(w http.ResponseWriter, r *http.Request) error {

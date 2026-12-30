@@ -19,6 +19,10 @@ The Go backend: one binary, one SQLite file. The contract is `../docs/architectu
 - **Ranges are inclusive at both ends.** A date is a whole Stockholm day, 23 or 25 hours long at the DST changes. Never add 24 hours to get
   the next one.
 - **Odometer reads match `odometer_km` exactly**, so `odometer_km_rejected` shows up in `/v1/state` and `/v1/samples` only.
+- **`/v1/history` is worked out, never stored** (`history.go`): one record per drive, in memory, until an upload adds to that drive. So it needs no migration, can't
+  harm a stored drive, and a better way of counting applies to all of them. The first request after a start takes the longest (under a second for two million samples on a Mac).
+- **`history.go` and the phone's `DriveHistory.kt` are the same rules twice**, and `../catalog/history-golden.json` holds them together. Whole numbers and sums only, since the
+  phone adds its own part of a drive to the server's. Change both, and the golden file, in one commit.
 - "Latest" goes by `ts`, since a reinstall starts `seq` over.
 
 ## Traps

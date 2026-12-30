@@ -97,7 +97,36 @@ Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local
 - `GET /v1/odometer/days?from=YYYY-MM-DD&to=YYYY-MM-DD` (read): first and last reading per day, Europe/Stockholm.
 - `GET /v1/trips?from&to` (read): start, end, first and last odometer.
 - `GET /v1/samples?key&from&to&limit&after` (read): raw samples, paged.
+- `GET /v1/history?device=<uuid>` (read): the batteries and the fault codes, one record per drive, oldest first: see "History".
 - `GET /healthz`: no token, no data.
+
+### History
+
+What the pages behind Service's battery and fault code rows are made of. Why it's like this: [battery-history.md](specs/battery-history.md). All numbers are whole: millivolts,
+tenths of an ampere, tenths of a degree, milliohms, Unix milliseconds. `[sum, n]` is a sum and of how many.
+
+```ts
+interface History {
+  through: number          // the highest seq the server has from `device`; the phone adds what it has above that
+  drives: Drive[]          // one per trip, also those that told nothing
+  adapter: [ts: number, mv: number, sinceCarMs: number | null, carMv: number | null][]   // the adapter's own voltmeter
+}
+interface Drive {
+  id: string; from: number; to: number            // the trip's
+  blocks?: {
+    all: States; rest?: States; work?: States; charge?: States   // by the current: within 5 A, from 15 A out, from 15 A in
+    spread: [sum: number, max: number]            // lowest to highest block, per answer
+    last: Answer; answers?: Answer[]              // one a minute, and only for the newest 40 drives
+  }
+  ohm?: [ts: number, ...mohm: number[]]
+  v12?: { n; sum; min; max; off?: [ts, mv][]; points?: [ts, mv][] }   // off: under 13.2 V, so nothing charged it; points: the newest 40 drives
+  hybridC?: [sum, n]; batteryC?: [sum, n]; outsideC?: [sum, n]        // hybrid battery, 12 V battery, outside
+  codes?: { from: number; to: number; codes: string }[]               // runs of the same answer
+  cleared?: { first: [ts, km]; last: [ts, km]; drops?: [before: number, after: number, km: number][] }   // km since the codes were cleared
+}
+interface States { n: number; v: number[]; off: number[]; low: number[] }   // eight each: sums, sums of distances from the median, times it was the lowest
+type Answer = [ts: number, deciAmps: number | null, percent: number | null, ...mv: number[]]
+```
 
 ## UI bridge
 

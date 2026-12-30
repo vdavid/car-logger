@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -21,9 +22,10 @@ func TestVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.close()
-	keys := []string{"speed_kmh", "rpm", "coolant_c", odometerKey, "hv_soc_pct", "hv_current_a"}
+	keys := []string{"speed_kmh", "rpm", "coolant_c", odometerKey, "hv_soc_pct", "hv_current_a", "raw_7e2_2181"}
 	seq, ts := int64(0), int64(1767222000000)
 	middle := ts
+	answer := strings.Repeat("5280", 8) + "AE0008"
 	var worst time.Duration
 	for b := range 400 {
 		trip := fmt.Sprintf("%08x-0000-4000-8000-000000000001", b)
@@ -33,6 +35,9 @@ func TestVolume(t *testing.T) {
 			ts += 700
 			v := float64(seq) / 3
 			batch[i] = sample{Seq: seq, TS: ts, Trip: trip, Key: keys[i%len(keys)], Num: &v}
+			if batch[i].Key == "raw_7e2_2181" {
+				batch[i].Num, batch[i].Text = nil, &answer
+			}
 		}
 		start := time.Now()
 		if res, err := s.ingest(t.Context(), deviceA, batch); err != nil || res.AckedThrough != seq {
@@ -71,5 +76,8 @@ func TestVolume(t *testing.T) {
 		r, _, err := s.samplePage(t.Context(), "", fromMiddle, nil, maxPageSize)
 		return len(r), err
 	})
+	for _, name := range []string{"history", "history again"} {
+		timed(name, func() (int, error) { h, err := s.driveHistory(t.Context(), deviceA); return len(h.Drives), err })
+	}
 	timed("backup", func() (int, error) { return 1, backup(t.Context(), path, path+".backup") })
 }

@@ -15,6 +15,10 @@ func TestAuthOnEveryRoute(t *testing.T) {
 			}
 			continue
 		}
+		target := r.path
+		if r.path == "/v1/history" {
+			target = historyOfA
+		}
 		right, wrong := testConfig.readToken, testConfig.writeToken
 		if r.access == accessWrite {
 			right, wrong = wrong, right
@@ -30,7 +34,7 @@ func TestAuthOnEveryRoute(t *testing.T) {
 			"other scheme":    {"Basic " + right, 401},
 			"the other token": {"Bearer " + wrong, 403},
 		} {
-			w := ts.do(r.method, r.path, "", upload(deviceA, speeds(1)...), "Authorization", c.header)
+			w := ts.do(r.method, target, "", upload(deviceA, speeds(1)...), "Authorization", c.header)
 			if w.Code != c.want {
 				t.Errorf("%s %s with %s token = %d, want %d", r.method, r.path, name, w.Code, c.want)
 			}
@@ -39,7 +43,7 @@ func TestAuthOnEveryRoute(t *testing.T) {
 			t.Fatalf("%s %s stored a sample without permission", r.method, r.path)
 		}
 		// 404 is the odometer's answer when there's no reading.
-		w := ts.do(r.method, r.path, right, upload(deviceA))
+		w := ts.do(r.method, target, right, upload(deviceA))
 		if w.Code != http.StatusOK && !(r.path == "/v1/odometer" && w.Code == http.StatusNotFound) {
 			t.Errorf("%s %s with the right token = %d", r.method, r.path, w.Code)
 		}
@@ -191,6 +195,7 @@ func TestQueryPlansUseIndexes(t *testing.T) {
 		sqlLatestPerKey: nil, sqlLastSeen: nil,
 		sqlFirstOdometer: {0, 1}, sqlLastOdometer: {0, 1},
 		sqlTrips: {1, 0}, sqlTripFirstOdometer: {0, 1, 1}, sqlTripLastOdometer: {0, 1, 1},
+		sqlThrough: {deviceA}, sqlDriveSamples: {"rpm", 0, 1, 1},
 		sqlPageAll: {0, 0, 0, 1, 10}, sqlPageByKey: {"rpm", 0, 0, 0, 1, 10},
 	} {
 		rows, err := ts.store.read.Query("EXPLAIN QUERY PLAN "+query, args...)
