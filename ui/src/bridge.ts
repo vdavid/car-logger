@@ -164,6 +164,8 @@ export interface CarNative {
 	settingsOpen(open: boolean): void;
 	/** While All readings is open, the state also has the raw signals, and `changed`. */
 	readingsOpen(open: boolean): void;
+	/** What's on the open screen, and how many seconds old each value may get, as JSON: `logic/showing.ts`. With every change. */
+	showing(wishes: string): void;
 	/** One of the pages behind Service's battery and fault code rows is open: the phone sends the history now, and again while it changes. */
 	historyOpen(open: boolean): void;
 	/** For a day. Only what's due can be. */

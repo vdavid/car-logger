@@ -171,6 +171,18 @@ class LifecycleTest {
         service.destroy()
     }
 
+    @Test fun `what the page shows is kept in bounds, and nonsense shows nothing`() {
+        AppState.show("""{"speed_kmh": 3, "odometer_km": 500, "rpm": 0}""")
+        assertEquals(mapOf("speed_kmh" to 3_000L, "odometer_km" to 60_000L, "rpm" to 2_000L), AppState.showing)
+        val before = AppState.showing
+        AppState.show("""{"rpm": 0, "speed_kmh": 3.0, "odometer_km": 60}""")
+        assertTrue("the poller goes by the object", before === AppState.showing)
+        for (bad in listOf("", "[]", """{"rpm": "soon"}""", "{}")) {
+            AppState.show(bad)
+            assertTrue(bad, AppState.showing.isEmpty())
+        }
+    }
+
     private fun logged(text: String) = AppState.lastLines(500).count { text in it }
 
     @Test fun `Reconnect starts a stopped service, and says what came of it`() {

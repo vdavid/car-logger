@@ -3,8 +3,9 @@
 	import type { Anchor } from '../car/labels';
 	import type { Live } from '../live.svelte';
 	import { kilowatts } from '../logic/energy';
-	import { ageOf, number, numberOr } from '../logic/format';
+	import { ago, number, numberOr } from '../logic/format';
 	import { partTemperatures } from '../logic/parts';
+	import { freshness } from '../logic/trace';
 	import { hotCoolant } from '../logic/troubles';
 	import Notice from '../ui/Notice.svelte';
 	import PowerBar from '../ui/PowerBar.svelte';
@@ -23,7 +24,11 @@
 	const rpm = $derived(live.get('rpm'));
 	const turning = $derived(rpm.kind !== 'missing' && !!rpm.num);
 	const coolant = $derived(live.get('coolant_c'));
-	const stale = $derived(ageOf(live.get('hv_current_a')));
+	const current = $derived(live.get('hv_current_a'));
+	const age = $derived(current.kind === 'missing' ? 0 : current.age);
+	/** Three seconds is what the phone aims for. */
+	const aged = $derived(known && age > 3500);
+	const fresh = $derived(freshness(age));
 	/** A live temperature is at its part in the picture. The others still get a tile. */
 	const temperatures = $derived(
 		partTemperatures.filter(
@@ -43,11 +48,11 @@
 		{#if live.words.message}
 			<Notice {live} />
 		{:else}
-			<section>
+			<section style:opacity={known ? 0.4 + 0.6 * fresh : undefined}>
 				<h1 class="tone-{power.tone}">{power.title}</h1>
 				<p class="note">
 					{#if power.kw}<b>{kilowatts(power.kw)}</b>{/if}
-					{known || !stale ? power.note : `Last heard ${stale}`}
+					{aged ? `${power.note}, ${ago(age)}` : power.note}
 				</p>
 				{#if known}<PowerBar {power} />{/if}
 			</section>

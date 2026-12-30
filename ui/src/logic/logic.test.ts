@@ -5,7 +5,7 @@ import { ago, dash, faults, number, numberOr, odometer, tripKm, upload } from '.
 import { lostFor, nextMode, parked, stillFor, type Mode } from './mode';
 import { barShare, packVolts } from './power';
 import { clock, liveFor, read, shownFor, type Reading } from './reading';
-import { autoStartLine, screenFor } from './screen';
+import { autoStartLine, isFlowing, screenFor, statusOf } from './screen';
 
 const now = 1_798_473_600_000;
 const state = (signals: Record<string, Signal> = {}, phase: Phase = 'live'): CarState => ({
@@ -183,6 +183,30 @@ describe('phase to screen', () => {
 		expect(call('not-paired')).toBe('openBluetoothSettings');
 		for (const phase of ['connecting', 'adapter-only', 'car-silent', 'stopped'] as const)
 			expect(call(phase)).toBe('reconnect');
+	});
+});
+
+describe('the status line', () => {
+	const signals = (age: number) =>
+		({
+			speed_kmh: { num: 0, ts: now - age, tier: 'fast' },
+			coolant_c: { num: 60, ts: now - 90_000, tier: 'medium' }
+		}) as const;
+	const connected = (age: number, since: number) => {
+		const car = { ...state(signals(age)), link: { phase: 'live', since: now - since } } as CarState;
+		return { status: statusOf(car, now, screenFor('live', false)), flows: isFlowing(car, now) };
+	};
+	it('says “Connected” only while values arrive', () => {
+		expect(connected(1200, 60_000)).toEqual({ status: 'Connected', flows: true });
+		expect(connected(9400, 60_000)).toEqual({ status: 'No new values for 9 s', flows: false });
+		// What's there is from an earlier drive.
+		expect(connected(9400, 6000)).toEqual({ status: 'Waiting for the first values', flows: false });
+		expect(statusOf(state({}), now, screenFor('live', false))).toBe('Waiting for the first values');
+	});
+	it('leaves the other phases to their own words', () => {
+		const car = state(signals(0), 'connecting');
+		expect(statusOf(car, now, screenFor('connecting', true))).toBe('Reconnecting');
+		expect(isFlowing(car, now)).toBe(false);
 	});
 });
 

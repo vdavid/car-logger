@@ -72,7 +72,7 @@
 		</section>
 	</div>
 
-	{#if live.phase === 'live' && live.has('hv_current_a')}
+	{#if (live.phase === 'live' || live.energy.state !== 'unknown') && live.has('hv_current_a')}
 		<section class="flow power">
 			<p class="words">
 				<b class="tone-{power.tone}">{power.title}</b>

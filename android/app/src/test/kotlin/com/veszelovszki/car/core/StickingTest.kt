@@ -112,8 +112,9 @@ class StickingTest {
             if (live == listOf(false, true)) unbroken++
         }
         println("RATE sticking: ${speeds / SEEDS} speeds, $short without a long gap, $unbroken unbroken, $blameless without blame, of $SEEDS")
-        // 0.12.0 got 430 speeds, 19, 23, and 34 of 40 here. The room is about two standard deviations of such a count.
-        assertTrue("${speeds / SEEDS} speeds, $short, $unbroken, $blameless", speeds / SEEDS >= 410 && short >= 13 && unbroken >= 17 && blameless >= 29)
+        // 0.12.0 got 430 speeds, 19, 23, and 34 of 40 here, and 0.14.0 418, 9, 17, and 31. The room is about two standard deviations of such a count. There are more long gaps since what comes
+        // late after a reset counts for nothing: now and then it was an older speed with a newer time (`ElmSession.hasForgotten`).
+        assertTrue("${speeds / SEEDS} speeds, $short, $unbroken, $blameless", speeds / SEEDS >= 400 && short >= 5 && unbroken >= 13 && blameless >= 26)
     }
 
     /** What makes it deaf and what helps are guesses, so whichever is true, the app has to find a way. */

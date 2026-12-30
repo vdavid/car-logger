@@ -22,7 +22,7 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
   true for them. No profiles, other cars, other adapters, or plug-in points. Settings hold only what David himself changes. The adapter's name is one, since he has had two.
 - **The car is read-only.** Every command to the adapter passes the one safety gate in `android/`: OBD services 01, 02, 03, 06, 07, 09,
   0A, 21, and 22, plus an allowlist of AT commands. Service 04 clears fault codes and must never be reachable.
-- **Reading is fine at any time**, parked or driving, for whatever passes the gate. What works comes first: a `candidate` never makes the speed late,
+- **Reading is fine at any time**, parked or driving, for whatever passes the gate. What works comes first: a `candidate` never makes the speed late, or anything on the open screen,
   and one that upsets the adapter is left alone. Once this car has answered it well, it becomes `tried`. `verified` takes a comparison with a known value.
 - **Nothing needs a tap while driving**, and the UI never asks for one.
 - **Offline is the normal case.** Every sample is stored on the phone first. A sample leaves the phone's store only after the

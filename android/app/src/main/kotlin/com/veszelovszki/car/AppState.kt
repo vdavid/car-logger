@@ -13,6 +13,8 @@ import com.veszelovszki.car.core.Tier
 import com.veszelovszki.car.core.Tuner
 import com.veszelovszki.car.core.Uploader
 import com.veszelovszki.car.elm.ElmSession
+import org.json.JSONException
+import org.json.JSONObject
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
@@ -36,6 +38,8 @@ enum class AutoStart(val word: String) { ON("on"), OFF("off"), NO_PERMISSION("no
 /** What the app is up to, readable from the activity, the service, and the debug server. */
 object AppState {
     private const val MAX_LOG_LINES = 500
+    private const val LEAST_AGE_MS = 2_000L
+    private const val MOST_AGE_MS = 60_000L
     private val lines = ArrayDeque<String>()
 
     data class Link(val phase: Phase, val detail: String?, val since: Long)
@@ -84,6 +88,24 @@ object AppState {
 
     /** The names of what's paired with the phone, while the settings are open. Private, so only the page gets them. */
     @Volatile var pairedDevices: List<String>? = null
+
+    /**
+     * What the page shows right now, by signal, and how old each may get, in ms. The page says so with every change, and the poller asks for those first. Another object
+     * with each change.
+     */
+    @Volatile var showing: Map<String, Long> = emptyMap()
+        private set
+
+    /** The page's JSON, `{ "speed_kmh": 3 }`, in seconds. What it can't read shows nothing, so everything goes at its usual pace. */
+    fun show(json: String) {
+        val wishes = try {
+            JSONObject(json).let { wishes -> wishes.keys().asSequence().associateWith { (wishes.getDouble(it) * 1_000).toLong().coerceIn(LEAST_AGE_MS, MOST_AGE_MS) } }
+        } catch (e: JSONException) {
+            log("Can't read what the page shows: ${e.message}")
+            emptyMap()
+        }
+        if (wishes != showing) showing = wishes
+    }
 
     /** Rises with every change the UI would show. */
     @Volatile var version = 0L

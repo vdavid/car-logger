@@ -157,6 +157,12 @@ class ElmSession(
     private var waiting = emptyList<Question>()
     private val late = ConcurrentLinkedQueue<LateAnswer>()
 
+    /**
+     * Questions from before a reset, or that ended in `UNABLE TO CONNECT`, may still get an answer, and nobody knows them any more. So of the next crowd of answers only the last one
+     * counts, or an old speed would get a new question's time.
+     */
+    private var hasForgotten = false
+
     /** Whether any speed came through on this connection, whoever asked, and however late. */
     @Volatile var hasHeardSpeed = false
         private set
@@ -344,21 +350,37 @@ class ElmSession(
      * ECU elsewhere looks silent. If the filter can't be taken back, the session ends.
      */
     fun requestFiltered(header: String, hex: String): ElmReply {
+        var reply: ElmReply? = null
+        requestFiltered(header, listOf(hex)) { reply = it }
+        return reply!!
+    }
+
+    /** The same for up to [MAX_BATCH] questions to that ECU, by the rules of the batches behind 750. */
+    fun requestFiltered(header: String, hexes: List<String>, onReply: (ElmReply) -> Unit) {
+        val label = "$header ${hexes.joinToString(" ")}"
+        if (hexes.size !in 1..MAX_BATCH) refuse(label, "a batch takes 1 to $MAX_BATCH requests")
         val setHeader = gate("ATSH$header")
         val to = setHeader.drop(4)
         val setups = listOf(setHeader, gate(receiveFilter(to)))
-        val command = gate(hex)
+        val commands = hexes.map(::gate)
         val restore = gate("ATAR")
-        checkQuestion("$header $hex", to, command, needsMore = true)
-        return lock.withLock {
-            checkQuestion("$header $hex", to, command, needsMore = true)
+        for (command in commands) checkQuestion(label, to, command, needsMore = true)
+        lock.withLock {
+            for (command in commands) checkQuestion(label, to, command, needsMore = true)
             undoing(listOf(restore)) {
                 setups.forEach(::setUp)
-                checkParked("$header $hex", to, command)
-                exchange(command, to)
+                for (command in commands) {
+                    checkParked(label, to, command)
+                    val reply = exchange(command, to)
+                    onReply(reply)
+                    if (!proves(reply, answerId(to))) break
+                }
             }
         }
     }
+
+    /** Whether the next question of a batch may go out: this very ECU answered, so the adapter still has its setup. */
+    private fun proves(reply: ElmReply, prefix: String) = !reply.timedOut && !isClosed && !weakPrompt && hasAnswer(reply, prefix)
 
     /**
      * Beyond the gate, which doesn't know who gets asked. Without [to], or with 7DF, it's everyone, the airbag computer included. With [needsMore], the
@@ -422,38 +444,50 @@ class ElmSession(
         return reply!!
     }
 
+    /** The same for up to [MAX_BATCH] questions to one ECU. */
+    fun requestBehind750(subAddress: String, hexes: List<String>, onReply: (ElmReply) -> Unit) =
+        requestBehind750(hexes.map { subAddress to it }, onReply)
+
     /**
-     * The same for up to [MAX_BATCH] questions to one ECU, which pay for the setup once. [onReply] gets each answer as it comes, so the
-     * caller knows how far it got if this throws. It runs under the lock, so it should only take notes.
+     * The same for up to [MAX_BATCH] questions, each with its sub-address, in one go: they pay for the setup once, and another sub-address changes only what
+     * differs. [onReply] gets each answer as it comes, so the caller knows how far it got if this throws. It runs under the lock, so it should only take notes.
      *
-     * The next question goes out only after an answer from this very ECU. Anything else, even `NO DATA`, leaves open whether the adapter
+     * The next question goes out only after an answer from the ECU that was asked. Anything else, even `NO DATA`, leaves open whether the adapter
      * still has its setup, so the batch ends there, and everything is taken back as always.
      */
-    fun requestBehind750(subAddress: String, hexes: List<String>, onReply: (ElmReply) -> Unit) {
-        val label = "REQX $subAddress ${hexes.joinToString(" ")}"
-        if (subAddress !in subAddresses) refuse(label, "the sub-address must be one that the catalog has")
-        if (hexes.size !in 1..MAX_BATCH) refuse(label, "a batch takes 1 to $MAX_BATCH requests")
-        val commands = hexes.map { hex ->
+    @JvmName("requestAllBehind750")
+    fun requestBehind750(questions: List<Pair<String, String>>, onReply: (ElmReply) -> Unit) {
+        val label = questions.groupBy({ it.first }, { it.second }).entries.joinToString { (subAddress, hexes) -> "REQX $subAddress ${hexes.joinToString(" ")}" }
+        if (questions.any { it.first !in subAddresses }) refuse(label, "the sub-address must be one that the catalog has")
+        if (questions.size !in 1..MAX_BATCH) refuse(label, "a batch takes 1 to $MAX_BATCH requests")
+        val commands = questions.map { (subAddress, hex) ->
             val command = gate(hex)
             checkQuestion(label, "750/$subAddress", command, needsMore = true)
             if (!fitsBehind750(subAddress, command)) refuse(label, "behind 750 it's 21xx, or to 2A and 40 also 22xxxx")
-            command
+            subAddress to command
         }
-        val setups = listOf("ATSH750", receiveFilter("750"), "ATFCSH750", "ATFCSD${subAddress}300000", "ATFCSM1").map(::allowed)
-        val address = allowed("ATCEA$subAddress")
         val restores = listOf(gate("ATFCSM0"), gate("ATAR"), gate("ATSH7DF"))
-        val tester = allowed("ATTA$subAddress")
-        val ownAnswer = answerId("750") + subAddress
+        val setups = listOf("ATSH750", receiveFilter("750"), "ATFCSH750").map(::allowed)
+        val leave = allowed("ATCEA")
         lock.withLock {
-            for (command in commands) checkQuestion(label, "750/$subAddress", command, needsMore = true)
+            for ((subAddress, command) in commands) checkQuestion(label, "750/$subAddress", command, needsMore = true)
             val hasTester = takesTester()
-            // The sub-address goes last and is taken back first, so nothing else happens while it's on.
-            undoing(listOfNotNull(allowed("ATCEA"), if (hasTester) allowed(USUAL_TESTER) else null) + restores) {
-                (setups + listOfNotNull(if (hasTester) tester else null, address)).forEach(::setUp)
-                for (command in commands) {
+            // The sub-address goes last and is taken back first, so nothing else happens while it's on. That's the same between two of them.
+            undoing(listOfNotNull(leave, if (hasTester) allowed(USUAL_TESTER) else null) + restores) {
+                setups.forEach(::setUp)
+                var current: String? = null
+                for ((subAddress, command) in commands) {
+                    if (subAddress != current) {
+                        if (current != null) setUp(leave)
+                        setUp(allowed("ATFCSD${subAddress}300000"))
+                        if (current == null) setUp(allowed("ATFCSM1"))
+                        if (hasTester) setUp(allowed("ATTA$subAddress"))
+                        setUp(allowed("ATCEA$subAddress"))
+                        current = subAddress
+                    }
                     val reply = exchange(command, to = "750/$subAddress")
                     onReply(reply)
-                    if (reply.timedOut || isClosed || weakPrompt || !hasAnswer(reply, ownAnswer)) break
+                    if (!proves(reply, answerId("750") + subAddress)) break
                 }
             }
         }
@@ -647,7 +681,9 @@ class ElmSession(
         val sorted = if (complete) LateAnswers.sort(waiting, question, said) else null
         val lines = sorted?.own ?: said
         val reply = all.copy(lines = lines, maybeOf = sorted?.maybeOf, shownLines = shown(command, to, lines, isPersonal))
-        sorted?.late?.let(late::addAll)
+        if (!hasForgotten) sorted?.late?.let(late::addAll)
+        if (sorted?.hasOwn == true) hasForgotten = false
+        if (command in resets && waiting.isNotEmpty() || question != null && said == NO_CONNECTION) hasForgotten = true
         waiting = when {
             command in resets || !complete -> emptyList()
             sorted != null -> if (question == null || sorted.hasOwn) sorted.waiting else sorted.waiting + question
@@ -724,7 +760,7 @@ class ElmSession(
 
     /** What every line of an answer starts with. */
     private fun prefix(to: String) = answerId(to.take(3)) + to.drop(4)
-    private fun echo(command: String) = "%02X".format(command.take(2).toInt(16) + 0x40) + command.drop(2)
+    private fun echo(command: String) = if (command == SpeedAndRpm.COMMAND) SpeedAndRpm.ECHO else "%02X".format(command.take(2).toInt(16) + 0x40) + command.drop(2)
 
     /** Takes what's in the queue right now, however fast a busy bus fills it. True if that's more than a late prompt. */
     private fun hasLateBytes(): Boolean {
@@ -897,6 +933,7 @@ class ElmSession(
         /** The ELM327's own, 200 ms. */
         private const val USUAL_WAIT = "32"
         private val NO_DATA = listOf("NO DATA")
+        private val NO_CONNECTION = listOf("UNABLE TO CONNECT")
 
         /** Far more than its queue holds. Fewer could make an old answer look like a younger one's. */
         private const val MAX_WAITING = 64
@@ -914,7 +951,7 @@ class ElmSession(
         /** The ID and eight bytes. */
         private const val MAX_FRAME = 19
         private val PENDING = Regex("037F[0-9A-F]{2}78.*")
-        private val SPEED_ANSWER = Regex("^7E803410D([0-9A-F]{2})")
+        private val SPEED_ANSWER = Regex("^7E80(?:3410D|6410D|6410C[0-9A-F]{4}0D)([0-9A-F]{2})")
         private val LONG_HEX = Regex("[0-9A-F ]{4,}")
         private val IDENTITY = Regex("ELM327 v[0-9.a-z]{1,6}")
         private val VOLTAGE = Regex("[0-9]{1,2}\\.[0-9]V")
@@ -922,7 +959,7 @@ class ElmSession(
 
         private const val END = -1
         private const val MONITOR = "ATMA"
-        const val MAX_BATCH = 4
+        const val MAX_BATCH = 8
         private const val MAX_LISTEN_MS = 30_000L
         private const val MAX_STRAY_PROMPTS = 3
         private const val MAX_STOP_TRIES = 3

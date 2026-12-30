@@ -119,6 +119,7 @@ export function install() {
 			readingsOpen = open;
 			setTimeout(send);
 		},
+		showing: (wishes) => console.info(`CarNative.showing(${wishes})`),
 		sendNow: log('sendNow'),
 		fixAutoStart: log('fixAutoStart'),
 		fixLocation: log('fixLocation'),

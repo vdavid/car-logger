@@ -241,7 +241,11 @@ class MainActivity : Activity() {
             pushedTicks = false
             readingsOpen = false
             historyOpen = false
+            AppState.show("{}")
         }
+
+        /** What's on the open screen, and how old it may get: see [AppState.showing]. */
+        @JavascriptInterface fun showing(wishes: String) = runOnUiThread { AppState.show(wishes) } // After [ready], which forgets the last one.
 
         @JavascriptInterface fun connect() = runOnUiThread { if (canConnect()) this@MainActivity.connect() else askPermission() }
 

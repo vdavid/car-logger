@@ -45,7 +45,7 @@ await page.addInitScript(() => {
 		[
 			'ready connect reconnect disconnect openBluetoothSettings setKeepScreenOn',
 			'saveSetting settingsOpen readingsOpen historyOpen sendNow fixAutoStart openLog',
-			'fixLocation openDirections openMapCredit openLink snooze unsnooze fixIconDot saveProgress'
+			'fixLocation openDirections openMapCredit openLink snooze unsnooze fixIconDot saveProgress showing'
 		]
 			.flatMap((names) => names.split(' '))
 			.map((name) => [name, (...args) => window.calls.push([name, ...args].join(' '))])
@@ -143,6 +143,11 @@ await page.getByRole('switch', { name: 'Keep the screen on' }).click();
 // Back goes from the Software page to the settings, and from there out. Android hears of neither step but the last.
 const dialogs = page.locator('dialog');
 const back = () => page.evaluate(() => window.car.back());
+/** What the phone was told last about what's on the screen. */
+const shown = () =>
+	page.evaluate(() =>
+		JSON.parse(window.calls.findLast((call) => call.startsWith('showing')).slice('showing '.length))
+	);
 for (const leave of [back, () => page.getByRole('button', { name: 'Back' }).click()]) {
 	await page.getByRole('button', { name: 'Software' }).click();
 	const software = await dialogs.last().innerText();
@@ -168,7 +173,18 @@ if ((await dialogs.count()) !== 1)
 	problems.push('Back doesn’t lead from the acknowledgements to the settings');
 await back();
 if (await dialogs.count()) problems.push('Back leaves the settings open');
-const calls = await page.evaluate(() => window.calls.join(', '));
+const isAboutTheScreen = (call) => call.startsWith('showing');
+const allCalls = await page.evaluate(() => window.calls);
+const calls = allCalls.filter((call) => !isAboutTheScreen(call)).join(', ');
+// The Car screen, the settings over it, and the Car screen again.
+const wishes = allCalls.filter(isAboutTheScreen).map((call) => call.slice('showing '.length));
+if (
+	wishes.length !== 3 ||
+	!wishes[0].includes('hv_soc_pct') ||
+	wishes[1] !== '{}' ||
+	wishes[2] !== wishes[0]
+)
+	problems.push(`The phone was told that this is on the screen: ${wishes.join(', then ')}`);
 
 // The screens: Drive comes by itself, flows run at 30 frames a second, and nothing else draws.
 const open = async (name) => {
@@ -605,6 +621,8 @@ const golden = JSON.parse(
 const tell = (history) =>
 	page.evaluate(([history]) => window.car.receiveHistory(history), [history]);
 await pastRow('Battery blocks').click();
+if ((await shown()).hv_block_1_v !== 3)
+	problems.push('The phone doesn’t know that the blocks are open');
 if (!(await has('Getting the history')))
 	problems.push('The history page doesn’t say that it’s waiting');
 await tell({ fetchedAt: Date.now(), drives: [golden.drive, { id: 5 }], adapter: 'odd' });
@@ -640,6 +658,7 @@ if (!(await has('12.6 V at rest'))) problems.push('A rested battery’s voltage 
 await send('live', { ...driving, ...facts });
 await page.waitForTimeout(300);
 if (await dialogs.count()) problems.push('Setting off leaves a history page open');
+if ((await shown()).mil !== 3) problems.push('The phone doesn’t know that Service is open again');
 const historyCalls = await page.evaluate(() =>
 	window.calls.filter((call) => call.startsWith('historyOpen')).join(', ')
 );

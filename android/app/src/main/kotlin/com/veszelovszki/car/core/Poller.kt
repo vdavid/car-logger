@@ -3,6 +3,7 @@ package com.veszelovszki.car.core
 import com.veszelovszki.car.elm.CommandRefused
 import com.veszelovszki.car.elm.ElmReply
 import com.veszelovszki.car.elm.ElmSession
+import com.veszelovszki.car.elm.SpeedAndRpm
 import java.io.IOException
 
 /** What the poller hears, on its own thread. `ts` is wall clock. */
@@ -26,19 +27,18 @@ interface PollerEvents {
 }
 
 /**
- * Asks the car for everything in the catalog over one adapter session. Speed goes first whenever it's due: its answers
- * say that the adapter is fine. The other fast ones come next, and the rest go by how many of their intervals they've waited, so a
- * slow adapter slows them alike and starves none.
+ * Asks the car for everything in the catalog over one adapter session. The adapter answers about three questions a second, so somebody has to wait, and
+ * the order says who:
  *
- * Candidates stay out of that, so however many there are, they can't crowd out what works. Those that never answered get a
- * careful slot about every two seconds, right after a good speed answer, and one that was never even asked gets one after every speed while rpm and
- * current keep up and the adapter loses nothing. Those that did answer share it, and also fill the time in which nothing else is due, as long as they'll be done before the next fast request. Parked or driving makes no difference,
- * except for [Request.onlyStandingStill].
+ * 1. Speed goes first whenever it's due: its answers say that the adapter is fine. It brings the rpm along if the car answers both at once ([SpeedAndRpm]).
+ * 2. [steady]: what the open screen shows ([showing]), each as fresh as the page wants it, and the fast and quick ones, which the trips live on.
+ * 3. The rest of what's known to work. It may go ahead of 2 for a share of the time ([background]), so a busy screen never dries it up.
+ * 4. Candidates, however many there are, get a small share of the time ([spare]), and only right after a good speed answer.
  *
- * While the car stands, what's on the screens matters more than rpm: [whileStanding]. Questions to one ECU behind 750 share a setup
- * then: [batch].
+ * Whatever isn't in 2 goes out only if everything in there can still be asked in time after it: [room]. Questions to ECUs that take more setup than a header
+ * go out together: [batch].
  *
- * David's adapter goes deaf now and then: it says `NO DATA` to everything, and prints the answers later, all at once. So a late answer still counts,
+ * David's first adapter went deaf now and then: it said `NO DATA` to everything, and printed the answers later, all at once. So a late answer still counts,
  * for the time of its question. After two misses in a row [Tuner] says what may wake it up, and also how to talk to it.
  */
 class Poller(
@@ -53,6 +53,8 @@ class Poller(
     private val splits: Splits = Splits(catalog),
     /** By default, one that's known to be fine. */
     private val voltage: AdapterVoltage = AdapterVoltage("fine"),
+    /** What the open screen shows, by signal, and how old each may get, in ms. Empty while nobody looks. A change is a new map. From any thread. */
+    private val showing: () -> Map<String, Long> = { emptyMap() },
 ) {
     enum class End { ADAPTER_GONE, CAR_ASLEEP, NO_DATA, STOPPED }
 
@@ -60,7 +62,15 @@ class Poller(
     private class Schedule(var costMs: Long) {
         var lastRun: Long? = null
         var failures = 0
-        val isLong get() = costMs > LONG_MS
+
+        /** What it takes on average. */
+        var usualMs = costMs.toDouble()
+
+        /**
+         * When the last answer came, also one that may be an earlier question's. If those left no [room], only rpm and speed would go out by turns, and each answer could be the last
+         * question's just as well, for good: it takes another question to settle that.
+         */
+        var heardAt: Long? = null
 
         /** The car knows this request, so a `NO DATA` is the adapter's fault. */
         var hasAnswered = false
@@ -78,9 +88,44 @@ class Poller(
     /** A question whose answer may still come. */
     private class Waiting(val request: Request, val ask: Ask.Query, val ts: Long)
 
+    /** A share of the time. It fills up with the clock, up to [most] ms, and asking empties it, also below zero. */
+    private class Share(private val most: Long) {
+        private var left = most.toDouble()
+        private var at: Long? = null
+        val isOpen get() = left > 0
+
+        /** Nobody took any of it for long. */
+        val isFull get() = left >= most
+
+        fun fill(now: Long, share: Double) {
+            left = (left + (now - (at ?: now)) * share).coerceAtMost(most.toDouble())
+            at = now
+        }
+
+        fun spend(ms: Long) {
+            left -= ms
+        }
+    }
+
     private val everyday = (catalog.requests + FaultCodes.requests).filter { !it.isSpeed && !it.isCandidate }
     private val untried = catalog.requests.filter { it.isCandidate }
-    private val fast = everyday.filter { it.tier == Tier.fast } + catalog.speed
+
+    private val fast = everyday.filter { it.tier == Tier.fast }
+
+    /** [showing], as requests. */
+    private var shownKeys = emptyMap<String, Long>()
+    private var shown = emptyMap<Request, Long>()
+    private val background = Share(BACKGROUND_MOST_MS)
+    private val spare = Share(SPARE_MOST_MS)
+
+    /** The candidates' turns, which go by threes. */
+    private var spareTurns = 0
+
+    /** Whose header the adapter may still have. */
+    private var lastEcu = ""
+
+    /** What a listen takes. */
+    private var listenCostMs = FIRST_LISTEN_MS
 
     /**
      * What [FuelMeter] counts with. While the engine runs, it takes its turns with the everyday medium ones. The engine load, which says nearly
@@ -88,6 +133,14 @@ class Poller(
      */
     private val airFlow = untried.find { request -> request.signals.any { it.key == "maf_g_s" } }
     private val engineLoad = everyday.find { request -> request.signals.any { it.key == "engine_load_pct" } }
+    private val rpmRequest = everyday.find { it.ask == RPM }
+
+    /** Whether the car answers speed and rpm in one question. Null until it was tried on this connection. */
+    private var pairs: Boolean? = null
+    private var pairFailures = 0
+
+    /** The rpm that came along with the last speed. */
+    private var rpmReply: ElmReply? = null
     private var rpm = 0.0
     private var toldAirFlow: Boolean? = null
 
@@ -124,12 +177,6 @@ class Poller(
     private class Zero(val askedAt: Long, val movingReplies: Int)
     @Volatile private var zero: Zero? = null
     private var faultCodes = FaultCodes()
-
-    private var lastCandidate = Long.MIN_VALUE / 2
-
-    /** The same for one that takes long. They take turns, or the proven ones would keep the others from ever being tried. */
-    private var lastLong = Long.MIN_VALUE / 2
-    private var longTurnIsProven = false
 
     /** By key, so a signal that never makes sense doesn't flood the log. */
     private val lastDrops = mutableMapOf<String, String>()
@@ -187,11 +234,8 @@ class Poller(
     /** On once the speed went missing after several candidates: with one between two speeds, it'll show which did it. */
     private var oneByOne = false
 
-    /** What one more question in a batch usually takes. */
-    private var followUpMs = FIRST_FOLLOW_UP_MS
-
-    /** Counts the speeds asked while standing, to give every fifth round to the usual order. */
-    private var standingRounds = 0
+    /** How much longer a batch takes than [guess] says. Rises at once and falls slowly. */
+    private var batchPace = LEAST_PACE
 
     init {
         // The debug server asks from its own thread, and by the same rule.
@@ -231,7 +275,11 @@ class Poller(
                 }
                 if (capture != null && mayListen(capture)) {
                     listenUnproven = true
-                    try { capture.listen(session) } finally { listenedAt = clock.mono() }
+                    val start = clock.mono()
+                    try { capture.listen(session) } finally {
+                        listenedAt = clock.mono()
+                        listenCostMs = learned(listenCostMs, clock.mono() - start)
+                    }
                     continue
                 }
                 val next = next()
@@ -304,7 +352,7 @@ class Poller(
     private fun mayListen(capture: Capture): Boolean {
         val lastSpeed = schedules.getValue(catalog.speed).lastRun ?: return false
         return live && speedMisses == 0 && session.manualSetups == 0 && !session.talk.isBare &&
-            clock.mono() - lastSpeed <= FRESH_SPEED_MS && capture.isDue()
+            clock.mono() - lastSpeed <= FRESH_SPEED_MS && capture.isDue() && listenCostMs <= room(clock.mono())
     }
 
     private fun speedAnswered(isData: Boolean) {
@@ -355,9 +403,6 @@ class Poller(
         toldAirFlow = isAsked
     }
 
-    /** Those that go right behind the fast ones. Also one that tells two things apart, while that's open: [Splits]. */
-    private fun quick() = everyday.filter { tierOf(it) == Tier.quick }
-
     private fun tierOf(request: Request) = splits.tierOf(request) ?: request.tier
 
     private fun everyday() = if (countsAir()) everyday + airFlow!! else everyday
@@ -382,8 +427,75 @@ class Poller(
             moved = false
             for (request in lastLook) schedules.getValue(request).let { if (!it.seemsUnsupported) it.lastRun = null }
         }
-        if (standsFirst(now)) return whileStanding(now)
-        return carefully(now) ?: longestWaiting(fast, now) ?: longestWaiting(quick(), now) ?: longestWaiting(everyday(), now) ?: filler(now)
+        look(now)
+        val steady = steady()
+        val rest = longestWaiting(everyday() - steady.toSet(), now)
+        // A candidate never makes what works wait for long.
+        if ((steady + listOfNotNull(rest)).all { waited(it, now) < OVERDUE }) carefully(now)?.let { return it }
+        val due = steady.map { it to waited(it, now) }.filter { it.second >= 1 }
+        // When it gets tight, what's nearest to too old goes first. Otherwise, another question to the same ECU saves setting its header, so that goes ahead of one that waited a little longer.
+        val next = (if (room(now) < TIGHT_MS) due.map { it.first }.filter { !schedules.getValue(it).seemsUnsupported }.minByOrNull { deadline(it, now) } else null)
+            ?: due.maxByOrNull { (request, waited) -> waited + if (ecu(request) == lastEcu) SAME_ECU else 0.0 }?.first
+        if (rest == null) return next ?: fast.filter { now - (schedules.getValue(it).lastRun ?: 0) >= it.tier.intervalMs }.minByOrNull { schedules.getValue(it).lastRun ?: 0 }
+        val mayGo = (next == null || background.isOpen) && schedules.getValue(rest).usualMs <= room(now)
+        // It has waited too long, whatever is on the screen.
+        val mustGo = background.isFull && waited(rest, now) >= FAR_OVERDUE
+        // A deaf adapter mostly wakes up after some more questions, so there's no point in keeping time free then.
+        return if (mayGo || mustGo || next == null && deaf > 0) rest else next
+    }
+
+    /** Keeps up with what's on the screen, and with the clock. */
+    private fun look(now: Long) {
+        val keys = showing()
+        if (keys !== shownKeys) {
+            shownKeys = keys
+            shown = catalog.requests.filter { it.ask is Ask.Query && !it.onlyStandingStill }
+                .mapNotNull { request -> request.signals.mapNotNull { keys[it.key] }.minOrNull()?.let { request to it } }.toMap()
+        }
+        background.fill(now, if (keys.isEmpty()) BACKGROUND_UNSEEN else BACKGROUND_SHARE)
+        spare.fill(now, if (stands(now)) SPARE_STANDING else if (keys.isEmpty()) SPARE_UNSEEN else SPARE_DRIVING)
+    }
+
+    /** On the open screen, and it works. What doesn't answer goes on at its usual, slower pace. */
+    private fun isShown(request: Request) =
+        request in shown && !schedules.getValue(request).seemsUnsupported && (!request.isCandidate || isProven(request) && mayAsk(request))
+
+    private fun steady(): List<Request> =
+        everyday().filter { (tierOf(it) <= Tier.quick || isShown(it) || it == airFlow) && mayGoOut(it) } +
+            shown.keys.filter { it.isCandidate && isShown(it) && !(it == airFlow && countsAir()) }
+
+    /** Long enough for a stop at the curb. */
+    private fun stands(now: Long) = stillSince.let { it != null && now - it >= STANDING_AFTER_MS }
+
+    /** How old one of [steady] may get. What the screen shows goes by its wish, and for that, what it doesn't show waits a little longer. */
+    private fun limit(request: Request, now: Long): Long = when {
+        request.isSpeed -> SPEED_LIMIT_MS
+        isShown(request) -> shown.getValue(request) * 9 / 10
+        else -> pace(request, now) * 5 / 2
+    }
+
+    /** How often one of [steady] gets asked, a little before it's too old. */
+    private fun pace(request: Request, now: Long): Long = when {
+        // The power of a car that stands hardly changes, and its gear may take two questions: [settle].
+        isShown(request) -> (shown.getValue(request) * 3 / 4).let { if (stands(now)) it else minOf(it, tierOf(request).intervalMs) }
+        request == airFlow -> Tier.medium.intervalMs
+        tierOf(request) == Tier.fast -> if (stands(now)) 3_000 else if (shown.isEmpty()) 1_000 else 2_000
+        else -> if (shown.isEmpty()) 2_000 else 5_000
+    }
+
+    private fun deadline(request: Request, now: Long) = (schedules.getValue(request).heardAt ?: liveSince) + limit(request, now)
+
+    /** How long the adapter may be busy with something else now, so that everything in [steady] can still be asked in time after it. */
+    private fun room(now: Long): Long {
+        var asking = 0.0
+        return (steady() + catalog.speed)
+            .filter { !(it == rpmRequest && pairs == true) && !schedules.getValue(it).seemsUnsupported }
+            .map { deadline(it, now) to schedules.getValue(it).usualMs }
+            .sortedBy { it.first }
+            .minOf { (deadline, usualMs) ->
+                asking += usualMs
+                (deadline - asking).toLong()
+            } - now - SPARE_MS
     }
 
     /**
@@ -402,39 +514,44 @@ class Poller(
         if (Decoder.carSpoke(reply.lines)) events.log("The car answered a search for its protocol")
     }
 
-    /** Every fifth round keeps the usual order, so nothing dries up at a long stop. */
-    private fun standsFirst(now: Long) =
-        speedMisses == 0 && stillSince.let { it != null && now - it >= STANDING_AFTER_MS } && standingRounds % 5 != 0
-
     /**
-     * The quick ones, like the gear, and then the proven medium ones go ahead of everything but the speed: someone getting in looks at doors and belts. When none is due, the
-     * careful slot comes next, or a parked car would never get asked anything new. The rest goes only as far as it's done before the speed is due.
-     */
-    private fun whileStanding(now: Long): Request? {
-        fun next(requests: List<Request>) = longestWaiting(requests.filter { fits(it, now) }, now)
-        val due = untried.filter { it.tier == Tier.medium && isProven(it) && mayAsk(it) && waited(it, now) >= 1 }
-        return next(quick()) ?: next(due) ?: (if (due.isEmpty()) carefully(now) else null) ?: next(fast) ?: next(everyday()) ?: filler(now)
-    }
-
-    /** Whether it'll be done before the speed is due. */
-    private fun fits(request: Request, now: Long, more: Int = 0): Boolean {
-        val lastSpeed = schedules.getValue(catalog.speed).lastRun ?: return false
-        return schedules.getValue(request).costMs + more * followUpMs + SPARE_MS <= lastSpeed + catalog.speed.tier.intervalMs - now
-    }
-
-    /**
-     * With [first], what else is due behind the same sub-address and fits. Only proven ones: an untried one goes alone. And only while
-     * the car stands: on the road it would make rpm and current later than `PaceTest` allows.
+     * With [first], what else is due and shares its setup: behind 750, whatever the sub-address, or behind the same filter. What's known to answer goes ahead, since
+     * silence ends a batch, and untried ones join only while the adapter loses nothing. Of what isn't in [steady], as many as there's [room] for.
      */
     private fun batch(first: Request): List<Request> {
-        val subAddress = (first.ask as? Ask.Query)?.subAddress
-        if (subAddress == null || oneByOne || !standsFirst(clock.mono()) || !first.isCandidate || !isProven(first)) return listOf(first)
+        val header = (first.ask as? Ask.Query)?.header ?: return listOf(first)
+        if (header.startsWith("7E") || oneByOne || !live || !isUntouched || session.talk.isBare) return listOf(first)
         val now = clock.mono()
-        val more = untried.filter { it != first && (it.ask as Ask.Query).subAddress == subAddress && isProven(it) && mayAsk(it) && waited(it, now) >= 1 }
-            .sortedByDescending { waited(it, now) }
-        val room = (ElmSession.MAX_BATCH - 1 downTo 0).firstOrNull { fits(first, now, more = it) } ?: 0
-        return listOf(first) + more.take(room)
+        val isReliable = now - lostAt >= RELIABLE_AFTER_MS
+        if (isOpen(first) && !isReliable) return listOf(first)
+        val steady = steady()
+        val more = (everyday() + untried).distinct().filter { request ->
+            val ask = request.ask as? Ask.Query
+            request != first && ask?.header == header && mayAsk(request) && (!isOpen(request) || isReliable) &&
+                (!request.isCandidate || request in steady || spare.isOpen) && waited(request, now) >= if (request in steady) EARLY else 1.0
+        }.sortedWith(compareBy({ isOpen(it) }, { it !in steady }, { -waited(it, now) }))
+        val room = room(now)
+        val all = mutableListOf(first)
+        for (request in more) {
+            if (all.size == ElmSession.MAX_BATCH) break
+            // What's due soon anyway saves time here, however little of it there is.
+            if (request !in steady && guess(all + request) * batchPace > room) break
+            all += request
+        }
+        return all.sortedWith(compareBy({ isOpen(it) }, { subAddress(it) }))
     }
+
+    /** What a batch takes, in ms: its settings and its questions. */
+    private fun guess(requests: List<Request>): Double {
+        val ecus = requests.map(::subAddress).toSet()
+        val settings = if ("" in ecus) 3 else 12 + 4 * (ecus.size - 1)
+        return settings * SETTING_MS + requests.size * QUESTION_MS
+    }
+
+    private fun subAddress(request: Request) = (request.ask as Ask.Query).subAddress.orEmpty()
+
+    /** Nobody knows yet whether the car answers it. */
+    private fun isOpen(request: Request) = request.isCandidate && !isProven(request)
 
     private fun longestWaiting(requests: List<Request>, now: Long): Request? = requests
         .map { it to waited(it, now) }
@@ -442,42 +559,26 @@ class Poller(
         .maxByOrNull { (_, waited) -> waited }?.first
 
     /**
-     * For those that never answered: the least tried ahead, and among those the medium ones, then those whose ECU isn't [muteEcus], then the catalog's order. When there's
-     * none, for the proven one that has waited the most intervals. One that this drive didn't ask yet counts from the drive's start, or
-     * hundreds of rare ones would keep the frequent ones from a second turn.
-     *
-     * One that takes too long to fit between the fast requests can only go here, and makes rpm and current late. So they get
-     * the slot only every [LONG_EVERY_MS], by turns: a proven one that's well overdue, then one that never answered.
+     * A candidate, if there's time left in its share and [room] for it. Two turns out of three go to those that never answered: the least tried ahead, and among those what
+     * the open screen could show, then the medium ones, then those whose ECU isn't [muteEcus], then the catalog's order. The third goes to the proven one that has waited the most
+     * intervals. One that this drive didn't ask yet counts from the drive's start, or hundreds of rare ones would keep the frequent ones from a second turn.
      */
     private fun carefully(now: Long): Request? {
         val lastSpeed = schedules.getValue(catalog.speed).lastRun ?: return null
-        if (now - lastCandidate < CANDIDATE_QUICKLY_MS || speedMisses > 0 || now - lastSpeed > FRESH_SPEED_MS) return null
-        val isFull = now - lastCandidate >= CANDIDATE_EVERY_MS
-        // As long as rpm and current keep up and the adapter loses nothing, one that nobody ever asked goes out after every speed.
-        val keepsUp = now - lostAt >= RELIABLE_AFTER_MS && fast.all { it.isSpeed || waited(it, now) <= KEEPS_UP }
-        if (!isFull && !keepsUp) return null
-        val due = untried.filter { mayAsk(it) && waited(it, now) >= 1 }
-        val (long, short) = due.partition { schedules.getValue(it).isLong }
-        val next = due.firstOrNull { it.onlyStandingStill } // Its chances are rare.
-            ?: (if (now - lastLong >= LONG_EVERY_MS) nextLong(long, now) else null)
-            ?: if (isFull) leastTried(short) ?: short.maxByOrNull { waited(it, now) } else leastTried(short.filter { candidates.of(it).tries == 0 })
-        if (next != null) lastCandidate = now
-        return next
-    }
-
-    private fun nextLong(due: List<Request>, now: Long): Request? {
-        val proven = due.filter { isProven(it) && waited(it, now) >= OVERDUE }.maxByOrNull { waited(it, now) }
-        val open = leastTried(due)
-        val next = (if (longTurnIsProven) proven ?: open else open ?: proven) ?: return null
-        longTurnIsProven = next == open
-        lastLong = now
-        return next
+        // After a silent one, the next answer shows whether it was the adapter. Several in a row would leave that open, and count for nothing.
+        if (!spare.isOpen || speedMisses > 0 || suspects.isNotEmpty() || now - lastSpeed > FRESH_SPEED_MS) return null
+        val room = room(now)
+        val due = untried.filter { schedules.getValue(it).costMs <= room && !isShown(it) && !(it == airFlow && countsAir()) && mayAsk(it) && waited(it, now) >= 1 }
+        due.firstOrNull { it.onlyStandingStill }?.let { return it } // Its chances are rare.
+        val (proven, open) = due.partition(::isProven)
+        val longest = proven.maxByOrNull { waited(it, now) }
+        return if (spareTurns++ % 3 == 2) longest ?: leastTried(open) else leastTried(open) ?: longest
     }
 
     private fun leastTried(requests: List<Request>): Request? {
         val mute = muteEcus()
-        return requests.filterNot(::isProven)
-            .minWithOrNull(compareBy({ candidates.of(it).tries }, { it != airFlow }, { it.tier != Tier.medium && ecu(it) in mute }, { it.tier }))
+        return requests
+            .minWithOrNull(compareBy({ candidates.of(it).tries }, { it != airFlow }, { it !in shown }, { it.tier != Tier.medium && ecu(it) in mute }, { it.tier }))
     }
 
     private fun ecu(request: Request) = "$request".substringBeforeLast(' ')
@@ -487,14 +588,6 @@ class Poller(
         val trials = requests.map(candidates::of)
         trials.none { it.hasSpoken } && trials.count { it.silent > 0 } >= MUTE_AFTER
     }.keys
-
-    /** A proven candidate that fits in before the next fast request. The medium ones first: those are on the screens. */
-    private fun filler(now: Long): Request? {
-        if (speedMisses > 0) return null
-        val free = fast.minOf { (schedules.getValue(it).lastRun ?: return null) + it.tier.intervalMs } - now
-        val fitting = untried.filter { schedules.getValue(it).costMs + SPARE_MS <= free && isProven(it) && mayAsk(it) }
-        return longestWaiting(fitting.filter { it.tier == Tier.medium }, now) ?: longestWaiting(fitting, now)
-    }
 
     private fun isProven(request: Request) = candidates.of(request).verdict == Verdict.answers
 
@@ -520,6 +613,7 @@ class Poller(
         if (request.onlyStandingStill && !isParked(now) || !mayGoOut(request)) return 0.0
         val schedule = schedules.getValue(request)
         val base = when {
+            !request.isSpeed && (isShown(request) || request in everyday && tierOf(request) <= Tier.quick) -> pace(request, now)
             request in FaultCodes.requests -> if (schedule.failures > 0) FAULT_CODES_RETRY_MS else FAULT_CODES_EVERY_MS
             request == airFlow && countsAir() -> Tier.medium.intervalMs
             request == engineLoad && countsAir() -> 4 * Tier.medium.intervalMs
@@ -554,24 +648,28 @@ class Poller(
 
     private fun ask(request: Request) = ask(listOf(request))
 
-    /** More than one only behind 750, from [batch]. */
+    /** More than one only from [batch]. */
     private fun ask(requests: List<Request>) {
         val start = clock.mono()
         val wall = clock.wall()
         val before = requests.map { schedules.getValue(it).lastRun }
         for (request in requests) schedules.getValue(request).lastRun = start
-        if (requests.first().isSpeed && stillSince != null) standingRounds++
         var asked = 0
         try {
             when (val ask = requests.first().ask) {
                 is Ask.Query -> if (requests.size == 1) query(requests.first(), ask) else {
-                    unproven += requests
+                    unproven += requests.filter { it.isCandidate }
                     val replies = mutableListOf<ElmReply>()
                     try {
-                        session.requestBehind750(ask.subAddress!!, requests.map { (it.ask as Ask.Query).command }) { replies += it }
+                        val questions = requests.map { it.ask as Ask.Query }
+                        if (ask.subAddress != null) session.requestBehind750(questions.map { it.subAddress!! to it.command }) { replies += it }
+                        else session.requestFiltered(ask.header, questions.map { it.command }) { replies += it }
                     } finally {
                         asked = replies.size
-                        requests.zip(replies) { request, reply -> remember(request, request.ask as Ask.Query, reply, wall) }
+                        requests.zip(replies) { request, reply ->
+                            remember(request, request.ask as Ask.Query, reply, wall)
+                            if (isKnown(request)) known(request.ask, reply)
+                        }
                         takeLate()
                         val ts = clock.wall()
                         requests.zip(replies) { request, reply -> answered(request, request.ask as Ask.Query, reply, ts) }
@@ -595,17 +693,22 @@ class Poller(
         } finally {
             val took = clock.mono() - start
             val first = schedules.getValue(requests.first())
-            if (requests.size == 1) first.costMs = learned(first.costMs, took)
-            else {
-                if (asked > 1) followUpMs += ((took - first.costMs) / (asked - 1) - followUpMs) / 4
+            lastEcu = ecu(requests.last())
+            val steady = steady()
+            for (request in requests) if (request !in steady && !request.isSpeed) (if (request.isCandidate) spare else background).spend(took / requests.size)
+            if (requests.size == 1) {
+                first.costMs = learned(first.costMs, took)
+                first.usualMs += (took - first.usualMs) / 4
+            } else {
+                if (asked > 0) (took / guess(requests.take(asked))).let { batchPace = maxOf(it, batchPace - (batchPace - it) / 4, LEAST_PACE) }
                 // The batch ended early, so the rest is still due.
                 for (i in asked.coerceAtLeast(1)..requests.lastIndex) schedules.getValue(requests[i]).lastRun = before[i]
             }
         }
     }
 
-    /** Rises at once and falls slowly. */
-    private fun learned(known: Long, took: Long) = maxOf(took, known - (known - took) / 4)
+    /** Rises at once and falls slowly. Never past what [room] has at its best, or one slow answer would keep a request from ever going out again. */
+    private fun learned(known: Long, took: Long) = maxOf(took, known - (known - took) / 4).coerceAtMost(MOST_COST_MS)
 
     private fun send(ask: Ask.Query): ElmReply = when {
         ask.subAddress != null -> session.requestBehind750(ask.subAddress, ask.command)
@@ -633,7 +736,43 @@ class Poller(
             reply = send(request, ask, isKnown)
             if (cure != null) tuner.cured(cure, !isMissed(ask, reply))
         }
-        answered(request, ask, reply, clock.wall())
+        val ts = clock.wall()
+        val along = rpmReply.also { rpmReply = null }
+        answered(request, ask, reply, ts)
+        if (along != null && rpmRequest != null) {
+            schedules.getValue(rpmRequest).lastRun = schedules.getValue(request).lastRun
+            answered(rpmRequest, RPM, along, ts)
+        }
+    }
+
+    /**
+     * With the rpm in the same question, once both have answered on their own. If the car or the adapter doesn't take that, the speed goes out alone, at once, and after
+     * the second time for good. Once it worked, silence is like any other silence.
+     */
+    private fun sendSpeed(ask: Ask.Query, onSecond: () -> Unit): ElmReply {
+        rpmReply = null
+        // An adapter that's deaf right now says nothing about it.
+        val isKnownToWork = pairs == true || clock.mono() - lostAt >= PAIR_AFTER_MS
+        val mayPair = pairs != false && isKnownToWork && live && isUntouched && !session.talk.isBare && session.mayAsk(SpeedAndRpm.COMMAND) &&
+            rpmRequest != null && schedules.getValue(rpmRequest).hasAnswered && schedules.getValue(catalog.speed).hasAnswered
+        if (!mayPair) return send(ask)
+        val reply = session.request(SpeedAndRpm.HEADER, SpeedAndRpm.COMMAND)
+        val both = SpeedAndRpm.split(reply.lines)
+        if (both != null) {
+            if (pairs == null) events.log("The car answers speed and rpm in one question")
+            pairs = true
+            pairFailures = 0
+            val (speed, rpm) = both
+            if (reply.maybeOf == null) rpmReply = reply.copy(lines = listOf(rpm), shownLines = listOf(rpm))
+            return reply.copy(lines = listOf(speed), shownLines = listOf(speed))
+        }
+        if (reply.timedOut || ++pairFailures >= 2 && !(pairs == true && isMissed(ask, reply))) {
+            if (pairs != false) events.log("Speed and rpm don't work in one question, so they go out one by one")
+            pairs = false
+        }
+        if (reply.timedOut || pairs == true && isMissed(ask, reply)) return reply
+        onSecond()
+        return send(ask)
     }
 
     /** Whoever sets something up by hand wants to see what it does. */
@@ -642,23 +781,22 @@ class Poller(
     private fun isMissed(ask: Ask.Query, reply: ElmReply) = !reply.timedOut && Decoder.answer(ask, reply.lines) == Answer.Silence
 
     private fun send(request: Request, ask: Ask.Query, isKnown: Boolean): ElmReply {
-        val ts = clock.wall()
+        var ts = clock.wall()
         val start = clock.mono()
+        var askedAt = start
         if (request.isSpeed) zero = null
-        val reply = send(ask)
+        val reply = if (!request.isSpeed) send(ask) else sendSpeed(ask) {
+            ts = clock.wall()
+            askedAt = clock.mono()
+        }
         if (request.isSpeed && reply.maybeOf == null) {
             val isZero = (Decoder.answer(ask, reply.lines) as? Answer.Data)?.bytes?.all { it.toInt() == 0 } == true
-            if (isZero) zero = Zero(start, session.movingReplies)
+            if (isZero) zero = Zero(askedAt, session.movingReplies)
         }
         remember(request, ask, reply, ts)
         takeLate()
         if (isKnown) {
-            val isInTime = Decoder.answer(ask, reply.lines).let { it is Answer.Data || it is Answer.Refused }
-            deaf = if (isInTime) 0 else deaf + 1
-            if (!isInTime) {
-                missedKnown = true
-                lostAt = clock.mono()
-            }
+            val isInTime = known(ask, reply)
             // While the car is off, nothing would work.
             if (live && isUntouched && tuner.asked(clock.mono() - start, isInTime)) {
                 session.use(tuner.talk)
@@ -669,6 +807,17 @@ class Poller(
             }
         }
         return reply
+    }
+
+    /** Whether a question that the car knows was answered in time. */
+    private fun known(ask: Ask.Query, reply: ElmReply): Boolean {
+        val isInTime = Decoder.answer(ask, reply.lines).let { it is Answer.Data || it is Answer.Refused }
+        deaf = if (isInTime) 0 else deaf + 1
+        if (!isInTime) {
+            missedKnown = true
+            lostAt = clock.mono()
+        }
+        return isInTime
     }
 
     private fun remember(request: Request, ask: Ask.Query, reply: ElmReply, ts: Long) {
@@ -682,7 +831,8 @@ class Poller(
             // Someone else's, over the debug server.
             val question = waiting.remove(late.question) ?: continue
             val request = question.request
-            val data = Decoder.answer(question.ask, late.lines) as? Answer.Data ?: continue
+            val both = if (request.isSpeed) SpeedAndRpm.split(late.lines) else null
+            val data = Decoder.answer(question.ask, both?.let { listOf(it.first) } ?: late.lines) as? Answer.Data ?: continue
             heard(now, isInTime = false)
             if (isKnown(request)) tuner.late()
             if (request.isSpeed) speedAnswered(true)
@@ -690,6 +840,7 @@ class Poller(
             val schedule = schedules.getValue(request)
             schedule.failures = 0
             schedule.hasAnswered = true
+            schedule.heardAt = clock.mono()
             if (request in FaultCodes.requests) faults(now, request, data)
             // Never back in time, and nothing that's no news any more.
             else if (question.ts > schedule.readAt && now - question.ts <= MAX_LATE_MS) {
@@ -743,6 +894,7 @@ class Poller(
             is Answer.Data -> {
                 schedule.failures = 0
                 schedule.hasAnswered = true
+                schedule.heardAt = clock.mono()
                 record(request, Outcome.ANSWERED, raw)
                 if (request in FaultCodes.requests) return
                 // It may be the answer to an earlier try. With that one's time it's right enough, unless that's long ago.
@@ -823,6 +975,7 @@ class Poller(
             for ((request, schedule) in schedules) {
                 schedule.failures = 0
                 if (!request.isSpeed) schedule.lastRun = null
+                schedule.heardAt = null
             }
             events.live(true)
         }
@@ -847,17 +1000,12 @@ class Poller(
     }
 
     private companion object {
+        val RPM = Ask.Query("7E0", "010C")
         const val FAULT_CODES = "fault_codes"
         const val FAULT_CODES_EVERY_MS = 600_000L
         const val FAULT_CODES_RETRY_MS = 60_000L
-        /** After every second speed, so about every two seconds. At exactly 2,000, half of them would slip to the third. */
-        const val CANDIDATE_EVERY_MS = 1_500L
-        const val CANDIDATE_QUICKLY_MS = 800L
-
-        /** In intervals: how late rpm and current may be for that. */
-        const val KEEPS_UP = 1.2
-
         const val RELIABLE_AFTER_MS = 60_000L
+        const val PAIR_AFTER_MS = 10_000L
 
         /** Different questions to one ECU. */
         const val MUTE_AFTER = 3
@@ -867,22 +1015,39 @@ class Poller(
         const val FIRST_COST_MS = 250L
         const val FIRST_COST_BEHIND_750_MS = 550L
 
-        /** Room for an answer that takes longer than the last ones. */
-        const val SPARE_MS = 40L
+        /** Some answers take longer than usual. */
+        const val SPARE_MS = 300L
 
-        /** The fast requests leave a gap of about this much in every second. */
-        const val LONG_MS = 350L
+        const val MOST_COST_MS = 900L
+        const val FIRST_LISTEN_MS = 600L
 
-        /** Keeps rpm and current fresh: `PaceTest`. */
-        const val LONG_EVERY_MS = 5_000L
+        const val SETTING_MS = 25.0
+        const val QUESTION_MS = 220.0
+        const val LEAST_PACE = 1.2
 
-        const val FIRST_FOLLOW_UP_MS = 170L
+        const val SPEED_LIMIT_MS = 1_700L
+
+        /** In intervals: how early one may go out if it saves a setup. */
+        const val EARLY = 0.6
+        const val OVERDUE = 1.5
+        const val FAR_OVERDUE = 2.0
+        const val SAME_ECU = 0.25
+        const val TIGHT_MS = 500L
+
+        /** Of the time, ahead of what's on the screen. */
+        const val BACKGROUND_SHARE = 0.25
+        const val BACKGROUND_UNSEEN = 0.17
+        const val BACKGROUND_MOST_MS = 500L
+
+        /** Of the time, for the candidates: a little on the road, and more while the car stands or nobody looks. */
+        const val SPARE_DRIVING = 0.1
+        const val SPARE_STANDING = 0.25
+        const val SPARE_UNSEEN = 0.16
+        const val SPARE_MOST_MS = 1_000L
 
         /** Short enough for a stop at the curb, too long for a crawl in a queue. */
         const val STANDING_AFTER_MS = 5_000L
 
-        /** In intervals. */
-        const val OVERDUE = 1.5
         const val STOPPED_AFTER_MS = 10_000L
         const val PARKED_AFTER_MS = 60_000L
         const val SURE_FOR_MS = 3_000L

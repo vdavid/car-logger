@@ -41,6 +41,12 @@ export function read(state: CarState | null, key: string, now: number, forever =
 	return { kind: live ? 'live' : 'old', num: signal.num, text: signal.text, age };
 }
 
+/**
+ * For what moves by the second, like the power: five seconds later, a number still says about what goes on, also when the link just dropped. The screens dim it by its age.
+ */
+export const recentNum = (reading: Reading) =>
+	reading.kind !== 'missing' && reading.age <= liveFor.fast ? reading.num : undefined;
+
 export const liveNum = (reading: Reading) => (reading.kind === 'live' ? reading.num : undefined);
 export const liveText = (reading: Reading) => (reading.kind === 'live' ? reading.text : undefined);
 

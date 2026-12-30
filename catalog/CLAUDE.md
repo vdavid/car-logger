@@ -48,8 +48,13 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 ## With the V-LINK adapter (2026-12-29, parked, READY)
 
 - **7C0 `2129` (fuel) answers.** So its silence was the first adapter's. Not compared with the gauge yet.
-- Nobody behind 750 answered, on either adapter. That was without `ATTA`, so the adapter may have dropped the answers ([RaceChrono's forum](https://racechrono.com/forum/d/2178-2178) has a bus capture of that). With it, nobody has tried yet.
+- Nobody behind 750 answered, on either adapter. That was without `ATTA`, so the adapter dropped the answers ([RaceChrono's forum](https://racechrono.com/forum/d/2178-2178) has a bus capture of that).
 - Listening to 620, 127, 0B4, 3BC, 614, and 3B7 gave no frame at all.
+
+## In the car (2026-12-30, version 0.13.0)
+
+- **ECUs behind 750 answer now**, with `ATTA` set: the tire pressure ECU at 2A, and the body at 40. What the body's answers mean isn't known, so no screen shows any of it. `7C0 2112` and `7C0 2129` answer too.
+- Every one of 243 questions in 91 seconds got an answer or a clear refusal, at 183 ms on average. That's slower than on the first evening (135 ms). `android/app/src/test/resources/adapter-pace.tsv` has the times, for the tests.
 
 ## Batteries (answers up to 2026-12-30)
 

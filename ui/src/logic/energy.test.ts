@@ -110,9 +110,10 @@ describe('inputs', () => {
 	const car = (signals: Record<string, Signal>, phase: 'live' | 'connecting' = 'live') =>
 		({ now, link: { phase, since: 0 }, signals }) as unknown as CarState;
 	const all = { speed_kmh: signal(40), rpm: signal(0), hv_current_a: signal(45, 800) };
-	it('needs all three, live', () => {
+	it('needs all three, from the last seconds', () => {
 		expect(inputsOf(car(all), now)).toEqual({ speed: 40, rpm: 0, amps: 45, at: now - 800 });
-		expect(inputsOf(car(all, 'connecting'), now)).toBeUndefined();
+		expect(inputsOf(car(all, 'connecting'), now + 4000), 'the link just dropped').toBeDefined();
+		expect(inputsOf(car(all, 'connecting'), now + 4300)).toBeUndefined();
 		expect(inputsOf(car({ ...all, rpm: signal(0, 9000) }), now)).toBeUndefined();
 		for (const key of Object.keys(all))
 			expect(
@@ -130,6 +131,21 @@ describe('words', () => {
 		expect(words(after([80, 1600, 1]), 1, 200).kw).toBe(0);
 		expect(words(noEnergy, undefined, 200).kw).toBeUndefined();
 		expect(words(after([40, 0, -50]), 30, 200).kw).toBe(0);
+	});
+	it('says what it still knows without the battery’s power, and “unknown” only when that’s nothing', () => {
+		const current = { kind: 'old', num: 12, age: 9000 } as const;
+		const title = (speed?: number, rpm?: number) =>
+			words(noEnergy, undefined, 200, { speed, rpm, current }).title;
+		expect(title(50, 0)).toBe('Engine is off');
+		expect(title(0, 0)).toBe('Standing still');
+		expect(title(0)).toBe('Standing still');
+		expect(title(0, 1300)).toBe('Engine is running');
+		expect(title(50)).toBe('Power flow unknown');
+		expect(title()).toBe('Power flow unknown');
+		const left = words(noEnergy, undefined, 200, { speed: 50, rpm: 0, current });
+		expect(left.kw).toBeUndefined();
+		expect(left.note).toBe('Battery’s power last heard 9 s ago');
+		expect(words(noEnergy, undefined, 200).note).toBe('Waiting for the battery’s power');
 	});
 	it('explains what the battery feeds in a standing car', () => {
 		expect(words(after([0, 0, 2]), 2, 200)).toMatchObject({

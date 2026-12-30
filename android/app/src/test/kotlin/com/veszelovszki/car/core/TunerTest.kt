@@ -88,6 +88,30 @@ class TunerTest {
         assertTrue(tuner.knowsCure())
     }
 
+    @Test fun `an adapter that loses nothing gets the header only for another ECU, also after a restart`() {
+        val tuner = tuner()
+        assertEquals(1, tuner.live(1_500) { 1.0 })
+        assertEquals("$log", Tuner.LEAN, tuner.talk)
+        assertEquals(Tuner.LEAN, tuner().talk)
+        // The car goes off, which costs a few.
+        repeat(8) { assertFalse(tuner().asked(150, false)) }
+        assertEquals(0, tuner().live(2_000) { 0.99 })
+        // It goes deaf like the first one did, so the old way is back, and stays.
+        val back = tuner()
+        assertEquals(1, back.live(100) { if (it == Tuner.LEAN) 0.5 else 1.0 })
+        assertEquals(talks[0], back.talk)
+        assertEquals(0, tuner().live(2_000) { 1.0 })
+    }
+
+    @Test fun `a bad adapter never gets that try, and neither does one that turned out best among bad ones`() {
+        assertEquals(0, tuner().live(3_000) { if (it == talks[0]) 0.95 else 1.0 })
+        saved = null
+        val bad = tuner()
+        bad.live(1_600) { if (it == Tuner.LEAN) 0.7 else 0.3 }
+        assertEquals(Tuner.LEAN, bad.talk)
+        assertEquals(0, tuner().live(1_000) { 0.7 })
+    }
+
     @Test fun `a file it can't read is no trouble`() {
         for (bad in listOf("", "nonsense", "{}", """{"talk": "x", "rate": 1}""", """{"talk": 5}""")) {
             saved = bad

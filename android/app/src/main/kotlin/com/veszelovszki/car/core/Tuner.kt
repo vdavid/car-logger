@@ -35,6 +35,9 @@ class Score {
 }
 
 /**
+ * With an adapter that loses next to nothing, [LEAN] gets a try, and stays if that one loses as little: it sets the header only for another ECU, which saves a command
+ * for most questions. David's first adapter went deaf without the header, so if that starts here too, the old way is back for good.
+ *
  * Finds out by itself how David's adapter likes to be talked to. The first way that works well stays. If none does, each gets its minute, and
  * the best one stays, also for the next drives. If that one gets much worse later, it starts over. The same for what helps when the adapter is deaf.
  */
@@ -45,6 +48,11 @@ class Tuner(saved: String? = null, private val log: (String) -> Unit = {}, priva
 
     /** What the chosen one reached when it was chosen. Null while trying. */
     private var expected: Double? = null
+
+    /** How [LEAN] does on an adapter that loses nothing. [Tuner] may also end up with it for a bad one, and that's another matter. */
+    @Suppress("EnumEntryName") // The file's words.
+    private enum class Lean { open, trying, works, fails }
+    private var lean = Lean.open
 
     @Volatile var talk = TALKS.first()
         private set
@@ -60,6 +68,7 @@ class Tuner(saved: String? = null, private val log: (String) -> Unit = {}, priva
                     talk = it
                     expected = json.getDouble("rate")
                 }
+                lean = Lean.entries.find { it.name == json.optString("lean") && it != Lean.trying } ?: Lean.open
                 for ((cure, tries) in cures) json.optJSONArray(cure.name)?.let {
                     tries.worked = it.getDouble(0)
                     tries.tried = it.getDouble(1)
@@ -77,6 +86,7 @@ class Tuner(saved: String? = null, private val log: (String) -> Unit = {}, priva
         for (cure in Cure.entries) cures[cure] = Tries()
         recent = Score()
         expected = null
+        lean = Lean.open
         talk = TALKS.first()
         save("")
     }
@@ -100,7 +110,27 @@ class Tuner(saved: String? = null, private val log: (String) -> Unit = {}, priva
     private fun judge() {
         val wanted = expected
         if (wanted != null) {
+            if (lean == Lean.trying || lean == Lean.works) {
+                // A car that's switched off costs a few questions too, but never this many.
+                if (recent.asked - recent.inTime > MAX_LEAN_MISSES) {
+                    lean = Lean.fails
+                    log("Without the header every time, the adapter misses more ($recent), so it's back to that")
+                    return choose(TALKS.first(), scores.getValue(TALKS.first()).takeIf { it.asked > 0 } ?: recent)
+                }
+                if (recent.asked >= CHECK_AFTER && lean == Lean.trying) {
+                    lean = Lean.works
+                    return choose(LEAN, recent)
+                }
+            }
             if (recent.asked < CHECK_AFTER) return
+            if (talk == TALKS.first() && lean == Lean.open && recent.hits >= SOLID) {
+                log("The adapter loses next to nothing ($recent), so the header goes out only for another ECU from here on")
+                scores[talk] = recent
+                lean = Lean.trying
+                talk = LEAN
+                recent = Score()
+                return
+            }
             if (recent.hits < POOR && recent.rate() < wanted / 2) {
                 log("The adapter answers much less than before ($recent), trying other ways to talk to it")
                 for (talk in TALKS) scores[talk] = Score()
@@ -162,6 +192,7 @@ class Tuner(saved: String? = null, private val log: (String) -> Unit = {}, priva
 
     private fun store() {
         val json = JSONObject().put("talk", talk.name).put("rate", expected)
+        json.put("lean", lean.name)
         for ((cure, tries) in cures) json.put(cure.name, org.json.JSONArray(listOf(tries.worked, tries.tried)))
         save(json.toString())
     }
@@ -177,6 +208,12 @@ class Tuner(saved: String? = null, private val log: (String) -> Unit = {}, priva
             Talk("the header only for another ECU", setsHeader = false),
             Talk("the header every time and no spaces", spaces = false),
         )
+
+        val LEAN = TALKS.first { !it.setsHeader && it.spaces && !it.isBare }
+
+        /** Of all known questions, in time. */
+        private const val SOLID = 0.99
+        private const val MAX_LEAN_MISSES = 10
 
         /** Of asking known questions, which is about half of the time. */
         private const val TRIAL_MS = 30_000L

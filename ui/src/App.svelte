@@ -27,6 +27,7 @@
 	import Guides from './guide/Guides.svelte';
 	import type { Picture } from './logic/guide';
 	import { readProgress } from './logic/progress';
+	import { showing, type Page } from './logic/showing';
 	import Icon from './ui/Icon.svelte';
 	import Modes from './ui/Modes.svelte';
 
@@ -116,6 +117,14 @@
 	);
 	$effect(() => window.CarNative?.setKeepScreenOn(awake));
 	$effect(() => window.CarNative?.settingsOpen(detailsOpen));
+	/** The page that lies over the screen, if there is one. */
+	const page = $derived.by((): Page | undefined => {
+		if (settings === 'closed' && (past === 'blocks' || past === 'twelve')) return past;
+		return detailsOpen ? 'other' : undefined;
+	});
+	/** A string, so it goes out only when something changed. */
+	const wishes = $derived(JSON.stringify(showing(screen, inside, page)));
+	$effect(() => window.CarNative?.showing(wishes));
 	const historyOpen = $derived(past !== null);
 	$effect(() => {
 		if (!historyOpen) return;
@@ -208,7 +217,7 @@
 <div class="app">
 	<header>
 		<!-- The settings have the whole story, and Reconnect. -->
-		<button class={['status', { live: live.phase === 'live' }]} onclick={() => (settings = 'open')}>
+		<button class={['status', { live: live.flowing }]} onclick={() => (settings = 'open')}>
 			{live.words.status}
 		</button>
 		<Modes modes={live.modes} />

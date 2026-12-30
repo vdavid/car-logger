@@ -122,6 +122,25 @@ export function locationLine(state: CarState['location']): { text: string; fix?:
 	}
 }
 
+/** The speed comes every second, so after this long without anything, the numbers on the screen are old ones. */
+const quietAfter = 5000;
+
+const lastHeard = (state: CarState) =>
+	Math.max(-Infinity, ...Object.values(state.signals).map(({ ts }) => ts));
+
+/** Whether values arrive right now. A connection alone says little. */
+export const isFlowing = (state: CarState | null, now: number) =>
+	state?.link.phase === 'live' && now - lastHeard(state) <= quietAfter;
+
+/** The status line. “Connected” only while values arrive. */
+export function statusOf(state: CarState | null, now: number, screen: Screen): string {
+	if (state?.link.phase !== 'live' || isFlowing(state, now)) return screen.status;
+	const heard = lastHeard(state);
+	return heard < state.link.since
+		? 'Waiting for the first values'
+		: `No new values for ${Math.floor((now - heard) / 1000)} s`;
+}
+
 /** On the road there's only the status line: no message, and nothing to tap. */
 export function screenFor(phase: Phase | undefined, driving: boolean, adapter = usualName): Screen {
 	if (!phase) return { status: 'Starting' };

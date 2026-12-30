@@ -10,9 +10,9 @@ import { livingCar } from './logic/living';
 import { nextMode, parked, type Mode } from './logic/mode';
 import { choose, firstScreen, navigate, type Navigation, type ScreenName } from './logic/navigate';
 import { packVolts } from './logic/power';
-import { clock, lastKnown, liveNum, read } from './logic/reading';
+import { clock, lastKnown, liveNum, read, recentNum } from './logic/reading';
 import { closeView, nextView, roadOf, type DriveView } from './logic/road';
-import { screenFor } from './logic/screen';
+import { isFlowing, screenFor, statusOf } from './logic/screen';
 import { tripsOf } from './logic/trips';
 import { nextSigns, noSigns, type Signs } from './logic/signs';
 import { momentOf, remember, type Moment } from './logic/trace';
@@ -55,7 +55,12 @@ export class Live {
 
 	driving = $derived(this.mode.driving);
 	phase = $derived(this.car?.link.phase);
-	words = $derived(screenFor(this.phase, this.driving, this.car?.settings.adapterName));
+	words = $derived.by(() => {
+		const screen = screenFor(this.phase, this.driving, this.car?.settings.adapterName);
+		return { ...screen, status: statusOf(this.car, this.now, screen) };
+	});
+	/** Values arrive right now. */
+	flowing = $derived(isFlowing(this.car, this.now));
 	troubles = $derived(troublesOf(this.car, this.now));
 	/** What the 3D car shows of itself. */
 	life = $derived(livingCar(this.car, this.now, this.driving));
@@ -64,13 +69,18 @@ export class Live {
 	/** ECO, PWR, and EV, while they're on. */
 	modes = $derived(modesOf(this.car, this.now));
 	telltales = $derived(telltalesOf(this.car, this.now));
-	/** The live current; an old one says nothing about now. */
-	amps = $derived(liveNum(this.get('hv_current_a')));
+	/** The current, for as long as it says something about now. */
+	amps = $derived(recentNum(this.get('hv_current_a')));
 	power = $derived(
 		describe(
 			this.energy,
 			this.amps,
-			packVolts(this.get('hv_block_min_v'), this.get('hv_block_max_v'), this.get('hv_block_count'))
+			packVolts(this.get('hv_block_min_v'), this.get('hv_block_max_v'), this.get('hv_block_count')),
+			{
+				speed: recentNum(this.get('speed_kmh')),
+				rpm: recentNum(this.get('rpm')),
+				current: this.get('hv_current_a')
+			}
 		)
 	);
 	trips = $derived.by(() => {

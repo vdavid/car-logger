@@ -38,32 +38,29 @@ The Android foreground service is the core. It works with the screen off, with n
 
 ### Pace
 
-The adapter answers about four questions a second, and speed, rpm, and battery current take most of that. So the tiers are wishes, and the order decides:
+The V-LINK answers about three questions a second in the car, at 183 ms each, and a setting takes 36 ms. A screen alone could use all of that, so the order decides (`Poller.next`):
 
-1. Speed, whenever it's due.
-2. A careful slot, about every two seconds, right after a good speed answer. Candidates that never answered go first, the least tried and then the `medium`
-   ones ahead. After them the proven one that has waited the most of its intervals. Anything behind 750 takes 14 commands and makes rpm and current late, so it gets the slot
-   only every five seconds, by turns: a proven one, then one that never answered. One that was never even asked goes out after every speed, as long as rpm and current keep up and the adapter lost nothing for a minute.
-   An ECU that said nothing to three different questions has its others asked after everyone else's, but for the `medium` ones.
-3. Rpm and current, when they're due.
-4. The `quick` ones, like the gear.
-5. Everything else that isn't a candidate, the longest waiting first.
-6. Proven candidates, in the gaps: only if one will be done before the next fast request is due, `medium` ones first.
+1. **Speed**, whenever it's due, every second. Once speed and rpm have both answered, they go out as one question, `010D0C`. Nobody knows yet whether this car takes that. If not, they're back to one each after two tries.
+2. **What the open screen shows**, and the `fast` and `quick` ones. The page says what it shows and how old each may get (`showing`, "UI bridge"). What it doesn't show waits a bit longer: the current every 2 s, or 3 s while the car stands.
+3. **Everything else that's known to work**, at its tier's pace. It may go ahead of 2 for a quarter of the time, a sixth while nobody looks, and always once it waited twice as long as it should.
+4. **Candidates**, for a small share of the time: 10% on the road, 25% while the car stands, 16% while nobody looks. Only right after a good speed answer, and only while nothing from 1 to 3 is late. Two turns of three go to
+   those that never answered, the least tried first, then what the open screen could show, then the `medium` ones. The third goes to the proven one that has waited the most of its intervals.
 
-`PaceTest` measures it. On a copy of the V-LINK, with nobody behind 750 answering and nothing to listen to, as in the car, each of the 927 candidates had its first try after 29 minutes of driving, and all but those
-behind 750 after 16. Speed goes out every 1.07 s, rpm and current every 1.14 s, the eight battery blocks every 11 s or so, and the gear every 2.4 s. Version 0.11.3 took 45 minutes on the same copy, without a gear.
+3 and 4, and listening, go out only if everything in 1 and 2 can still be asked in time after it (`Poller.room`).
 
-The rest of the numbers are from a copy of David's first adapter, with the private catalog or as many made-up requests, more than 900 candidates in all. The first try of all takes about
-70 minutes of driving, spread over as many drives as it takes, and the `medium` ones come in the first three. If the car then answered every single one, which it won't, `medium` ones would get a turn every 40 s
-(70 s behind 750), `slow` ones every 5 minutes, and `once` ones every 80 minutes. The fewer it answers, the faster the rest. Speed goes out every 1.1 s, rpm and current every 1.2 s.
-While the engine runs, the air flow (`7E0 0110`) goes out every 11 s like the everyday `medium` ones, once the car answered it, and the engine load only every 40 s to make room. The fuel counter needs that.
-A candidate that proves useful becomes `tried` or `standard`, which gives it its full pace, and takes that from the others.
+**Setup is what differs only.** Questions behind 750 go out together, up to eight, also to different sub-addresses: going to another one takes four settings, and a fresh start takes twelve. The same goes for ECUs that need a
+filter, like 7B0. An adapter that loses nothing gets its header only for another ECU (`Tuner.LEAN`).
 
-**While the car stands**, the gear goes right behind the speed. Then doors and belts matter more than rpm. Once every speed was 0 for five seconds, proven `medium` candidates come next. When none is due, the careful slot comes next, then rpm and current, and the rest. Apart from
-the careful slot, only what's done before the speed is due goes out, and questions to one ECU behind 750 share a setup. Every fifth round keeps the usual order. In the simulation that makes a `medium` value 7 s old at any moment (median, 57 s at worst),
-in place of 20 to 30 s while driving. Rpm and current are then 3 to 4 s old (25 s at worst), coolant 22 s, and speed goes out every 1.02 s. With the first speed above 0, the usual order is back.
+`ReplayTest` proves it with the times of a real record (`adapter-pace.tsv`: 243 questions, 747 settings, and 10 listens in 91 seconds of version 0.13.0, parked). How old a value is at any moment, as median and worst, in seconds:
 
-That's with an adapter that loses 6% of the answers. When it goes deaf, a late answer is stored with the time of its question (android/CLAUDE.md, "Traps"), so a value can arrive up to 30 s after its `ts`.
+- In the record itself: speed 0.5 and 1.4, rpm 4.5 and 22, current 3.6 and 21. The charge wasn't asked for at all.
+- Now, on every screen: speed 0.6 and 2, everything else that's shown 1.2 and up to 4.2, and 19 of 20 moments are under 3. Exceptions are what the page wants less often: the Car screen's temperatures and fuel (5 s), whole kilometers, the parking brake, and
+  the steering wheel (10 s), and the coolant where it only matters for its warning (20 s).
+- The Car screen of a standing car is the hardest: its values come from seven computers, and the gear may take two questions. There, the worst moments reach 5 s, and 7 for what's wanted every 5 s.
+
+`PaceTest` measures the rest, while nobody looks. On a copy of the V-LINK, 927 candidates have had their first try after 42 minutes of driving, speed and rpm go out every 1.05 s, and the current every 1.19 s. On a copy of David's first adapter, which
+loses 6% of the answers, it's 47 minutes, 1.1 s for the speed, and 1.6 s for rpm and current. While the engine runs, the air flow (`7E0 0110`) goes out every 12 s or so, since the fuel counter needs it, and the engine load only every 40 s to make room.
+When an adapter goes deaf, a late answer is stored with the time of its question (android/CLAUDE.md, "Traps"), so a value can arrive up to 30 s after its `ts`.
 
 `odometer_km` is the one signal that must never be wrong: it can't go down, and it can't jump by more than 700 km in a day.
 A reading that breaks either is kept as `odometer_km_rejected`.
@@ -150,6 +147,8 @@ app is on the screen. Otherwise it's a 404.
 - From the pages behind Service's battery and fault code rows: `.historyOpen(bool)`. While one is open, the phone sends `window.car.receiveHistory(history)`: at once with what it has,
   again when the server answered, and every 30 seconds. `history` is `{ fetchedAt?, problem?, drives, adapter }`, with the drives and the adapter as in "History", and what isn't uploaded yet added.
 - From All readings: `.readingsOpen(bool)`. While it's open, the state has more in it, see "All readings".
+- From every screen: `.showing(json)`, with every change: what's on it, and how many seconds old each value may get, `{ "speed_kmh": 3, "odometer_km": 10 }`. Empty while another page covers the numbers. The phone asks the car for those first, and forgets them on
+  `ready()` and while the app isn't visible. `ui/src/logic/showing.ts` has the list, and `catalog/showing-golden.json` a copy that both sides' tests use: change them together.
 - From the map: `.openDirections()` (walking, to `parked.spot`) and `.openMapCredit()`. The page passes no address, so it can't choose one.
 - From the acknowledgements and the guides: `.openLink(address)`, in the browser. It opens only what's in the lists in `Links.kt`, which are exactly the acknowledgements' and the guides' sources' links, or an https link that stands, whole, in a `how_to` of the CRM's copy. The native side looks that up itself.
 - From a guide: `.saveProgress(id, json)`, how far a maintenance item is, or empty to forget it. On the disk before it returns. It comes back once after `ready()` as `window.car.receiveProgress({ [id]: … })`. What's in it is the page's business: `ui/src/logic/progress.ts`.

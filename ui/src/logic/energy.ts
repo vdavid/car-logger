@@ -3,8 +3,8 @@
  * one decision, so they can't disagree.
  */
 import type { CarState } from '../bridge';
-import { number } from './format';
-import { liveNum, read } from './reading';
+import { ago, number } from './format';
+import { read, recentNum, type Reading } from './reading';
 
 export type EnergyState =
 	| 'unknown'
@@ -20,7 +20,7 @@ export type EnergyState =
 
 export type Battery = 'rest' | 'out' | 'in';
 
-/** Live values only: a wrong arrow is worse than none. */
+/** Values of the last seconds only: a wrong arrow is worse than none. */
 export interface Inputs {
 	speed: number;
 	rpm: number;
@@ -52,9 +52,9 @@ const past = (was: boolean, value: number, { on, off }: { on: number; off: numbe
 
 export function inputsOf(car: CarState | null, now: number): Inputs | undefined {
 	const current = read(car, 'hv_current_a', now);
-	const amps = liveNum(current);
-	const speed = liveNum(read(car, 'speed_kmh', now));
-	const rpm = liveNum(read(car, 'rpm', now));
+	const amps = recentNum(current);
+	const speed = recentNum(read(car, 'speed_kmh', now));
+	const rpm = recentNum(read(car, 'rpm', now));
 	if (amps === undefined || speed === undefined || rpm === undefined) return undefined;
 	return { speed, rpm, amps, at: car!.signals.hv_current_a.ts };
 }
@@ -126,10 +126,36 @@ export interface EnergyWords {
 	note: string;
 }
 
-export function describe(energy: Energy, amps: number | undefined, volts: number): EnergyWords {
+/** What's left to say when one of the three is missing. */
+export interface Rest {
+	speed?: number;
+	rpm?: number;
+	/** However old. */
+	current: Reading;
+}
+
+/** Without the current, speed and rpm still say something. Nothing is known only once those are old too. */
+function withoutPower({ speed, rpm, current }: Rest): EnergyWords {
+	const note =
+		current.kind === 'missing'
+			? 'Waiting for the battery’s power'
+			: `Battery’s power last heard ${ago(current.age)}`;
+	const quiet = { tone: 'quiet', battery: 'rest', note } as const;
+	if (rpm !== undefined && rpm >= edges.engine.on)
+		return { ...quiet, title: 'Engine is running', tone: 'fuel' };
+	if (speed !== undefined && speed < edges.moving.on) return { ...quiet, title: 'Standing still' };
+	if (rpm !== undefined) return { ...quiet, title: 'Engine is off' };
+	return { ...quiet, title: words.unknown.title };
+}
+
+export function describe(
+	energy: Energy,
+	amps: number | undefined,
+	volts: number,
+	rest: Rest = { current: { kind: 'missing' } }
+): EnergyWords {
 	const { title, tone } = words[energy.state];
-	if (energy.state === 'unknown' || amps === undefined)
-		return { title, tone, battery: 'rest', note: 'Waiting for fresh numbers' };
+	if (energy.state === 'unknown' || amps === undefined) return withoutPower(rest);
 	const { battery } = energy;
 	// For the one reading a new state waits, the current may already flow the other way.
 	const turned = (battery === 'in' && amps > 0) || (battery === 'out' && amps < 0);

@@ -33,13 +33,17 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - **What the app learned belongs to one adapter and one way to ask** (`Car.met`, by its address, which stays on the phone and out of the log, and by `ASKING`: raise that when a new way may turn silence into answers). With another one, silence and trouble are forgotten and `Tuner` starts over. Answers and refusals stay, since those are the car's.
 - `Splits` tells apart what a code leaves open, once a second signal has proved itself on the road. While the car stands, `Poller.settle` asks that one right after the first, since only an answer from after it counts. docs/architecture.md, `split`. The proof is in `splits.json`, and changes in the catalog start it over.
 - `Candidates` remembers every `candidate` across restarts. Two refusals end it. Silence takes six tries over three days, and then it's asked once a week. One that hangs the adapter, drops the connection, or costs the speed rests for the day, and for good after three such days. It keys by the request's name, so a changed request starts over.
-- `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is 14 commands.
-- Proven candidates also fill the gaps between the fast requests. `Schedule.costMs` learns how long each takes, and one that wouldn't be done in time isn't asked. One too long for any
-  gap (behind 750) shares the careful slot, every five seconds at most. Order and measured pace: docs/architecture.md, "Pace". `PaceTest` guards both.
-- `ElmSession.requestBehind750` takes up to four questions for one setup. The next one goes out only after an answer from that very ECU, and the teardown always follows. The poller uses it only while the car stands.
+- **The order and the shares of the time** are in docs/architecture.md, "Pace". `ReplayTest` guards what the screens show, with the times of a real record, and `PaceTest` the rest. `Share` is a budget: asking empties it, the clock fills it up.
+- `Poller.room` is how long the adapter may be busy before something on the screen gets too old. Everything that isn't on it has to fit in there, so a new kind of work needs a cost it can check.
+- `ElmSession.requestBehind750` and `requestFiltered` take up to eight questions for one setup. The next one goes out only after an answer from the very ECU that was asked, and the teardown always follows. Between two sub-addresses the old one is taken back first,
+  so header 750 with `ATCEA` on is never without its own flow control. In a batch, what's known to answer goes ahead, since silence ends it.
+- `SpeedAndRpm` asks for both in one question. `Poller.sendSpeed` splits the answer into two, as if they had been asked one by one, so nothing else has to know. An answer still held back counts for both.
+- ⚠️ **No real car has answered `010D0C` yet.** The log says “The car answers speed and rpm in one question”, or that it doesn't.
+- After a silent candidate, the next one waits for an answer to something else. Three silent ones in a row count for nothing, since that may be the adapter.
+- While an answer could be the last question's just as well (`maybeOf`), it still counts as heard for `room`. Otherwise only speed and rpm would go out by turns, and nothing would ever settle whose answer it is.
 - When the speed goes missing, everything asked since the last good one is a suspect. If that's several, the connection goes on one by one until it shows which did it, so nobody gets blamed for another.
 - Only non-candidates get a last look when the car stops. There are hundreds of `once` candidates, and the car may be off soon.
-- `ElmSession.request` skips `ATSH` when the last answer proved that the header is still set. That's what makes room for the gaps. Any doubt sends it again.
+- `ElmSession.request` skips `ATSH` when the last answer proved that the header is still set, if the way to talk allows it. `Tuner` tries that (`LEAN`) once an adapter answered 99% of 200 questions, and goes back for good if it then misses more than ten in 200.
 - `FaultCodes`: services 03 and 07 aren't in the catalog, since its signals can't express a list. Empty text only when the ECUs said "none". Silence gives no text, and a line in the log.
 - `TripMeter` works on every reading, before the store skips unchanged ones. The row is saved with each sample, and every 10 s without one, so a crash costs that much. Trips never get deleted.
 - **Fuel** (`Fuel.kt`, [docs/specs/fuel-counter.md](../docs/specs/fuel-counter.md)): `FuelMeter` turns the air flow into liters, and `FuelBook` has them per km of the odometer, for the tank and the check against the pump. What isn't known isn't counted, and the database never holds the pump's factor. Only live readings count: stored samples have too many holes.
@@ -56,7 +60,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - It's fetched after the uploads that follow a drive, and when one of the pages opens, but only if something was uploaded since. A 404 or 403 means an older server.
 - `Store.adapterVolts` keeps the adapter's own voltmeter (`ATRV`), at most every five minutes, in `adapter_volts`. The poller reads it once before the first question of a session, and otherwise only while the car is silent, as before. It never touches the trip.
 - Version 5 of the database added `adapter_volts`. ❌ Each step in `openChecked` needs its own `if (db.version < n)`: the one for version 4 had none, and would have failed on every phone.
-- `StickingTest` and one of `PaceTest`'s tests play an adapter whose luck depends on a seed, and any change in the catalog shuffles it. So they check rates over many seeds, against what 0.12.0 (`main` before the battery pages) got in the very same tests. To compare again, copy the two test files into a worktree of the older version and read what they print.
+- `StickingTest` and one of `PaceTest`'s tests play an adapter whose luck depends on a seed, and any change in the catalog shuffles it. So they check rates over many seeds, against what 0.12.0 and 0.14.0 got in the very same tests. To compare again, copy the two test files into a worktree of the older version and read what they print.
 
 ## The parking spot
 
@@ -107,6 +111,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
   protocol search fails for as long, at six seconds each. Going deaf followed 48% of the questions without `ATSH` ahead, 17% of those with it, and 76% of those after a pause and `ATI`. Why is unknown. So:
   - `ATSP6` is set directly, `ATI` never goes out by itself, and `ATSH` goes ahead of every request. `ATSP0` comes only after three minutes of silence, with `ATSP6` right after it.
   - `LateAnswers` gives a late answer to its question, if there's a single one it can belong to. `Poller.takeLate` stores it with the time of the question. An answer that an earlier identical question may still be waiting for gets that one's time, or is dropped after a second.
+  - What comes late after a reset counts for nothing (`hasForgotten`): the questions it belongs to are forgotten, and an old speed once got a new question's time.
   - After two misses in a row the poller sends what `Tuner.cure` says (`ATCRA`/`ATAR`, `ATPC`, or `ATSP6`), and asks again. `Tuner` counts what helped.
   - `Tuner` also tries seven ways to talk to it, half a minute of asking each, unless the first one gets 90% in time. The result is in `adapter-tuning.json` and in the log. A much worse rate later starts it over.
   - One of them, `Talk.isBare`, sends every byte as version 0.2 did: no spaces, filters, sub-addresses, or cures, and `ATSP0` in the setup. Only requests that are harmless without spaces go out then, so it has to be four times better to stay.

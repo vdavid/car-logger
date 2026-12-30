@@ -71,7 +71,7 @@ internal class LateAnswers private constructor(
         /** A whole message or the first frame of one, with the echo of the request or a refusal. */
         private fun starts(question: Question): Regex {
             val service = question.command.take(2)
-            val echo = "%02X".format(service.toInt(16) + 0x40) + question.command.drop(2)
+            val echo = if (question.command == SpeedAndRpm.COMMAND) SpeedAndRpm.ECHO else "%02X".format(service.toInt(16) + 0x40) + question.command.drop(2)
             return Regex("${prefix(question)}(0[1-7]|1[0-9A-F]{3})($echo|7F$service).*")
         }
 
