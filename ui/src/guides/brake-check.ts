@@ -1,5 +1,5 @@
 import { carOff, chocks, jack, levelGround, neverOnAJack, nutSeat, stands } from './shared';
-import type { Guide, Section, View } from './types';
+import type { Cite, Guide, Section, View } from './types';
 
 /**
  * One end of the car at a time, since the floor jack lifts both wheels of it. The views are told from the front left
@@ -25,8 +25,11 @@ function end(where: 'front' | 'rear'): Section {
 		: (['jack-point-rl', 'jack-point-rr'] as const);
 	const below: View['camera'] = front ? 'under-front' : 'under-rear';
 	const side: View['camera'] = front ? 'front-left' : 'rear-left';
-	const [pad, disc, least] = front ? ['12', '25.0', '22.0'] : ['10', '12.0', '10.5'];
-	const spec = front ? 'rm-front-brake-check' : 'rm-rear-brake-check';
+	// The American car has other front discs, 25 mm thick, and its manual allows 22. That's too thin for these.
+	const [pad, disc, least] = front ? ['12', '28', '25'] : ['10', '12', '10.5'];
+	const checked: Cite[] = front
+		? ['toyota-uk-2020', 'brembo', 'valeo-front-disc']
+		: ['toyota-uk-2020', 'brembo', 'rm-rear-brake-check'];
 	return {
 		title: front ? 'The front brakes' : 'The rear brakes',
 		steps: [
@@ -92,9 +95,9 @@ function end(where: 'front' | 'rear'): Section {
 						expect: {
 							good: 'Well over 1 mm on both, and about the same.',
 							otherwise:
-								'1 mm is the limit: replace them before that. One much thinner than the other: the caliper’s pins are stuck.'
+								'Getting close to 1 mm: replace them. One much thinner than the other: the caliper’s pins are stuck.'
 						},
-						detail: `New ones have ${pad} mm.`,
+						detail: `The 1 mm is the American car’s limit, and its new pads have ${pad} mm. This car’s pads are another part, and Toyota’s numbers for them weren’t found. So don’t wait for the last millimeter.`,
 						guide: front ? undefined : 'rear-brakes',
 						view: {
 							camera: 'left',
@@ -104,7 +107,7 @@ function end(where: 'front' | 'rear'): Section {
 							ghost: ['brake-caliper-front'],
 							highlight: ['brake-pads-front']
 						},
-						source: [spec]
+						source: [front ? 'rm-front-brake-check' : 'rm-rear-brake-check']
 					},
 					{
 						id: 'disc',
@@ -114,7 +117,7 @@ function end(where: 'front' | 'rear'): Section {
 							otherwise:
 								'Thinner, cracked, or with a rough and pitted band: replace the discs and the pads on both sides.'
 						},
-						detail: `The inner face is often the worse one. A new disc has ${disc} mm.`,
+						detail: `The disc itself has the last word: look for “MIN TH” and a number, usually stamped on its middle part or its edge. If that differs from ${least} mm, go by the stamp. The inner face is often the worse one. A new one has ${disc} mm.`,
 						view: {
 							camera: 'left',
 							near: 'brake-disc-front',
@@ -122,7 +125,7 @@ function end(where: 'front' | 'rear'): Section {
 							off: ['wheel-fl'],
 							highlight: ['brake-disc-front']
 						},
-						source: [spec]
+						source: checked
 					},
 					{
 						id: 'hose',

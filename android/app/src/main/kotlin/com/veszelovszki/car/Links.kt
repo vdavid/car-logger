@@ -46,8 +46,10 @@ object Links {
 
     private val sources = setOf(
         "https://assets.sia.toyota.com/publications/en/omms-s/T-MMS-17PriusV/pdf/T-MMS-17PriusV.pdf",
+        "https://media.toyota.co.uk/wp-content/uploads/sites/5/2021/03/1599224534200312MPriustechspecWLTP.pdf",
         // Toyota's publisher keeps the owner's manual there. Only this one file.
         "https://s3.amazonaws.com/cd-content.cd-1.prod.tweddle.com/d8e4d251-5171-43d1-82de-2b81fb332fcb/pdf/en_gb/3868db0f_53f7_4af2_946d_4615f6c2ff84.pdf",
+        "https://www.bremboparts.com/europe/en/catalogue/toyota-prius-plus-w4-1-8-hybrid-zvw40w-zvw41w/000010538-1",
         "https://www.transportstyrelsen.se/sv/vagtrafik/fordon/fordonsregler/dack/",
         "https://www.transportstyrelsen.se/sv/vagtrafik/fordon/fordonsregler/dack/vinterdack/",
     )

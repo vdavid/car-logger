@@ -88,7 +88,7 @@ export default {
 						good: 'About 3.4 l, reddish to brown, without metal bits.',
 						otherwise: 'Shiny flakes or chips: have a shop look at it before you drive on.'
 					},
-					source: ['rm-transaxle-level']
+					source: ['om-eu#531', 'rm-transaxle-level']
 				},
 				{
 					id: 'drain-plug-in',

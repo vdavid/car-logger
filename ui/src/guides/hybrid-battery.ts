@@ -74,9 +74,9 @@ export default {
 						otherwise: 'Loud, scraping, or whistling: have the fan checked and cleaned.'
 					},
 					detail:
-						'Toyota asked for a cleaning of the fan every 40,000 km (25,000 miles) on Priuses driven all day, like taxis. That’s a job for a shop.',
+						'Cleaning the fan itself is a job for a shop. Dust, lint, and long days, like a taxi’s, clog it sooner.',
 					view: vent,
-					source: ['om-eu#84', 'tsb-battery-fan']
+					source: ['om-eu#84']
 				},
 				{
 					id: 'blocks',
@@ -99,6 +99,7 @@ export default {
 		}
 	],
 	lookUp: [
+		'How often the fan needs a cleaning: Toyota’s only number was for other American models, and it has withdrawn it.',
 		'How far apart the blocks may be: Toyota’s limit for this lithium battery wasn’t found. The car sets a fault code when it’s too much.',
 		'Whether there’s a filter behind the grille: the owner’s manual of this seven-seater shows only a vent.'
 	]

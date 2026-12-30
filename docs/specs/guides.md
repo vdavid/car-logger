@@ -19,12 +19,30 @@ The data and its tests are in `ui/src/guides/`. The screens are in `ui/src/guide
 ## Which source counts
 
 1. The European owner's manual of the facelift (OM47B79E, 2017), for the seven-seater: its hybrid battery is lithium, between the front seats, with a vent under the right front seat. Page numbers are the PDF's. Older editions differ in values (tire pressure, 12 V, brake fluid, bulbs), so don't use them.
-2. Toyota's repair manual for the American Prius v 2012: same engine, transaxle, brakes, and body. Its battery is another one, in another place, so nothing about that carries over.
+2. Toyota's repair manual for the American Prius v 2012: same engine, transaxle, and body. **Not the same brakes, and another battery in another place.** See “American numbers” below.
 3. The repair manual for the Prius 2019, for the screw-on oil filter. The American Prius v has an insert in a plastic cap. The screw-on filter's torque isn't confirmed for this car, so the filter's own print counts.
 4. A parts maker, for its part.
 5. Owners' sites, only where Toyota gives no number and the check is still worth doing (the 12 V readings on the car's display). The step's text says that they're from there. Never for a torque, a fluid, or anything that can hurt someone.
 
 The maintenance schedule is only known for the US, and each interval says so.
+
+## American numbers
+
+The front disc's limit once came from the American manual: 22 mm, for a disc that's worn out at 25. So **a number that only an American document gives needs one of two things**, and a test checks it:
+
+- **A reason why it holds here**, in `american-numbers.ts`: mostly the same part number in both markets. This car's come from the catalog in `prius-v-model` (`go run ./cmd/parts query`), the American ones from Toyota dealers' shops there.
+- **Or the text says that it's American**, and what isn't known.
+
+What a comparison of part numbers gave:
+
+- **The same**: the transaxle (30900-47130) with its plugs, the oil drain plug (90341-12012), the ignition coils (90919-02258), the cowl's metal, the wiper motor and rods (from 2014), the rear disc (42431-47080), the parking brake's adjuster (47405-30040).
+- **Front brakes differ**: the disc is 43512-42050 here, 296 × 28 mm (Toyota UK), 25 mm at the least (Brembo, Valeo, Febi, Meyle, and more). The American one is 275 × 25 mm. The pads are 04465-42180 here and 04465-42200 there.
+- **Rear brakes changed in December 2018, and this car was built after that**: caliper 47850-47170, bracket 47821-47160, pins 47814-47160, and pads 04466-47140, which the American Prius v never had. The hydrogen Mirai of 2019 and 2020 has the same caliper, bracket, and pins, so its repair manual would settle the torques.
+- **Bracket to axle, 72 Nm: likely right.** The bolt, 90105-10576, is the same on the American car, on this one before and after the change, and on the Mirai.
+- **Caliper to pins, 27 Nm: not confirmed.** The bolt here is 90105-08164, before and after the change. American shops list 90016-AA604 for theirs, the pins are new, and the front calipers use this car's bolt too. So the bolt's number proves nothing about the torque.
+- **57 and 34 Nm are the regular Prius's** (2010–2015). Its rear calipers have the parking brake inside.
+- **Autodoc's guides “for the Prius Plus” were made on other cars** (a RAV4, for one), so their torques count for nothing here.
+- **Rear disc**: Jurid gives 11 mm as the least, Brembo and Toyota 10.5. That's one more reason for the steps to let the stamp on the disc decide.
 
 Videos and forums are leads, not sources: the 2010–2015 Prius has other rear calipers, and its torques are wrong here.
 

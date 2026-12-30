@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import spec from '../../../docs/specs/guides-3d-parts.md?raw';
+import { holdsHere } from './american-numbers';
 import { guideById, guideFor, guides } from './index';
 import { partNames } from './parts';
 import { sources } from './sources';
@@ -58,6 +59,18 @@ const measured =
 	/\d\s?(?:Nm|l|mm|cm|bar|V|W|A|°C|km|miles|seconds|s|minutes|hours|months?|years?|clicks|times)\b/;
 /** A tool for a job, not a fact about the car. */
 const toolRange = /^(Torque wrench|Tray)/;
+/** The American Prius v and its schedule, and the American Prius of 2019: like this car, but not in every part. */
+const american = /^(?:rm-|schedule-us$)/;
+/** Numbers that nothing but American documents back up, and that don't say so. */
+const silentlyAmerican = (guide: Guide) =>
+	claimsOf(guide).filter(
+		({ where, text, source }) =>
+			(measured.test(text) || /\d notches/.test(text)) &&
+			source.length > 0 &&
+			source.every((cite) => american.test(idOf(cite))) &&
+			!toolRange.test(where.split(' > ')[1]) &&
+			!/\bAmerican?\b/.test(text)
+	);
 
 describe('the guides', () => {
 	it('have unique ids and names', () => {
@@ -127,6 +140,11 @@ describe('the guides', () => {
 					source.every((cite) => idOf(cite) === 'this-car')
 			);
 			expect(weak.map(({ where }) => where)).toEqual([]);
+		});
+
+		it('says so where a number is only known from the American car, unless the part is the same', () => {
+			const unsaid = silentlyAmerican(guide).filter(({ where }) => !(where in holdsHere));
+			expect(unsaid.map(({ where, text }) => `${where}: ${text}`)).toEqual([]);
 		});
 
 		it('says it in the text where a voltage comes from owners’ sites', () => {
@@ -221,10 +239,30 @@ describe('the guides', () => {
 		}
 	});
 
+	it('keep no reason for an American number that’s gone', () => {
+		const used = guides.flatMap(silentlyAmerican).map(({ where }) => where);
+		expect(Object.keys(holdsHere).filter((where) => !used.includes(where))).toEqual([]);
+	});
+
+	// The American car's front disc is 25 mm thick, and worn out at 22. This car's is worn out before it gets that thin.
+	it('call this car’s discs worn out in time, and let the stamp on the disc decide', () => {
+		const discs = stepsOf(guideById('brake-check')!).filter(({ id }) => id === 'disc');
+		expect(discs.map(({ expect: seen }) => seen!.good)).toEqual([
+			expect.stringMatching(/at least 25 mm/),
+			expect.stringMatching(/at least 10\.5 mm/)
+		]);
+		expect(discs[0].detail).toMatch(/new one has 28 mm/);
+		for (const { detail } of [
+			...discs,
+			stepsOf(guideById('rear-brakes')!).find(({ id }) => id === 'judge')!
+		])
+			expect(detail).toMatch(/MIN TH/);
+	});
+
 	it('link only to whoever made the document', () => {
 		// Tweddle publishes Toyota's manuals for it.
 		const makers =
-			/^https:\/\/(?:s3\.amazonaws\.com\/cd-content\.cd-1\.prod\.tweddle\.com|assets\.sia\.toyota\.com|www\.transportstyrelsen\.se)\//;
+			/^https:\/\/(?:s3\.amazonaws\.com\/cd-content\.cd-1\.prod\.tweddle\.com|assets\.sia\.toyota\.com|media\.toyota\.co\.uk|www\.bremboparts\.com|www\.transportstyrelsen\.se)\//;
 		for (const { url } of Object.values(sources)) if (url) expect(url).toMatch(makers);
 	});
 
