@@ -25,13 +25,13 @@ Every part that a step in `ui/src/guides/` points at. The names are the nodes' n
 - **`wheel-nuts`**: five nuts on one wheel, front left. The other wheels' are `wheel-nuts-fr` and so on.
 - **`wheel-hub`**: what's behind the wheel: flat face with five bolts, 14 cm.
 - **`tire-valve`**: black cap at the rim's edge, front left.
-- **`brake-disc-front`**: vented, 25 mm thick, about 25 to 28 cm across.
-- **`brake-disc-rear`**: solid, 290 × 12 mm, with a drum in its middle for the parking brake.
+- **`brake-disc-front`**: vented, 296 × 28 mm (25 mm at the least), Toyota's 43512-42050. The node is still drawn as the American car's 275 × 25 mm.
+- **`brake-disc-rear`**: solid, 290 × 12 mm (10.5 mm at the least), with a drum in its middle for the parking brake.
 - **`brake-caliper-front`**: over the front disc, toward the rear.
 - **`brake-caliper-rear`**: over the rear disc. Lifts off the pads.
 - **`brake-bracket-rear`**: the frame that holds the pads and carries the caliper, two bolts from behind.
-- **`brake-pads-front`**: two pads, 12 mm lining on a metal plate.
-- **`brake-pads-rear`**: two pads, 10 mm lining on a metal plate. Slide out of the bracket.
+- **`brake-pads-front`**: two pads, lining on a metal plate, 18 mm together. The 12 mm of lining are the American car's.
+- **`brake-pads-rear`**: two pads, lining on a metal plate, 15 mm together. The 10 mm of lining are the American car's. Slide out of the bracket.
 - **`brake-slide-pins-rear`**: two pins with rubber boots, 8 cm, in the bracket. Pull out sideways.
 
 ## 3. Under the car

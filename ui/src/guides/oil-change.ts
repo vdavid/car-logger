@@ -168,7 +168,7 @@ export default {
 					expect: {
 						good: 'One closed, painted metal can that comes off whole. The next steps are for that.',
 						otherwise:
-							'A black plastic cap with ribs, and a paper insert inside. The next steps aren’t for that: it needs a new O-ring, and its cap takes 25 Nm. Look its steps up first, or leave it to a shop.'
+							'A black plastic cap with ribs, and a paper insert inside. The next steps aren’t for that: it needs a new O-ring, and on the American car its cap takes 25 Nm. Look its steps up first, or leave it to a shop.'
 					},
 					view: {
 						camera: 'under-front',
@@ -212,7 +212,7 @@ export default {
 					id: 'filter-on',
 					do: 'Screw the new filter on by hand until the ring touches. Then tighten it as printed on the filter or its box.',
 					detail:
-						'Nothing printed? Toyota’s manual for the same engine in the 2019 Prius says another 3/4 of a turn, or 17.5 Nm. That isn’t confirmed for this car. Don’t use the cap wrench to go further.',
+						'Nothing printed? Toyota’s American manual for the same engine in the 2019 Prius says another 3/4 of a turn, or 17.5 Nm. That isn’t confirmed for this car. Don’t use the cap wrench to go further.',
 					view: {
 						camera: 'under-front',
 						near: 'oil-filter',

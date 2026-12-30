@@ -62,14 +62,14 @@ export default {
 	parts: [
 		{
 			name: 'Rear pads, for both sides',
-			spec: 'if they’re worn: under 1 mm of lining, or cracked',
+			spec: 'if the lining gets close to 1 mm, the American car’s limit, or is cracked. The rear pads changed in December 2018, so say when the car was built',
 			source: ['rm-rear-brake-check'],
 			optional: true
 		},
 		{
 			name: 'Rear discs, both',
-			spec: '12.0 mm thick when new, 10.5 mm at the least',
-			source: ['rm-rear-brake-check'],
+			spec: '12 mm thick when new, 10.5 mm at the least, or what’s stamped on them',
+			source: ['toyota-uk-2020', 'brembo', 'rm-rear-brake-check'],
 			optional: true
 		},
 		{
@@ -104,6 +104,11 @@ export default {
 		{ name: 'Wire brush' },
 		{ name: 'Strap or hook to hang up the caliper' },
 		{ name: 'Safety glasses, a dust mask, and gloves' }
+	],
+	lookUp: [
+		'The torque of the caliper’s two bolts on this car. The step has the American car’s number, for another caliper. Cars built from December 2018 on have a new one, with other pins. Ask a Toyota workshop for the number before you start.',
+		'A document with the torque of the bracket for this car. The step’s number is from the American car too, but the bolts are the same part, so it’s likely right.',
+		'How thin these pads may get. The American car’s limit is in the steps, and it has other pads.'
 	],
 	sections: [
 		{
@@ -283,10 +288,12 @@ export default {
 							id: 'judge',
 							do: 'Measure the pads and the disc.',
 							expect: {
-								good: 'Pads well over 1 mm, disc over 10.5 mm, and an even, shiny band.',
+								good: 'Pads well over 1 mm, disc at least 10.5 mm, and an even, shiny band.',
 								otherwise: 'Replace them on both sides, never on one alone.'
 							},
-							source: ['rm-rear-brake-check']
+							detail:
+								'If the disc has another number stamped on it, usually after “MIN TH”, go by that. The pads’ 1 mm is the American car’s limit, and this car has other pads. So don’t wait for the last millimeter.',
+							source: ['brembo', 'rm-rear-brake-check']
 						},
 						{
 							id: 'pins',
@@ -358,7 +365,7 @@ export default {
 							id: 'adjust-parking-brake',
 							do: 'If you turned the adjuster, or the disc is new: hold the disc flat with two wheel nuts, and turn the adjuster until the disc locks. Then turn it back 8 notches.',
 							detail:
-								'The parking brake’s pedal stays released. Take the two nuts off again afterward.',
+								'The parking brake’s pedal stays released. Take the two nuts off again afterward. The 8 notches are the American car’s: the adjuster is the same, but the shoes have another part number. So go by how the disc turns.',
 							expect: {
 								good: 'The disc turns freely, without any rubbing from inside.',
 								otherwise: 'Turn the adjuster back a bit more.'
@@ -386,7 +393,12 @@ export default {
 						{
 							id: 'bracket-on',
 							do: 'If the bracket was off, bolt it back on.',
-							torque: { nm: 72, what: 'Bracket, 2 bolts' },
+							torque: {
+								nm: 72,
+								what: 'Bracket, 2 bolts. The American car’s number, likely right here'
+							},
+							detail:
+								'The bolts are the same part on both cars. But the bracket changed in December 2018, and no document for the new one was found. The 57 Nm in many videos are for the regular Prius, which has other rear brakes.',
 							view: {
 								...corner,
 								near: 'brake-bracket-rear',
@@ -441,7 +453,12 @@ export default {
 						{
 							id: 'caliper-on',
 							do: 'Put the caliper over the pads, hold the pins, and tighten its two bolts.',
-							torque: { nm: 27, what: 'Caliper, 2 bolts' },
+							torque: {
+								nm: 27,
+								what: 'Caliper, 2 bolts. The American car’s number, not confirmed for this one'
+							},
+							detail:
+								'Cars built from December 2018 on have another caliper with other pins. Ask a Toyota workshop for its number. The 34 Nm in many videos are for the regular Prius, which has other rear brakes.',
 							view: {
 								...corner,
 								near: 'brake-caliper-rear',
@@ -514,7 +531,7 @@ export default {
 						highlight: ['wheel-nuts'],
 						move: { part: 'wheel-nuts', way: 'tighten' }
 					},
-					source: ['rm-rear-brake-in']
+					source: ['om-eu#486', 'om-eu#533']
 				},
 				{
 					id: 'fill-tank',

@@ -1,8 +1,10 @@
 /**
  * Where the numbers come from. Only facts are taken from these, never their sentences.
  *
- * The American Prius v has the same engine, transaxle, brakes, and body, but five seats, a nickel battery under the rear
- * seat, and some other parts. So where the European manual says something, that counts.
+ * The American Prius v has the same engine, transaxle, and body, but five seats, a nickel battery under the rear seat, and
+ * other parts elsewhere: its front discs are smaller and thinner, and all pads and the rear calipers differ. So where the
+ * European manual says something, that counts, and a number from there needs a reason in `american-numbers.ts`, or has to
+ * say that it's American.
  *
  * Links go only to whoever made the document. The repair manuals have none: Toyota sells access to them, and the copies
  * around the web aren't Toyota's. Their title says the car, the year, and the section, which is enough to look them up.
@@ -17,6 +19,21 @@ export const sources = {
 	'om-eu': {
 		title: 'Toyota owner’s manual, Prius+ for Europe 2017 (OM47B79E)',
 		url: 'https://s3.amazonaws.com/cd-content.cd-1.prod.tweddle.com/d8e4d251-5171-43d1-82de-2b81fb332fcb/pdf/en_gb/3868db0f_53f7_4af2_946d_4615f6c2ff84.pdf'
+	},
+	/** This car, a year younger. It has the sizes of the discs, and no limits. */
+	'toyota-uk-2020': {
+		title: 'Toyota UK: technical specifications of the Prius+, 2020',
+		url: 'https://media.toyota.co.uk/wp-content/uploads/sites/5/2021/03/1599224534200312MPriustechspecWLTP.pdf'
+	},
+	/** It lists front discs of two sizes. This car has the 296 × 28 mm ones, the American one has 275 × 25. */
+	brembo: {
+		title: 'Brembo, a brake maker: parts for the Prius Plus',
+		url: 'https://www.bremboparts.com/europe/en/catalogue/toyota-prius-plus-w4-1-8-hybrid-zvw40w-zvw41w/000010538-1'
+	},
+	/** Febi, Meyle, and four others give the same 25 mm for this Toyota number. */
+	'valeo-front-disc': {
+		title: 'Valeo, a parts maker: disc 197152, for Toyota’s front disc 43512-42050',
+		url: undefined
 	},
 	'schedule-us': {
 		title: 'Toyota warranty and maintenance guide, Prius v 2017 for the US',
@@ -67,7 +84,6 @@ export const sources = {
 	'rm-rear-brake-in': repair('rear brake installation'),
 	'rm-parking-brake': repair('parking brake'),
 	'rm-brake-bleeding': repair('brake bleeding'),
-	'tsb-battery-fan': repair('bulletin T-SB-0198-11, battery fan of cars in heavy use'),
 	'se-tires': {
 		title: 'Transportstyrelsen: tires',
 		url: 'https://www.transportstyrelsen.se/sv/vagtrafik/fordon/fordonsregler/dack/'
