@@ -5,6 +5,7 @@
  */
 import type { CarState } from '../bridge';
 import { simBad, simCrm, simProgress, simSnoozed } from './crm';
+import { simDiscovery } from './discovery';
 import { simHistory } from './history';
 import { simInfo, withRaw } from './info';
 import { scenes, simTrips } from './scenes';
@@ -33,6 +34,7 @@ export function install() {
 	/** These stand still in the middle of their last half minute, so their clock does too. */
 	const past = name === 'drive' ? Math.floor(held ?? 0) : name.startsWith('fuel-') ? 40 : 0;
 	const paused = held !== undefined && past ? Date.now() : undefined;
+	const discovery = simDiscovery(() => send());
 	const send = () => {
 		const now = paused ?? Date.now();
 		if (held !== undefined && name === 'link-lost') {
@@ -47,6 +49,7 @@ export function install() {
 		window.car?.receive({
 			...more,
 			settings: { ...settings },
+			discovery: discovery.state,
 			...(settingsOpen && { pairedDevices: ['Car kit', 'Headphones', 'V-LINK'] })
 		});
 	};
@@ -120,6 +123,11 @@ export function install() {
 			setTimeout(send);
 		},
 		showing: (wishes) => console.info(`CarNative.showing(${wishes})`),
+		discovery(action, json) {
+			console.info(`CarNative.discovery(${action}, ${json})`);
+			discovery.act(action, json);
+			setTimeout(send);
+		},
 		sendNow: log('sendNow'),
 		fixAutoStart: log('fixAutoStart'),
 		fixLocation: log('fixLocation'),

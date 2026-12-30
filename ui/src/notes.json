@@ -1,5 +1,14 @@
 [
 	{
+		"version": "0.15.0",
+		"notes": [
+			"Discovery mode, in the settings, finds out which value belongs to which door, window, or switch. Pick an item in the parked car, tap, and do it within two seconds. The phone buzzes when it’s done.",
+			"While it’s on, the app asks the car only about that one item, so a door gets looked at every second or so. Nothing else is live meanwhile.",
+			"It works only while the car stands still. Everything it sees is kept with the exact times, on the phone and on the NAS.",
+			"The driver’s door, the front passenger’s door, and the driver’s belt now show, after the car told about each of them once. They’re first on the list, so you can prove them."
+		]
+	},
+	{
 		"version": "0.14.0",
 		"notes": [
 			"The numbers on the open screen are fresh now: the app asks the car for those first. Speed, power, and the rest of them come every one to three seconds, temperatures every five. Before, some took 20 seconds and more, and the screen said “unknown” although the connection was fine.",
@@ -36,9 +45,7 @@
 	},
 	{
 		"version": "0.11.3",
-		"notes": [
-			"The app now works with the new adapter, VLINK, and no longer looks for the old one."
-		]
+		"notes": ["The app now works with the new adapter, VLINK, and no longer looks for the old one."]
 	},
 	{
 		"version": "0.11.2",

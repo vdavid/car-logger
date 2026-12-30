@@ -16,10 +16,12 @@
 		/** On the road, the buttons that ask for something are gone. */
 		driving: boolean;
 		onsoftware: () => void;
+		ondiscovery: () => void;
 		onacknowledgements: () => void;
 		onclose: () => void;
 	}
-	let { car, crm, now, driving, onsoftware, onacknowledgements, onclose }: Props = $props();
+	let { car, crm, now, driving, onsoftware, ondiscovery, onacknowledgements, onclose }: Props =
+		$props();
 
 	const native = window.CarNative;
 	const phase = $derived(car?.link.phase);
@@ -149,6 +151,13 @@
 				<button class="row marked" onclick={() => native?.openLog()}>
 					<Icon name="file-text" />
 					Text log
+					<Icon name="chevron-right" />
+				</button>
+			{/if}
+			{#if car && !driving}
+				<button class="row marked" onclick={ondiscovery}>
+					<Icon name="list-check" />
+					Discovery mode
 					<Icon name="chevron-right" />
 				</button>
 			{/if}

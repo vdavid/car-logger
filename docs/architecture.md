@@ -181,6 +181,7 @@ interface CarState {
     trip?: { liters: number; km: number; ts: number }  // sums since the trip started; `ts` of the last addition
     tank?: { on: string; km: number; countedKm: number; liters: number }  // since the refuel on that day; the liters are for `countedKm`
   }
+  discovery?: Discovery             // only while Discovery mode's page is open, and only for the page
   location?: 'on' | 'not-always' | 'not-precise' | 'no-permission' | 'off'  // may the app note the spot; missing until it looked
 }
 ```
@@ -213,6 +214,21 @@ type SignalInfoMessage = Record<string, {   // by signal key
   except for a few answers that are about something else.
 - `readingsOpen(true)` adds the raw signals to the state, as `text`, and to each signal `changed`: when its value last changed, missing if nobody saw it
   change since the app started. A hundred raw answers five times a second would be too much for every screen. `ready()` resets it.
+
+## Discovery mode
+
+Temporary: it finds out in the parked car which value belongs to which switch, and goes away once that's done. While it's on, the poller asks only what the chosen item needs, plus the speed every two seconds.
+
+- **The page** (`ui/src/Discovery.svelte`) has the checklist, in `ui/src/logic/discovery.ts`: items with an `id`, and steps to do. `CarNative.discovery(action, json)` is its one call: `open` and `close` the page (closing ends the mode), `start`, `stop`,
+  `choose` (`{ id, title, steps, ms, wide }`), `now`, `skip`, `drop` (back to the list), `other` (`{ text }`, what really happened), and `reset` (the ticks). The state's `discovery` is described in `ui/src/bridge.ts`.
+- **The phone** (`Discovery.kt`) decides everything about the car. A step begins once every request answered (`ready`), and `now` is David's tap: he acts within two seconds. It's over after at least `ms` and once every request answered twice, the last time to a question from
+  the last second of `ms` or later. An earlier one could be older than what he did.
+- **Which requests** go with an item is in `catalog/private/discovery.json`, gitignored (catalog/CLAUDE.md). An item without any, or one that David wants to look at more closely, gets the wide search: once around everything that a few computers ever answered.
+- **It pauses** when the car may be moving, and the step begins again after that. It ends when David leaves, when the car or the adapter stops answering, and after 20 minutes without a tap. Then, and during a pause, polling is as usual.
+- **What it finds** is kept as it happens, with Unix milliseconds: marks, every raw answer, and a summary per step. All of it is in `discovery.jsonl` on the phone (`scripts/car.sh DISCOVERY`, and `SUMMARY` or `ALL` behind it), and goes to the server as samples: `discovery_mark` and
+  `discovery_result` (JSON), and `discovery_answer` (`<ms when it was asked> <request> <hex>`). They're stored even if nothing changed.
+
+**To take it out**: `Discovery.kt`, `DiscoverySignal.kt`, `DiscoveryTest.kt`, `Discovery.svelte`, `discovery.ts` in `logic/` and `sim/`, and whatever the compilers then miss.
 
 ## The CRM's copy
 

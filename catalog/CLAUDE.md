@@ -30,6 +30,8 @@ even after the car answered it. The app takes it along when it's there (docs/arc
 - David wants everything on the lists in. The tool leaves out only what has no address, or one that the gate doesn't allow, and prints it. Requests without a name come last.
 - A name that could stand for a VIN, a serial number, a code, or a key makes a request `personal`, and so does having no name (docs/architecture.md, "Catalog").
 - Each request's `source` says how to decode the answer, and the app stores the answer raw under `raw_<ecu>_<command>`. An answer shorter than the source says has bytes left out, so its bit positions shift.
+- `private/discovery.json` says which requests go with an item of Discovery mode's checklist: `{ "version": 1, "items": { "<id>": ["750/40 21F1"] }, "search": { "default": ["7C0"], "<id>": ["7C4"] } }`. The ids are in `ui/src/logic/discovery.ts`. `search` is for the wide one, and takes
+  whole computers too. An item without an entry gets the wide search. At most six requests per item, or it gets slow. Two tests compare it with the catalog and the checklist. Requests marked `personal` are never asked there.
 - A new worktree lacks the folder. Copy it over before a build for the phone.
 
 ## What this car answered (2026-12-28, parked, READY, engine off)

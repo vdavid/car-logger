@@ -89,6 +89,9 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **An unknown kind gets a neutral icon**: a tool for maintenance and `service/`, three dots for the rest.
 - **The acknowledgements' links open in the browser** through `openLink`. `Links.kt` has the list of what may open, and a test here compares it with the page, so a new link goes into both.
 
+- **Discovery mode** (`Discovery.svelte`, `logic/discovery.ts`) is temporary, and has one file each in `logic/` and `sim/`. The phone decides, the page has the words and the checklist. It's the one page that stays open while the car looks like driving, since trying the gears does too.
+  Above 20 km/h it closes. In the simulator, any live scene plays it with made-up values, `&paused` with a car that moves, and `pnpm shots real-parked+discovery` takes its picture.
+
 ## Traps
 
 - **The 3D car draws only on change**: whatever changes the picture must call `invalidate()`. The loops are Energy's flows, camera flights, a guide's arrow (two strokes), the road's moves, and what's in `rhythm.ts`, at 30 frames a second at most, and `pnpm check-build` counts the frames.

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import Acknowledgements from './Acknowledgements.svelte';
 	import CarView from './car/CarView.svelte';
 	import type { Anchor } from './car/labels';
@@ -14,6 +14,8 @@
 	import BlocksPage from './history/BlocksPage.svelte';
 	import FaultsPage from './history/FaultsPage.svelte';
 	import TwelvePage from './history/TwelvePage.svelte';
+	import Discovery from './Discovery.svelte';
+	import { closesAbove } from './logic/discovery';
 	import Readings from './Readings.svelte';
 	import type { Past } from './history/past';
 	import Car from './screens/Car.svelte';
@@ -32,8 +34,10 @@
 	import Modes from './ui/Modes.svelte';
 
 	const live = new Live();
-	/** The Software page and the acknowledgements lie over the settings, so closing them shows those again. */
-	let settings = $state<'closed' | 'open' | 'software' | 'acknowledgements'>('closed');
+	/** Discovery mode, the Software page, and the acknowledgements lie over the settings, so closing them shows those again. */
+	let settings = $state<'closed' | 'open' | 'software' | 'acknowledgements' | 'discovery'>(
+		'closed'
+	);
 	/** The trip whose details are open. */
 	let trip = $state<string | null>(null);
 	/** All readings lies over Service. */
@@ -105,6 +109,7 @@
 	const awake = $derived(
 		// Whoever's under the car can't unlock the phone.
 		!!picture ||
+			!!live.car?.discovery?.on ||
 			((live.phase === 'live' || live.driving) && live.car?.settings.keepScreenOn !== false)
 	);
 	const detailsOpen = $derived(
@@ -131,10 +136,23 @@
 		window.CarNative?.historyOpen(true);
 		return () => window.CarNative?.historyOpen(false);
 	});
+	const discovering = $derived(settings === 'discovery');
+	$effect(() => {
+		if (!discovering) return;
+		window.CarNative?.discovery('open', '');
+		return () => window.CarNative?.discovery('close', '');
+	});
+	// Trying the gears in a standing car looks like driving. Discovery mode pauses by itself when the car rolls.
+	const tooFast = $derived(
+		live.driving && (live.get('speed_kmh') as { num?: number }).num! > closesAbove
+	);
+	$effect(() => {
+		if (tooFast && untrack(() => discovering)) settings = 'closed';
+	});
 	// Setting off brings the speed back without a tap.
 	$effect(() => {
 		if (live.driving) {
-			settings = 'closed';
+			if (!untrack(() => discovering)) settings = 'closed';
 			readings = false;
 			past = null;
 			costs = null;
@@ -298,12 +316,16 @@
 		now={live.now}
 		driving={live.driving}
 		onsoftware={() => (settings = 'software')}
+		ondiscovery={() => (settings = 'discovery')}
 		onacknowledgements={() => (settings = 'acknowledgements')}
 		onclose={() => (settings = 'closed')}
 	/>
 {/if}
 {#if settings === 'software' && live.car}
 	<Software app={live.car.app} onclose={() => (settings = 'open')} />
+{/if}
+{#if discovering}
+	<Discovery car={live.car} now={live.now} onclose={() => (settings = 'open')} />
 {/if}
 {#if settings === 'acknowledgements'}
 	<Acknowledgements onclose={() => (settings = 'open')} />

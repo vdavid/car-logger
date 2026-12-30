@@ -69,10 +69,59 @@ export interface CarState {
 	learningPaused?: boolean;
 	/** Missing while the car answers, and when nobody knows. The spot is missing without a good location. */
 	parked?: { at: number; spot?: Spot };
+	/** Only while Discovery mode's page is open. */
+	discovery?: Discovery;
 	/** What the engine burned, counted on the phone. Missing until the car has a source for it. */
 	fuel?: FuelCount;
 	/** Whether the app may note the spot: `not-always` is only while it's open. Missing until somebody looked. */
 	location?: 'on' | 'not-always' | 'not-precise' | 'no-permission' | 'off';
+}
+
+/** Discovery mode, temporary: `Discovery.kt` decides, and the checklist is in `logic/discovery.ts`. */
+export interface Discovery {
+	on: boolean;
+	/** The items that need no wide search. */
+	known: string[];
+	/** What came of the items so far, by id. */
+	ticks: Record<string, 'changed' | 'nothing' | 'skipped'>;
+	/** Why it went off. */
+	ended?: 'left' | 'lost' | 'idle';
+	/** The car moves, or nobody knows whether it does. */
+	paused?: true;
+	item?: DiscoveryItem;
+}
+
+export interface DiscoveryItem {
+	id: string;
+	/** What David typed, for one that isn't on the list. */
+	title: string;
+	/** From 0. The one that's next, or under way. */
+	step: number;
+	phase: 'waiting' | 'ready' | 'timing' | 'silent' | 'finished';
+	/** It asks everything that a few computers ever answered. */
+	wide: boolean;
+	/** How many of `of` requests have answered in this phase. */
+	answered: number;
+	of: number;
+	/** Requests that got left out, since the car doesn't answer them. */
+	unanswered: number;
+	/** What one round over all of them takes. */
+	seconds: number;
+	needsParking?: true;
+	/** When the step's shortest time is over. Only while timing, like `changing`. */
+	until?: number;
+	changing?: boolean;
+	results: { step: number; changed: number; unanswered: number; changes: DiscoveryChange[] }[];
+}
+
+/** One byte of an answer, in hex. `back`: it changed, and then was as before. */
+export interface DiscoveryChange {
+	request: string;
+	byte: number;
+	mask: string;
+	from: string;
+	to: string;
+	back: boolean;
 }
 
 /**
@@ -175,6 +224,8 @@ export interface CarNative {
 	saveProgress(id: string, progress: string): void;
 	/** Goes wherever Android can be told to allow the dot on the icon. */
 	fixIconDot(): void;
+	/** Discovery mode: `open` and `close` its page, `start`, `stop`, `choose`, `now`, `skip`, `drop`, `other`, and `reset`. */
+	discovery(action: string, json: string): void;
 	sendNow(): void;
 	fixAutoStart(): void;
 	/** Goes wherever the missing piece of `location` can be fixed. */

@@ -1,5 +1,5 @@
 // Still screenshots of the simulator's scenes. Start `pnpm dev` first, then `pnpm shots [out-dir] [shot ...]`.
-// A shot is `scene:seconds@screen+action`: without `@screen` the app picks it, and `:seconds` holds the scene there. Actions: `settings` opens them, `software` opens their Software page, `thanks` their Acknowledgements (`license`: with one license's text), `tap` taps the car
+// A shot is `scene:seconds@screen+action`: without `@screen` the app picks it, and `:seconds` holds the scene there. Actions: `settings` opens them, `software` opens their Software page, `discovery` their Discovery mode with an item that's ready, `thanks` their Acknowledgements (`license`: with one license's text), `tap` taps the car
 // (Energy's close-up), `first` opens the newest trip that ended, `fuel` switches Trips to Fuel, `costs` opens its cost per km (`costtires`, `costparking`: with that part unfolded, `costyears`: at the end), `rest` unfolds Service's other maintenance, `log` shows the
 // whole service log, `task=oil change,step=plug-out` opens a guide (`step=end` its last page, `list=1` with a step the list of all steps), `inside` switches Car to its inside, and `readings` opens All readings, `row` with one row and one group's raw answers unfolded, `find` with a search.
 import { mkdirSync } from 'node:fs';
@@ -28,7 +28,7 @@ const all = [
 	'city@drive motorway fault fault@service link-lost link-lost@energy stale-values everything everything@energy open-tailgate open-all',
 	'energy-standing@energy energy-electric@energy energy-engine@energy energy-engine-charging@energy energy-both@energy',
 	'energy-braking@energy energy-coasting@energy energy-warming-up@energy energy-standing-charging@energy energy-stale@energy',
-	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-parked+thanks real-parked+license real-driving+settings settings-trouble+settings',
+	'energy-engine@drive energy-braking@drive real-parked+settings real-parked+software real-parked+discovery real-parked+thanks real-parked+license real-driving+settings settings-trouble+settings',
 	'crm-due@service crm-due@service+rest crm-fine@service crm-long@service+log crm-quiet@service+log crm-old@service crm-old@trips+fuel crm-due@trips crm-due@trips+fuel crm-due@trips+costs crm-due@trips+costtires crm-due@trips+costparking crm-due@trips+costyears',
 	'live-windows-50 live-family+inside live-lights-low live-lights-high live-hazard live-steering live-road@drive live-road-brake@drive live-road-high@drive',
 	'living-parked living-parked+inside living-open living-open+inside living-window living-old-tires living-parked@energy road-left road-lamps road-belt road-belts',
@@ -130,9 +130,15 @@ for (const [shape, width, height] of [
 		}
 		// A blinking arrow could be caught while it's dark.
 		await page.addStyleTag({ content: '.arrow { animation: none !important }' });
-		if (['settings', 'software', 'thanks', 'license'].includes(action))
+		if (['settings', 'software', 'discovery', 'thanks', 'license'].includes(action))
 			await page.getByRole('button', { name: 'Settings' }).click();
 		if (action === 'software') await page.getByRole('button', { name: 'Software' }).click();
+		if (action === 'discovery') {
+			await page.getByRole('button', { name: 'Discovery mode' }).click();
+			await page.getByRole('button', { name: 'Turn it on' }).click();
+			await page.getByRole('button', { name: 'Next: Driver’s door' }).click();
+			await page.getByText('Ready', { exact: true }).waitFor();
+		}
 		if (action === 'thanks' || action === 'license')
 			await page.getByRole('button', { name: 'Acknowledgements' }).click();
 		if (action === 'license') await page.getByRole('button', { name: 'MIT' }).first().click();
