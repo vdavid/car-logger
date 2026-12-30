@@ -42,6 +42,9 @@ type access int
 const (
 	accessWrite access = iota
 	accessRead
+	// accessEither also lets the phone in, whose token otherwise only writes. Only for sums: never raw samples, the odometer, or anything
+	// that tells where the car was.
+	accessEither
 	accessOpen
 )
 
@@ -69,7 +72,7 @@ func (a *api) routes() []route {
 		{"GET", "/v1/odometer/days", accessRead, a.getOdometerDays},
 		{"GET", "/v1/trips", accessRead, a.getTrips},
 		{"GET", "/v1/samples", accessRead, a.getSamples},
-		{"GET", "/v1/history", accessRead, a.getHistory},
+		{"GET", "/v1/history", accessEither, a.getHistory},
 		{"GET", "/healthz", accessOpen, a.getHealth},
 	}
 }
@@ -150,7 +153,7 @@ func (a *api) authorize(want access, r *http.Request) error {
 	switch {
 	case !strings.EqualFold(scheme, "Bearer") || !isWrite && !isRead:
 		return &httpError{status: http.StatusUnauthorized, message: "missing or unknown token"}
-	case want == accessWrite && isWrite, want == accessRead && isRead:
+	case want == accessWrite && isWrite, want == accessRead && isRead, want == accessEither:
 		return nil
 	default:
 		return &httpError{status: http.StatusForbidden, message: "this token isn't valid for this route"}

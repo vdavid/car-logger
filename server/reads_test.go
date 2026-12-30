@@ -23,6 +23,14 @@ func TestAuthOnEveryRoute(t *testing.T) {
 		if r.access == accessWrite {
 			right, wrong = wrong, right
 		}
+		// The phone may read this one, and nothing else.
+		otherToken := http.StatusForbidden
+		if r.access == accessEither {
+			if r.path != "/v1/history" {
+				t.Errorf("the phone may read %s", r.path)
+			}
+			otherToken = http.StatusOK
+		}
 		for name, c := range map[string]struct {
 			header string
 			want   int
@@ -32,7 +40,7 @@ func TestAuthOnEveryRoute(t *testing.T) {
 			"prefix":          {"Bearer " + right[:31], 401},
 			"empty":           {"Bearer ", 401},
 			"other scheme":    {"Basic " + right, 401},
-			"the other token": {"Bearer " + wrong, 403},
+			"the other token": {"Bearer " + wrong, otherToken},
 		} {
 			w := ts.do(r.method, target, "", upload(deviceA, speeds(1)...), "Authorization", c.header)
 			if w.Code != c.want {

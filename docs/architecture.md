@@ -79,8 +79,8 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 
 ## Server API
 
-Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local.settings` says. HTTPS only. JSON, UTF-8, `Authorization: Bearer`. Two tokens: `write` can only post samples;
-`read` can only read. Each is refused on the other's routes.
+Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local.settings` says. HTTPS only. JSON, UTF-8, `Authorization: Bearer`. Two tokens: `write`, the phone's, can post samples and read `/v1/history`, which has
+only sums; `read` can only read. Each is refused on the other's routes.
 
 - `POST /v1/samples` (write): `{ "device": "<install uuid>", "samples": [...] }`, at most 5,000 and 4 MB unpacked, gzip accepted. All or
   nothing, idempotent on `(device, seq)`. A 200 means every sample in that request is committed,
@@ -97,7 +97,7 @@ Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local
 - `GET /v1/odometer/days?from=YYYY-MM-DD&to=YYYY-MM-DD` (read): first and last reading per day, Europe/Stockholm.
 - `GET /v1/trips?from&to` (read): start, end, first and last odometer.
 - `GET /v1/samples?key&from&to&limit&after` (read): raw samples, paged.
-- `GET /v1/history?device=<uuid>` (read): the batteries and the fault codes, one record per drive, oldest first: see "History".
+- `GET /v1/history?device=<uuid>` (read or write): the batteries and the fault codes, one record per drive, oldest first: see "History".
 - `GET /healthz`: no token, no data.
 
 ### History
