@@ -2,6 +2,7 @@
 	{
 		"version": "0.13.0",
 		"notes": [
+			"The brake check had the wrong limit for the front discs: they’re worn out at 25 mm, not 22. If you’ve measured yours, look again. The guides now also say which numbers come from the American car and aren’t confirmed for yours, like the rear calipers’ bolts.",
 			"On Service, tap “Battery blocks” to look into the hybrid battery: a 3D model of it, each block’s voltage, how they differ at rest, under load, and while charging, and how that changes over the months.",
 			"The car tells the voltage of eight blocks of seven cells each, and no single cells. So “per cell” is an average.",
 			"Tap “Fault codes” for every code the car had since the app started asking: when it was first and last seen, and whether it was cleared or went away by itself.",
