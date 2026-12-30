@@ -11,7 +11,7 @@ type Values = Record<string, number | string>;
 const tiers: Record<string, Tier> = {
 	speed_kmh: 'fast',
 	rpm: 'fast',
-	gear: 'fast',
+	gear: 'quick',
 	hv_current_a: 'fast',
 	hv_soc_pct: 'medium',
 	coolant_c: 'medium',
@@ -86,7 +86,7 @@ function make(
 		signals,
 		upload: { pending: 0, lastSuccess: now - 4 * minute },
 		app: { version: releases[0].version, built: '2026-12-28' },
-		settings: { keepScreenOn: true, learnDoors: true, iconDot: true },
+		settings: { keepScreenOn: true, learnDoors: true, iconDot: true, adapterName: 'VLINK' },
 		canShowDot: true,
 		autoStart: 'on',
 		location: 'on',

@@ -18,9 +18,12 @@ import com.google.android.gms.common.internal.safeparcel.SafeParcelableSerialize
 import com.google.android.gms.location.ActivityTransitionEvent
 import com.google.android.gms.location.ActivityTransitionResult
 import com.google.android.gms.location.DetectedActivity
+import com.veszelovszki.car.core.Capture
+import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.core.CrmCopy
 import com.veszelovszki.car.core.Fix
 import com.veszelovszki.car.core.Locator
+import com.veszelovszki.car.core.Outcome
 import com.veszelovszki.car.core.Parking
 import com.veszelovszki.car.core.ParkingRecord
 import com.veszelovszki.car.core.PhoneClock
@@ -35,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -74,6 +78,66 @@ class LifecycleTest {
     @Test fun `only the adapter's connection starts it`() {
         assertTrue(startedBy("00:11:22:33:44:01", "VLINK"))
         for (other in listOf("Garmin", "Buds", "OBDII", "Ugreen-70601", null)) assertFalse("$other", startedBy("00:11:22:33:44:03", other))
+    }
+
+    @Test fun `the name in the settings decides who the adapter is, and an odd one breaks nothing`() {
+        assertTrue(Settings.saveAdapterName(app, "  OBD II\n"))
+        assertEquals("OBD II", Settings.adapterName)
+        assertTrue(startedBy("00:11:22:33:44:03", "obdii"))
+        assertFalse(startedBy("00:11:22:33:44:01", "VLINK"))
+        shadowOf(bluetooth).setEnabled(true)
+        val failure = assertThrows(LinkFailure::class.java) { AdapterConnector(app).connect() }
+        assertTrue("${failure.message}", failure.phase == Phase.NOT_PAIRED && "\"OBD II\"" in failure.message!!)
+        assertFalse("only written differently", Settings.saveAdapterName(app, "obd-ii"))
+        for (odd in listOf("", "   ", "-- !", "\u0000\n")) {
+            Settings.saveAdapterName(app, odd)
+            assertEquals("VLINK", Settings.adapterName)
+        }
+        Settings.saveAdapterName(app, "x".repeat(5_000))
+        assertEquals(60, Settings.adapterName.length)
+        for ((device, wanted, isIt) in listOf(
+            Triple("Android-Vlink", "V-LINK", true), Triple("Volvo", "V", false), Triple("v", "V", true), Triple(null, "VLINK", false), Triple("", "", false),
+            Triple("VLINK", "", true), Triple("Kék adapter", "KÉK", true), Triple("V-LINK", "Vlinker", false),
+        )) assertEquals("$device by $wanted", isIt, AdapterName.matches(device, wanted))
+        Settings.saveAdapterName(app, "VLINK")
+    }
+
+    @Test fun `only the page gets the names of what's paired`() {
+        val names = mapOf("00:11:22:33:44:01" to "V-LINK", "00:11:22:33:44:02" to "Someone's buds")
+        shadowOf(bluetooth).setBondedDevices(names.map { (address, name) -> bluetooth.getRemoteDevice(address).also { shadowOf(it).setName(name) } }.toSet())
+        AppState.pairedDevices = AdapterConnector.paired(app)
+        assertEquals("""["Someone's buds","V-LINK"]""", JSONObject(AppState.toJson(2_000, withSpot = true)).getJSONArray("pairedDevices").toString())
+        assertFalse("buds" in AppState.toJson(2_000, withRaw = true))
+        AppState.pairedDevices = null
+        shadowOf(bluetooth).setBondedDevices(emptySet())
+    }
+
+    @Test fun `another adapter starts the learning over, once, and its address stays out of the log`() {
+        val car = Car.get(app)
+        val silent = car.catalog.requests.first { it.isCandidate }
+        fun hush() = car.candidates.record(silent, Outcome.SILENT, moving = false, "NO DATA", 1_798_473_700_000)
+        hush()
+        assertTrue("nobody knows which one it was before 0.12.0", car.met("00:11:22:33:44:01"))
+        assertEquals(0, car.candidates.of(silent).tries)
+        assertEquals("on the disk too", 0, car.store.trials().filter { it.request == "$silent" }.sumOf { it.tries })
+        hush()
+        assertFalse(car.met("00:11:22:33:44:01"))
+        assertEquals(1, car.candidates.of(silent).tries)
+        assertTrue(car.met("00:11:22:33:44:02"))
+        assertFalse(AppState.lastLines(500).any { "33:44" in it })
+    }
+
+    @Test fun `switching the listening on starts it again after trouble`() {
+        val capture = Capture(CaptureLog(File.createTempFile("captures", ".jsonl")) {}, PhoneClock, { Settings.learnDoors }, {})
+        AppState.capture = capture
+        capture.giveUp("a test")
+        assertTrue(JSONObject(AppState.toJson(2_000)).getBoolean("learningPaused"))
+        Settings.save(app, "learnDoors", false)
+        assertFalse(capture.isDue())
+        Settings.save(app, "learnDoors", true)
+        assertTrue(capture.isDue())
+        assertFalse(JSONObject(AppState.toJson(2_000)).has("learningPaused"))
+        AppState.capture = null
     }
 
     @Test fun `a reboot starts it, and its own connection attempts don't extend it`() {
@@ -305,7 +369,7 @@ class LifecycleTest {
         Settings.save(app, "clearFaultCodes", true)
         Settings.load(app)
         val settings = JSONObject(AppState.toJson(2_000)).getJSONObject("settings")
-        assertEquals("""{"keepScreenOn":true,"learnDoors":false,"iconDot":true}""", settings.toString())
+        assertEquals("""{"keepScreenOn":true,"learnDoors":false,"iconDot":true,"adapterName":"VLINK"}""", settings.toString())
         Settings.save(app, "learnDoors", true)
     }
 

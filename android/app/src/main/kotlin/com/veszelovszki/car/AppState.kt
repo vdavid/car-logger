@@ -82,6 +82,9 @@ object AppState {
     /** Null until somebody looked. */
     @Volatile var location: LocationAccess? = null
 
+    /** The names of what's paired with the phone, while the settings are open. Private, so only the page gets them. */
+    @Volatile var pairedDevices: List<String>? = null
+
     /** Rises with every change the UI would show. */
     @Volatile var version = 0L
         private set
@@ -173,7 +176,7 @@ object AppState {
                 "sending" to uploader?.isSending?.takeIf { it },
             ),
             "app" to mapOf("version" to BuildConfig.VERSION_NAME, "built" to BuildConfig.BUILT),
-            "settings" to mapOf("keepScreenOn" to Settings.keepScreenOn, "learnDoors" to Settings.learnDoors, "iconDot" to Settings.iconDot),
+            "settings" to mapOf("keepScreenOn" to Settings.keepScreenOn, "learnDoors" to Settings.learnDoors, "iconDot" to Settings.iconDot, "adapterName" to Settings.adapterName),
             *listOfNotNull(
                 autoStart?.let { "autoStart" to it.word },
                 canShowDot?.let { "canShowDot" to it },
@@ -183,6 +186,7 @@ object AppState {
                     "parked" to present("at" to parked.at, "spot" to spot?.let { mapOf("lat" to it.lat, "lon" to it.lon, "radiusM" to it.radiusM) })
                 },
                 if (capture?.isOff == true) "learningPaused" to true else null,
+                pairedDevices?.takeIf { withSpot }?.let { "pairedDevices" to it },
             ).toTypedArray(),
             *listOfNotNull(trip?.let {
                 "trip" to present("id" to it.id, "startedAt" to it.startedAt, "startKm" to it.startKm)

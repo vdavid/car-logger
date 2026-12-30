@@ -52,7 +52,7 @@ export class Live {
 
 	driving = $derived(this.mode.driving);
 	phase = $derived(this.car?.link.phase);
-	words = $derived(screenFor(this.phase, this.driving));
+	words = $derived(screenFor(this.phase, this.driving, this.car?.settings.adapterName));
 	troubles = $derived(troublesOf(this.car, this.now));
 	/** What the 3D car shows of itself. */
 	life = $derived(livingCar(this.car, this.now, this.driving));

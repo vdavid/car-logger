@@ -46,7 +46,9 @@ class CarService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val retryNow = Semaphore(0)
     private var debugServer: DebugServer? = null
-    private val quirks = AdapterQuirks()
+
+    /** The adapter's, by its address. */
+    private var quirks = "" to AdapterQuirks()
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastStartId = 0
     private var destroyed = false
@@ -70,6 +72,7 @@ class CarService : Service() {
                 BluetoothAdapter.ACTION_STATE_CHANGED ->
                     (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) == BluetoothAdapter.STATE_ON).also { if (it) hope() }
                 else -> AdapterConnector.isAdapter(
+                    context,
                     intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)?.name,
                 )
             }
@@ -271,17 +274,21 @@ class CarService : Service() {
         var wasLost = true
         try {
             val socket = connector.connect()
-            ElmSession(socket.inputStream, socket.outputStream, subAddresses = car.catalog.subAddresses, plain = car.catalog.plain, quirks = quirks, onEvent = ::record).use { session ->
+            val address = socket.remoteDevice.address.orEmpty()
+            if (quirks.first != address) quirks = address to AdapterQuirks()
+            ElmSession(socket.inputStream, socket.outputStream, subAddresses = car.catalog.subAddresses, plain = car.catalog.plain, quirks = quirks.second, onEvent = ::record).use { session ->
                 AppState.setLink(Phase.CONNECTING, "Found the adapter, getting it ready.")
                 val adapter = session.initialize()
                 AppState.log("Adapter: $adapter")
                 if (!session.takesSpaces) AppState.log("The adapter can't take spaces ahead of a request. So only the few get asked that stay harmless if their beginning gets lost.")
+                // Only now it's surely an adapter, and not some headphones with a similar name.
+                if (car.met(address)) AppState.capture?.startOver()
                 AppState.adapter = adapter
                 AppState.session = session
                 VehicleWatch.found(this)
                 onReady()
                 uploads?.now()
-                return Poller(session, car.catalog, PhoneClock, recorder, AppState.capture, car.candidates, car.tuner)
+                return Poller(session, car.catalog, PhoneClock, recorder, AppState.capture, car.candidates, car.tuner, splits = car.splits)
                     .run(stop = { stopAsked }, watching = { MainActivity.isVisible })
                     .also { wasLost = it == Poller.End.ADAPTER_GONE }
             }

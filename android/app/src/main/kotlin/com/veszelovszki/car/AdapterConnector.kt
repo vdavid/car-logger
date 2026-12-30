@@ -27,12 +27,15 @@ class AdapterConnector(private val context: Context) {
             ?: throw LinkFailure(Phase.BLUETOOTH_OFF, "This phone has no Bluetooth")
         if (!bluetooth.isEnabled) throw LinkFailure(Phase.BLUETOOTH_OFF, "Bluetooth is off")
 
-        val named = bluetooth.bondedDevices.orEmpty().filter { isAdapter(it.name) }
+        val name = Settings.adapterName(context)
+        // One that's called exactly that goes first.
+        val named = bluetooth.bondedDevices.orEmpty().filter { AdapterName.matches(it.name, name) }
+            .sortedByDescending { AdapterName.areSame(it.name.orEmpty(), name) }
         if (named.isEmpty()) {
-            throw LinkFailure(Phase.NOT_PAIRED, "\"$DEVICE_NAME\" isn't paired. Pair it in Settings > Bluetooth, PIN 1234")
+            throw LinkFailure(Phase.NOT_PAIRED, "\"$name\" isn't paired. Pair it in Settings > Bluetooth, PIN 1234")
         }
         val device = named.firstOrNull { it.type != BluetoothDevice.DEVICE_TYPE_LE }
-            ?: throw LinkFailure(Phase.NOT_PAIRED, "\"$DEVICE_NAME\" is paired as Bluetooth LE only, and this app needs classic Bluetooth",
+            ?: throw LinkFailure(Phase.NOT_PAIRED, "\"$name\" is paired as Bluetooth LE only, and this app needs classic Bluetooth",
                 "It's paired in a way the app can't use. Remove it there and pair it again.")
 
         val attempts = listOf<Pair<String, () -> BluetoothSocket>>(
@@ -61,7 +64,7 @@ class AdapterConnector(private val context: Context) {
             }
         }
         throw LinkFailure(
-            Phase.CONNECTING, "Can't reach \"$DEVICE_NAME\" ($failure)",
+            Phase.CONNECTING, "Can't reach \"$name\" ($failure)",
             "The adapter didn't answer. It's probably out of range.",
         )
     }
@@ -74,10 +77,13 @@ class AdapterConnector(private val context: Context) {
     }
 
     companion object {
-        const val DEVICE_NAME = "VLINK"
+        /** By the name in the settings. */
+        fun isAdapter(context: Context, name: String?) = AdapterName.matches(name, Settings.adapterName(context))
 
-        /** Such adapters also call themselves `V-LINK` or `Android-Vlink`, and the log shows which one it is. */
-        fun isAdapter(name: String?) = name != null && DEVICE_NAME in name.uppercase().filter { it.isLetterOrDigit() }
+        /** What the app could use as an adapter, for picking one. The names are private: only the page gets them. */
+        @SuppressLint("MissingPermission") // Callers hold BLUETOOTH_CONNECT.
+        fun paired(context: Context): List<String> = context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty()
+            .filter { it.type != BluetoothDevice.DEVICE_TYPE_LE }.mapNotNull { it.name }.filter { AdapterName.tidy(it) == it }.distinct().sorted()
 
         private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     }

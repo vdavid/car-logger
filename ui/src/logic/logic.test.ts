@@ -14,7 +14,7 @@ const state = (signals: Record<string, Signal> = {}, phase: Phase = 'live'): Car
 	signals,
 	upload: { pending: 0 },
 	app: { version: '0.4.0', built: '2026-12-28' },
-	settings: { keepScreenOn: true, learnDoors: true, iconDot: true }
+	settings: { keepScreenOn: true, learnDoors: true, iconDot: true, adapterName: 'VLINK' }
 });
 const live = (value: number | string): Reading => ({
 	kind: 'live',
@@ -168,6 +168,8 @@ describe('phase to screen', () => {
 	it('explains every phase but the live one', () => {
 		for (const phase of phases) expect(screenFor(phase, false).message?.title).toBeTruthy();
 		expect(screenFor('live', false).message).toBeUndefined();
+		expect(screenFor('not-paired', false).message?.body).toContain('“VLINK”');
+		expect(screenFor('not-paired', false, 'OBD $& II').message?.body).toContain('“OBD $& II”');
 		expect(screenFor(undefined, false)).toEqual({ status: 'Starting' });
 	});
 	it('never asks for a tap on the road', () => {

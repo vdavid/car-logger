@@ -380,6 +380,9 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
     }
 
     @Synchronized
+    fun save(trials: List<Trial>) = transaction { trials.forEach(::save) }
+
+    @Synchronized
     override fun close() = db.close()
 
     private fun transaction(block: () -> Unit) {

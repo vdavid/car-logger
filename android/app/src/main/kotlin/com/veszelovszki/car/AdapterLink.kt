@@ -21,11 +21,16 @@ import android.content.IntentSender
 object AdapterLink {
     private var asked = false
 
+    /** The settings name another adapter, which gets its own question. */
+    fun askAgain() {
+        asked = false
+    }
+
     /** Shows the system's question if it's still unanswered, at most once per process. Returns whether it did. */
     fun askOnce(activity: Activity): Boolean {
         val manager = activity.getSystemService(CompanionDeviceManager::class.java) ?: return false
         val adapter = activity.getSystemService(BluetoothManager::class.java)?.adapter ?: return false
-        val device = adapter.bondedDevices.orEmpty().firstOrNull { AdapterConnector.isAdapter(it.name) } ?: return false
+        val device = adapter.bondedDevices.orEmpty().firstOrNull { AdapterConnector.isAdapter(activity, it.name) } ?: return false
         // An earlier adapter may still be linked, and that doesn't count for this one.
         if (manager.myAssociations.any { it.deviceMacAddress?.toString().equals(device.address, ignoreCase = true) }) {
             observe(activity)

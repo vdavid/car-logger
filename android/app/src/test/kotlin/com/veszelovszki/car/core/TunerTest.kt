@@ -39,6 +39,19 @@ class TunerTest {
         assertEquals(emptyList<String>(), log)
     }
 
+    @Test fun `another adapter starts from nothing, also after a restart`() {
+        val tuner = tuner()
+        tuner.live(1_500) { if (it == talks[3]) 0.7 else 0.3 }
+        repeat(30) { tuner.cured(Cure.CLOSE, true) }
+        tuner.startOver()
+        assertEquals(talks[0], tuner.talk)
+        assertEquals(tuner().cures(), tuner.cures())
+        log.clear()
+        assertEquals(talks[0], tuner().talk)
+        assertEquals(emptyList<String>(), log)
+        assertEquals(0, tuner.live(400) { 0.95 })
+    }
+
     @Test fun `a hopeless one doesn't get its whole minute`() {
         val tuner = tuner()
         tuner.live(200) { 0.6 }

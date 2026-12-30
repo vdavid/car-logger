@@ -1,4 +1,5 @@
 import type { CarNative, CarState, Phase } from '../bridge';
+import { usualName } from './adapter';
 
 export interface Screen {
 	/** A few words for the status line. */
@@ -35,7 +36,7 @@ const screens: Record<Phase, Screen> = {
 		status: 'Not paired',
 		message: {
 			title: 'The adapter isn’t paired yet',
-			body: 'Pair the phone with “VLINK” in the Bluetooth settings. If it asks for a PIN, it’s 1234.',
+			body: 'Pair the phone with “NAME” in the Bluetooth settings. If it asks for a PIN, it’s 1234.',
 			action: { label: 'Open Bluetooth settings', call: 'openBluetoothSettings' }
 		}
 	},
@@ -122,9 +123,13 @@ export function locationLine(state: CarState['location']): { text: string; fix?:
 }
 
 /** On the road there's only the status line: no message, and nothing to tap. */
-export function screenFor(phase: Phase | undefined, driving: boolean): Screen {
+export function screenFor(phase: Phase | undefined, driving: boolean, adapter = usualName): Screen {
 	if (!phase) return { status: 'Starting' };
 	const screen = screens[phase];
-	if (!driving) return screen;
+	const { message } = screen;
+	if (!driving)
+		return message
+			? { ...screen, message: { ...message, body: message.body.replace('NAME', () => adapter) } }
+			: screen;
 	return { status: phase === 'connecting' ? 'Reconnecting' : screen.status };
 }

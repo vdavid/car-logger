@@ -2,6 +2,7 @@
 	import type { CarState, Crm } from './bridge';
 	import * as format from './logic/format';
 	import { autoStartLine, locationLine, screenFor } from './logic/screen';
+	import AdapterField from './AdapterField.svelte';
 	import Reconnect from './ui/Reconnect.svelte';
 	import Switch from './Switch.svelte';
 	import Icon from './ui/Icon.svelte';
@@ -46,6 +47,14 @@
 					{/if}
 				</div>
 			</section>
+
+			{#if car && !driving}
+				<AdapterField
+					name={car.settings.adapterName}
+					paired={car.pairedDevices}
+					onchange={(name) => native?.saveAdapterName(name)}
+				/>
+			{/if}
 
 			<section class="marked">
 				<Icon name="cloud-up" />
@@ -115,7 +124,7 @@
 					label="Listen to the car"
 					icon="ear"
 					note={car.settings.learnDoors && car.learningPaused
-						? 'Something went wrong. The next try is on your next drive.'
+						? 'Something went wrong. It tries again on your next drive, or when you switch this off and on.'
 						: 'For road signs, doors, and gears. It sends nothing.'}
 					on={car.settings.learnDoors}
 					onchange={(on) => native?.saveSetting('learnDoors', on)}

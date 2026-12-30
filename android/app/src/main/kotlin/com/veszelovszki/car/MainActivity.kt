@@ -149,6 +149,7 @@ class MainActivity : Activity() {
         VehicleWatch.register(this)
         AppState.location = LocationAccess.of(this)
         lookAtDot()
+        listPaired() // Someone may come back from pairing one.
         handler.postDelayed(askQuestions, ASK_AFTER_MS)
         web?.onResume()
         handler.post(push)
@@ -268,7 +269,13 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun fixIconDot() = runOnUiThread { this@MainActivity.fixIconDot() }
 
-        @JavascriptInterface fun settingsOpen(open: Boolean) = runOnUiThread { catchBack(open) }
+        /** Whatever was typed: [AdapterName] makes a name of it. */
+        @JavascriptInterface fun saveAdapterName(name: String) = runOnUiThread { this@MainActivity.saveAdapterName(name) }
+
+        @JavascriptInterface fun settingsOpen(open: Boolean) = runOnUiThread {
+            catchBack(open)
+            listPaired()
+        }
 
         @JavascriptInterface fun readingsOpen(open: Boolean) = runOnUiThread {
             readingsOpen = open
@@ -305,6 +312,20 @@ class MainActivity : Activity() {
                 AppState.log("Maintenance: ${e.javaClass.simpleName}")
             }
         }
+    }
+
+    private fun saveAdapterName(name: String) {
+        if (!Settings.saveAdapterName(this, name)) return
+        AppState.log("The settings name another adapter")
+        AdapterLink.askAgain()
+        handler.removeCallbacks(askQuestions)
+        handler.postDelayed(askQuestions, ASK_AFTER_MS)
+        if (canConnect() && !disconnected) CarService.reconnect(this)
+    }
+
+    private fun listPaired() {
+        AppState.pairedDevices = if (settingsOpen && canConnect()) AdapterConnector.paired(this) else null
+        AppState.touch()
     }
 
     private fun lookAtDot() {

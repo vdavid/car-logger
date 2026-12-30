@@ -89,7 +89,7 @@ const send = (phase, more = {}, parked = undefined) =>
 				},
 				upload: { pending: 5 },
 				app: { version: '0.4.0', built: '2026-12-28' },
-				settings: { keepScreenOn: true, learnDoors: true },
+				settings: { keepScreenOn: true, learnDoors: true, adapterName: 'VLINK' },
 				autoStart: 'no-permission',
 				location: 'off',
 				parked
@@ -331,7 +331,7 @@ const burn = async () => {
 					signals: Object.fromEntries(signals),
 					upload: { pending: 5 },
 					app: { version: '0.4.0', built: '2026-12-28' },
-					settings: { keepScreenOn: true, learnDoors: true },
+					settings: { keepScreenOn: true, learnDoors: true, adapterName: 'VLINK' },
 					trip: { id: 'a', startedAt: now - 600_000 },
 					fuel: { checked: false, trip: { ...counted, ts: now } }
 				});

@@ -55,7 +55,7 @@ class Tuner(saved: String? = null, private val log: (String) -> Unit = {}, priva
 
     init {
         try {
-            saved?.let(::JSONObject)?.let { json ->
+            saved?.ifEmpty { null }?.let(::JSONObject)?.let { json ->
                 TALKS.find { it.name == json.getString("talk") }?.let {
                     talk = it
                     expected = json.getDouble("rate")
@@ -68,6 +68,17 @@ class Tuner(saved: String? = null, private val log: (String) -> Unit = {}, priva
         } catch (e: JSONException) {
             log("Can't read what worked with the adapter, starting over: ${e.message}")
         }
+    }
+
+    /** For another adapter. */
+    @Synchronized
+    fun startOver() {
+        for (talk in TALKS) scores[talk] = Score()
+        for (cure in Cure.entries) cures[cure] = Tries()
+        recent = Score()
+        expected = null
+        talk = TALKS.first()
+        save("")
     }
 
     /** A known question took [took], with its setup. Returns true if [talk] is another one now. */

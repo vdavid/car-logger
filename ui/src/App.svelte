@@ -68,6 +68,8 @@
 			receiveProgress: (progress) => (live.progress = readProgress(progress)),
 			receiveSignalInfo: (info) => (live.info = info),
 			back() {
+				// A name that's still being typed counts.
+				if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
 				if (settings === 'open') settings = 'closed';
 				else if (settings !== 'closed') settings = 'open';
 				else if (guides) guides.back();

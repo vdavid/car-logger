@@ -14,8 +14,14 @@ export function install() {
 	const scene = scenes[name] ?? scenes['real-parked'];
 	const held = query.has('t') ? Number(query.get('t')) : undefined;
 	const start = Date.now() - Number(query.get('from') ?? 0) * 1000;
-	const settings: CarState['settings'] = { keepScreenOn: true, learnDoors: true, iconDot: true };
+	const settings: CarState['settings'] = {
+		keepScreenOn: true,
+		learnDoors: true,
+		iconDot: true,
+		adapterName: 'VLINK'
+	};
 	let readingsOpen = false;
+	let settingsOpen = false;
 	/** When Reconnect was tapped. What comes out of it is the scene again. */
 	let tapped = -Infinity;
 	const steps = [
@@ -37,7 +43,11 @@ export function install() {
 		const more = readingsOpen ? withRaw(state) : state;
 		const detail = steps[Math.floor((Date.now() - tapped) / 2000)];
 		if (detail) more.link = { phase: 'connecting', detail, since: tapped, reconnecting: true };
-		window.car?.receive({ ...more, settings: { ...settings } });
+		window.car?.receive({
+			...more,
+			settings: { ...settings },
+			...(settingsOpen && { pairedDevices: ['Car kit', 'Headphones', 'V-LINK'] })
+		});
 	};
 	const snoozed: Record<string, number> = {};
 	const tomorrow = () => new Date().setHours(8, 41, 0, 0) + 24 * 3_600_000;
@@ -80,7 +90,15 @@ export function install() {
 			settings[name] = on;
 			console.info(`CarNative.saveSetting(${name}, ${on})`);
 		},
-		settingsOpen: (open) => console.info(`CarNative.settingsOpen(${open})`),
+		saveAdapterName(name) {
+			settings.adapterName = name;
+			console.info(`CarNative.saveAdapterName(${name})`);
+		},
+		settingsOpen(open) {
+			settingsOpen = open;
+			setTimeout(send);
+			console.info(`CarNative.settingsOpen(${open})`);
+		},
 		saveProgress: (id, progress) => console.info(`CarNative.saveProgress(${id}, ${progress})`),
 		snooze(id) {
 			snoozed[id] = tomorrow();

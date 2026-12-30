@@ -12,6 +12,7 @@ import com.veszelovszki.car.core.Parking
 import com.veszelovszki.car.core.ParkingRecord
 import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Reading
+import com.veszelovszki.car.core.Splits
 import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
 import com.veszelovszki.car.core.Tuner
@@ -33,13 +34,30 @@ class Car private constructor(context: Context) {
             null
         },
     )
-    val candidates = Candidates(store.trials(), AppState::log, store::save)
-    val tuner = File(context.filesDir, "adapter-vlink.json").let { file ->
-        Tuner(
-            try { file.readText() } catch (_: IOException) { null },
-            AppState::log,
-            save = { try { file.writeText(it) } catch (e: IOException) { AppState.log("Couldn't keep what works with the adapter: ${e.message}") } },
-        )
+    val candidates = Candidates(store.trials(), AppState::log, store::save, store::save)
+
+    /** What works with the adapter that [met] saw last. */
+    val tuner = File(context.filesDir, "adapter-tuning.json").let { Tuner(read(it), AppState::log, save = write(it)) }
+    val splits = File(context.filesDir, "splits.json").let { Splits(catalog, read(it), AppState::log, save = write(it)) }
+    private val lastAdapter = context.getSharedPreferences("adapter", Context.MODE_PRIVATE)
+
+    private fun read(file: File) = try { file.readText() } catch (_: IOException) { null }
+    private fun write(file: File): (String) -> Unit = {
+        try { file.writeText(it) } catch (e: IOException) { AppState.log("Couldn't keep ${file.name}: ${e.message}") }
+    }
+
+    /**
+     * Before the first question to an adapter. What the app learned about another one says nothing about this one, so that starts over. Returns
+     * whether it did. The [address] stays in this phone, and out of the log.
+     */
+    fun met(address: String): Boolean {
+        if (address.isEmpty() || lastAdapter.getString("address", null) == address) return false
+        // Last, so whatever goes wrong before it is tried again next time.
+        if (!candidates.startOver()) return false
+        tuner.startOver()
+        lastAdapter.edit().putString("address", address).apply()
+        AppState.log("Another adapter than last time: what stayed silent gets asked again")
+        return true
     }
 
     val tiles = MapTiles(File(context.cacheDir, "tiles"), BuildConfig.VERSION_NAME, PhoneClock, AppState::log)
