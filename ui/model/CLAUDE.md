@@ -115,6 +115,8 @@ Toyota's 232, 784, and 1,750 liters go **up to the roof** and count the 60 liter
 
 ## The hybrid battery
 
+**Its home is `~/projects-git/vdavid/prius-v-model` now**, in `assemblies/hybrid-battery/`. Change it there. What's here is a copy for this version of the app, which loads it from one place, `ui/src/battery/model.ts`.
+
 `battery/battery.glb` (about 300 KB, under 60,000 triangles) is the pack alone, for the battery page: all drawn by `battery/build.py`, with nothing from the car's source model.
 
 ```
@@ -134,7 +136,7 @@ node battery/stills.mjs    # screenshots/battery/, loaded and lit the way the ap
 
 ### How sure it is
 
-Every size in `build.py` has a grade. **Published** by Toyota: 830 × 220 × 370 mm over all, the cell's 111 × 112 × 14, seven cells per monitoring chip. **Measured** off photos, good to about 10 mm: the outside, the two stacks' places, the 17.5 mm pitch, and the bolts. Three photos were fitted together with their cameras, which left the points about 7 pixels off on average (of 1,600 across), and the box's height, width, and front within 2 mm of what's drawn. **Guessed**:
+Every size in `build.py` has a grade. **Published** by Toyota: 830 × 220 × 370 mm over all, the cell's 111 × 112 × 14, seven cells per monitoring chip. **Measured** off photos, good to about 10 mm: the outside, the two stacks' places, the 17.5 mm pitch, and the bolts. Three photos were fitted together with their cameras. A later, better fit says that the outer sizes are 5 to 10 mm uncertain, so never claim more than “within about 1 cm”. **Guessed**:
 
 - The look of a bare cell, and its spacers. A photo of a cutaway shows more black and less metal than here; here the cells show more, since they carry the colors.
 - The inner end plates, the lower half of the wiring, the junction block's shape, and the depth of the air channels and of the rear ducts.
