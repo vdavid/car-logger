@@ -64,7 +64,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 Temporary, and described in docs/architecture.md, "Discovery mode". `Discovery` has no thread of its own: `Poller.discovers` asks it what's next, and the page's calls come in between.
 
 - **It only chooses questions.** They go out through `Poller.ask` like all others, so the gate, the candidates' books, and the parked rule for 780 stay as they are.
-- `heard` takes the time when a question went out, or for a batch when its first one did. An answer that was asked for before the tap and came after it counts for neither side.
+- `heard` takes when a question went out and when its answer came. In a batch, one goes out when the one before it is done. An answer that was asked for before the tap and came after it counts for neither side. `replied` counts the misses, so a question that never went out isn't one.
 - A value that changes twice without a tap moves by itself, and its lower bits are left out of what changed. Once doesn't count: that's David being early, or a window that's still on its way.
 - Never call `AppState.toJson` or anything that waits for its lock with `Discovery`'s lock held by the page: `toJson` takes the state first, and only then its own lock.
 - `DiscoveryTest` prints how long the items take with an adapter that needs 350 ms an answer, with the private list too if it's there.

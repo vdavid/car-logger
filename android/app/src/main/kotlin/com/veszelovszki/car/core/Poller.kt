@@ -191,6 +191,9 @@ class Poller(
     @Volatile private var zero: Zero? = null
     private var faultCodes = FaultCodes()
 
+    /** For [discovery], by the wall clock: when the question of a batch went out whose answer is being read. */
+    private var wentOutAt: Long? = null
+
     /** By key, so a signal that never makes sense doesn't flood the log. */
     private val lastDrops = mutableMapOf<String, String>()
 
@@ -702,6 +705,7 @@ class Poller(
 
     /** More than one only from [batch]. */
     private fun ask(requests: List<Request>) {
+        wentOutAt = null
         val start = clock.mono()
         val wall = clock.wall()
         val before = requests.map { schedules.getValue(it).lastRun }
@@ -730,7 +734,11 @@ class Poller(
                             if (isKnown(request)) known(request.ask, reply)
                         }
                         takeLate()
-                        for ((i, reply) in replies.withIndex()) answered(requests[i], requests[i].ask as Ask.Query, reply, times[i])
+                        for ((i, reply) in replies.withIndex()) {
+                            wentOutAt = times.getOrElse(i - 1) { wall }
+                            answered(requests[i], requests[i].ask as Ask.Query, reply, times[i])
+                        }
+                        wentOutAt = null
                     }
                 }
                 is Ask.Listen -> listen(requests.first(), ask, schedules.getValue(requests.first()))
@@ -879,8 +887,9 @@ class Poller(
 
     private fun took(request: Request, data: Answer.Data, ts: Long) {
         schedules.getValue(request).readAt = ts
-        // At the latest, since a batch has one time for all of its questions.
-        discovery?.heard(request, data.bytes, minOf(ts, clock.wall() - (clock.mono() - (schedules.getValue(request).lastRun ?: 0))))
+        // For a late answer, [ts] is when it was asked. One in a batch was asked when the one before it was done.
+        val askedAt = minOf(ts, wentOutAt ?: (clock.wall() - (clock.mono() - (schedules.getValue(request).lastRun ?: 0))))
+        discovery?.heard(request, data.bytes, askedAt, heardAt = if (wentOutAt == null) clock.wall() else ts)
         val readings = decode(request, data.bytes)
         if (request.isSpeed) speed(readings.singleOrNull()?.num)
         readings.find { it.key == "rpm" }?.num?.let { rpm = it }
@@ -900,6 +909,7 @@ class Poller(
 
     private fun answered(request: Request, ask: Ask.Query, reply: ElmReply, ts: Long) {
         val schedule = schedules.getValue(request)
+        discovery?.replied(request)
         // While the speed is missing too, it's the adapter.
         if (speedMisses == 0) schedule.fruitless++
         val raw = reply.shownLines.joinToString(" ") // For the books and the log, not for the readings.

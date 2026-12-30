@@ -32,6 +32,7 @@ class DiscoveryTest {
     private var speed = 0
     private var isOpen = false
     private var isGone = false
+    private var setups: (String) -> String? = { null }
     private var screen = emptyMap<String, Long>()
 
     /** Only it stays silent. */
@@ -62,7 +63,7 @@ class DiscoveryTest {
         startedAt = clock.mono()
         lines.clear()
         val end = clock.mono() + seconds * 1_000
-        elm = FakeElm(clock, ::car, davids = Slow)
+        elm = FakeElm(clock, ::car, setups = { setups(it) }, davids = Slow)
         val session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), catalog.subAddresses, catalog.plain, sleep = clock::sleep)
         store = Store.open(File(folder.root, "samples.db")) { log += it }
         val plan = DiscoveryPlan.parse(list, catalog)
@@ -269,6 +270,34 @@ class DiscoveryTest {
         }
         assertFalse(discovery.isOn)
         assertEquals("lost", discovery.state()["ended"])
+    }
+
+    @Test fun eachAnswerHasTheTimeWhenItCame() {
+        val go = go("lamps") { isOpen = it == 0 }
+        drive(100) { go() }
+        val answers = lines.map(::JSONObject).filter { it.getString("kind") == "answer" }
+        for (answer in answers) assertTrue("$answer", answer.getLong("ts") - answer.optLong("asked") in 350..700)
+        assertEquals(answers.size, answers.map { it.getLong("ts") }.toSet().size)
+        assertEquals(answers.map { it.getLong("ts") }, samples(Discovery.ANSWER_KEY).map { it.ts })
+    }
+
+    /** The adapter restarts after the first answer of a batch, so the others never get asked. That's no silence of theirs, and no reason to go on without them. */
+    @Test fun aStepWaitsForWhatALostSetupKeptBack() {
+        var restarts = 0
+        setups = { command ->
+            if (command == "21F1" && phase() == "timing" && restarts < 5) {
+                restarts++
+                "758400661F110000000" + "\r\r>\r\rELM327 v2.1"
+            } else null
+        }
+        val go = go("lamps", steps = 1)
+        drive(130) { go() }
+        assertEquals(5, restarts)
+        assertEquals("finished", marks().last())
+        assertEquals(0, results().single().getInt("unanswered"))
+        val answers = results().single().getJSONObject("answers")
+        for (i in 1..4) assertTrue(answers.getJSONObject("750/40 21F$i").getJSONArray("during").length() >= 2)
+        assertTrue("${times()}", times()[1] > 7_000)
     }
 
     @Test fun aRequestWithoutAnAnswerIsLeftOut() {

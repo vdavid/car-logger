@@ -131,8 +131,7 @@ class Discovery(
     private var lastTapAt = 0L
     private var item: Item? = null
 
-    /** The questions that are out, and since when. */
-    private var out = mutableListOf<Asked>()
+    /** How many questions are out, and since when. */
     private var outSize = 0
     private var outAt = 0L
 
@@ -194,7 +193,6 @@ class Discovery(
         on = false
         ended = why
         item = null
-        out.clear()
         onChange()
     }
 
@@ -207,7 +205,6 @@ class Discovery(
         val next = Item(id, title.take(MAX_TEXT), steps.coerceIn(1, 12), minMs.coerceIn(3_000, 15_000), wide, asked)
         if (asked.isEmpty()) next.phase = Phase.SILENT
         item = next
-        out.clear()
         mark("chosen", "title" to next.title, "steps" to next.steps, "wide" to wide, "requests" to JSONArray(asked.map { "${it.request}" }))
         tapped()
     }
@@ -270,7 +267,6 @@ class Discovery(
             it.phase = Phase.WAITING
             it.asked.forEach(Asked::startOver)
         }
-        out.clear()
         onChange()
     }
 
@@ -292,24 +288,22 @@ class Discovery(
         val batch = if (address == null) listOf(first) else may.filter { (it.request.ask as Ask.Query).subAddress == address }.take(BATCH)
         outAt = clock.mono()
         for (asked in batch) asked.askedAt = outAt
-        out = batch.toMutableList()
         // The setup behind 750 takes longer than a question, so one that's alone there goes twice.
         val requests = batch.map { it.request }.let { if (address != null && it.size == 1) it + it else it }
         outSize = batch.size
         return requests
     }
 
-    /** What the last questions came to. The first one without an answer is the one that got none, since a batch ends there. */
+    /** The questions of the last turn are through. One that the adapter never sent, since it lost its setup, is no miss: it goes out again. */
     private fun close() {
         if (outSize > 0) questionMs += ((clock.mono() - outAt).toDouble() / outSize - questionMs) / 4
         outSize = 0
-        val missed = out.firstOrNull()
-        out.clear()
-        if (missed == null) return
         val item = item ?: return
-        if (++missed.misses < if (item.isWide) 2 else 3) return
-        missed.isSilent = true
-        save(line("kind" to "silent", "ts" to clock.wall(), "item" to item.id, "request" to "${missed.request}"))
+        val missed = item.heeded.filter { it.misses >= if (item.isWide) 2 else 3 }.ifEmpty { return }
+        for (asked in missed) {
+            asked.isSilent = true
+            save(line("kind" to "silent", "ts" to clock.wall(), "item" to item.id, "request" to "${asked.request}"))
+        }
         if (item.heeded.isEmpty()) {
             item.phase = Phase.SILENT
             mark("silent")
@@ -317,17 +311,23 @@ class Discovery(
         onChange()
     }
 
-    /** [askedAt] is by the wall clock, and never later than the question went out. */
+    /** The adapter said something to it, maybe only that nobody answered. [heard] follows if it was an answer. */
     @Synchronized
-    fun heard(request: Request, bytes: ByteArray, askedAt: Long) {
+    fun replied(request: Request) {
+        if (on && !isPaused) item?.asked?.find { it.request == request }?.let { it.misses++ }
+    }
+
+    /** By the wall clock: when the question went out, at the latest, and when the answer came. */
+    @Synchronized
+    fun heard(request: Request, bytes: ByteArray, askedAt: Long, heardAt: Long) {
         val item = item?.takeIf { on && !isPaused } ?: return
         val asked = item.asked.find { it.request == request } ?: return
-        out.remove(asked)
         asked.misses = 0
         val hex = bytes.joinToString("") { "%02X".format(it) }
-        save(line("kind" to "answer", "ts" to askedAt, "heard" to clock.wall(), "request" to "$request", "hex" to hex))
-        "$askedAt $request $hex".let { if (it.length <= MAX_SAMPLE) upload(clock.wall(), ANSWER_KEY, it) }
+        save(line("kind" to "answer", "ts" to heardAt, "asked" to askedAt, "request" to "$request", "hex" to hex))
+        "$askedAt $request $hex".let { if (it.length <= MAX_SAMPLE) upload(heardAt, ANSWER_KEY, it) }
         if (item.phase == Phase.TIMING) {
+            if (heardAt < item.tappedAt) asked.before = bytes
             // Asked before the tap and answered after it, it may show either.
             if (askedAt < item.tappedAt) return
             asked.since += bytes
