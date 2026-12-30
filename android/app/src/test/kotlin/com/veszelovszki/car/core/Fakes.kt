@@ -230,6 +230,10 @@ class FakeElm(
         sent += header to command
         typed += text
         asked += (if (subAddress.isEmpty()) header else "$header/$subAddress") + " $command"
+        if (command.startsWith("AT") && trouble(command) == Trouble.SILENT) {
+            isHung = true
+            return
+        }
         val answer = setups(command)
         if (answer != null) return say("$answer\r\r>")
         when {

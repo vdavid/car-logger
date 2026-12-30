@@ -368,18 +368,15 @@ class Poller(
         isVoltsTurn = false
         voltsAt = clock.mono()
         voltsUnproven = true
-        val volts = volts(session.send("ATRV")) ?: return
+        val volts = volts(askVolts()) ?: return
         // Until 0.13.0 this was the car's own number, which is higher or lower by as much as the adapter is off.
         val source = if (hasToldSource) emptyList() else listOf(Reading("battery_12v_source", text = "obd port"))
         hasToldSource = true
         events.measured(clock.wall(), Tier.slow, listOf(Reading("battery_12v", num = volts)) + source)
     }
 
-    private fun volts(reply: ElmReply) = reply.lines.singleOrNull()?.let(VOLTAGE::matchEntire)?.groupValues?.get(1)?.toDouble()?.takeIf { it in POSSIBLE_V }
-
-    /** Null for no voltage, and for one that no 12 V system has: with its first character lost, 12.8 is a tidy 2.8. */
-    private fun measure(isFirst: Boolean): Double? {
-        if (!voltage.mayAsk) return null
+    /** [voltage] hears how it went, or an adapter that hangs on it would do so every minute. */
+    private fun askVolts(): ElmReply {
         voltage.asking()
         val reply = try {
             session.send("ATRV")
@@ -388,7 +385,15 @@ class Poller(
             throw e
         }
         if (reply.timedOut) voltage.lost() else voltage.returned(clock.mono())
-        val volts = volts(reply)
+        return reply
+    }
+
+    private fun volts(reply: ElmReply) = reply.lines.singleOrNull()?.let(VOLTAGE::matchEntire)?.groupValues?.get(1)?.toDouble()?.takeIf { it in POSSIBLE_V }
+
+    /** Null for no voltage, and for one that no 12 V system has: with its first character lost, 12.8 is a tidy 2.8. */
+    private fun measure(isFirst: Boolean): Double? {
+        if (!voltage.mayAsk) return null
+        val volts = volts(askVolts())
         if (volts != null) events.adapterVolts(clock.wall(), volts, isFirst)
         return volts
     }

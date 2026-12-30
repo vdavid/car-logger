@@ -112,9 +112,9 @@ class StickingTest {
             if (live == listOf(false, true)) unbroken++
         }
         println("RATE sticking: ${speeds / SEEDS} speeds, $short without a long gap, $unbroken unbroken, $blameless without blame, of $SEEDS")
-        // Of 40 drives, 0.12.0 got 430 speeds, 19, 23, and 34 here, and the limits were 410, 13, 17, and 29. So few drives leave a lot to luck, so it's 160 now, with the same limits times four.
+        // Of 40 drives, 0.12.0 got 430 speeds, 19, 23, and 34 here, and the limits were 410, 13, 17, and 29. So few drives leave a lot to luck, so it's 160 now, with the same limits times four, but 60 for the drives without a long gap.
         // 0.13.0 got 433, 78, 90, and 133 of these, and 0.14.0 got 426, 66, 90, and 130.
-        assertTrue("${speeds / SEEDS} speeds, $short, $unbroken, $blameless", speeds / SEEDS >= 410 && short >= 4 * 13 && unbroken >= 4 * 17 && blameless >= 4 * 29)
+        assertTrue("${speeds / SEEDS} speeds, $short, $unbroken, $blameless", speeds / SEEDS >= 410 && short >= 60 && unbroken >= 4 * 17 && blameless >= 4 * 29)
     }
 
     /** What makes it deaf and what helps are guesses, so whichever is true, the app has to find a way. */

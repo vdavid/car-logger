@@ -8,15 +8,20 @@ package com.veszelovszki.car.core
  * - Nothing answers, and the first question after a reset gets an answer: `ATRV` made it go quiet, so it's never sent again.
  * - It never comes back from it, the prompt or the whole connection: the same, also if the app didn't live to see it.
  * - Nothing answers after a reset either: the car is off, and that says nothing yet.
+ *
+ * A known good one may still hang on it later, or lose the connection. Each time costs seconds, so the third time ends it, over all connections. [FORGIVEN_AFTER] good ones in a row clear that.
  */
 class AdapterVoltage(saved: String? = null, private val log: (String) -> Unit = {}, private val save: (String?) -> Unit = {}) {
     private enum class Verdict { UNKNOWN, FINE, BAD }
 
     private var verdict = when (saved) {
-        "fine" -> Verdict.FINE
         null -> Verdict.UNKNOWN
-        else -> Verdict.BAD // "asking" too: it was sent, and nothing came after it.
+        else -> if (saved.startsWith(FINE)) Verdict.FINE else Verdict.BAD // "asking" is bad too: it was sent, and nothing came after it.
     }
+
+    /** How often a good one hung, saved as `fine 2`. */
+    private var strikes = saved?.removePrefix(FINE)?.trim()?.toIntOrNull() ?: 0
+    private var goodInARow = 0
     private var sentAt: Long? = null
     private var hasReset = false
     private var lastReset: Long? = null
@@ -33,6 +38,10 @@ class AdapterVoltage(saved: String? = null, private val log: (String) -> Unit = 
 
     /** Something came back, or at least the prompt. */
     fun returned(now: Long) {
+        if (verdict == Verdict.FINE && ++goodInARow == FORGIVEN_AFTER && strikes > 0) {
+            strikes = 0
+            save(FINE)
+        }
         if (verdict != Verdict.UNKNOWN) return
         save(null)
         sentAt = now
@@ -41,7 +50,10 @@ class AdapterVoltage(saved: String? = null, private val log: (String) -> Unit = 
 
     /** The adapter hung on it, or the connection ended. */
     fun lost() {
-        if (verdict == Verdict.UNKNOWN) decide(Verdict.BAD, "The adapter didn't come back from measuring the voltage, so it isn't asked for that any more")
+        goodInARow = 0
+        val isOver = verdict == Verdict.UNKNOWN || verdict == Verdict.FINE && ++strikes >= MAX_STRIKES
+        if (isOver) decide(Verdict.BAD, "The adapter didn't come back from measuring the voltage, so it isn't asked for that any more")
+        else if (verdict == Verdict.FINE) save("$FINE $strikes")
     }
 
     /** The car answered in time. */
@@ -71,6 +83,8 @@ class AdapterVoltage(saved: String? = null, private val log: (String) -> Unit = 
     /** Another adapter, or another way to ask. */
     fun startOver() {
         verdict = Verdict.UNKNOWN
+        strikes = 0
+        goodInARow = 0
         sentAt = null
         hasReset = false
         lastReset = null
@@ -79,11 +93,14 @@ class AdapterVoltage(saved: String? = null, private val log: (String) -> Unit = 
 
     private fun decide(verdict: Verdict, why: String) {
         this.verdict = verdict
-        save(if (verdict == Verdict.FINE) "fine" else "bad")
+        save(if (verdict == Verdict.FINE) FINE else "bad")
         log(why)
     }
 
     private companion object {
+        const val FINE = "fine"
         const val RESET_EVERY_MS = 60_000L
+        const val MAX_STRIKES = 3
+        const val FORGIVEN_AFTER = 20
     }
 }

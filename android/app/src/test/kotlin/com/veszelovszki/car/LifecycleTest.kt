@@ -75,6 +75,20 @@ class LifecycleTest {
         }
     }
 
+    @Test fun `closing the app ends Discovery mode, and keeps what it found`() {
+        val car = Car.get(app)
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup()
+        car.discovery.start()
+        assertTrue(car.discovery.isOn)
+        val before = buildList { car.discoveries.forEach(::add) }
+        activity.pause().stop()
+        assertFalse(car.discovery.isOn)
+        val after = buildList { car.discoveries.forEach(::add) }
+        assertEquals(before, after.dropLast(1))
+        assertEquals("left", JSONObject(after.last()).getString("why"))
+        activity.destroy()
+    }
+
     @Test fun `only the adapter's connection starts it`() {
         assertTrue(startedBy("00:11:22:33:44:01", "VLINK"))
         for (other in listOf("Garmin", "Buds", "OBDII", "Ugreen-70601", null)) assertFalse("$other", startedBy("00:11:22:33:44:03", other))

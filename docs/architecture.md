@@ -224,7 +224,7 @@ Temporary: it finds out in the parked car which value belongs to which switch, a
 - **The phone** (`Discovery.kt`) decides everything about the car. A step begins once every request answered (`ready`), and `now` is David's tap: he acts within two seconds. It's over after at least `ms` and once every request answered twice, the last time to a question from
   the last second of `ms` or later. An earlier one could be older than what he did. A question that the adapter never sent, since it lost its setup, goes out again, and the step waits for it.
 - **Which requests** go with an item is in `catalog/private/discovery.json`, gitignored (catalog/CLAUDE.md). An item without any, or one that David wants to look at more closely, gets the wide search: once around everything that a few computers ever answered.
-- **It pauses** when the car may be moving, and the step begins again after that. It ends when David leaves, when the car or the adapter stops answering, and after 20 minutes without a tap. Then, and during a pause, polling is as usual.
+- **It pauses** when the car may be moving, and the step begins again after that. It ends when David leaves the page or the app, when the car or the adapter stops answering, and after 20 minutes without a tap. Then, and during a pause, polling is as usual.
 - **What it finds** is kept as it happens, with Unix milliseconds: marks, every raw answer, and a summary per step. All of it is in `discovery.jsonl` on the phone (`scripts/car.sh DISCOVERY`, and `SUMMARY` or `ALL` behind it), and goes to the server as samples: `discovery_mark` and
   `discovery_result` (JSON), and `discovery_answer` (`<ms when it was asked> <request> <hex>`, and its `ts` is when the answer came). They're stored even if nothing changed.
 

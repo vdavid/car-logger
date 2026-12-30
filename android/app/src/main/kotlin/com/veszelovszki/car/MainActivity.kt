@@ -170,6 +170,8 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         isVisible = false
+        // Nobody taps now, so the car's usual questions go on. What it found is on the disk already.
+        AppState.discovery?.leave()
         handler.removeCallbacks(push)
         handler.removeCallbacks(askQuestions)
         handler.removeCallbacks(showHistory)

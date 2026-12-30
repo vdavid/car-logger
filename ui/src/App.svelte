@@ -109,7 +109,8 @@
 	const awake = $derived(
 		// Whoever's under the car can't unlock the phone.
 		!!picture ||
-			!!live.car?.discovery?.on ||
+			// A locked phone would end Discovery mode in the middle of a step.
+			settings === 'discovery' ||
 			((live.phase === 'live' || live.driving) && live.car?.settings.keepScreenOn !== false)
 	);
 	const detailsOpen = $derived(

@@ -26,6 +26,8 @@ class AdapterVoltageTest {
 
     /** The connection ends in the middle of the answer to `ATRV`. */
     private var drops = false
+    /** It never comes back from `ATRV`, but for the one before the first question. */
+    private var hangs = false
     private val measured = mutableListOf<Double>()
     private val speeds = mutableListOf<Long>()
     private lateinit var elm: FakeElm
@@ -43,7 +45,7 @@ class AdapterVoltageTest {
                 isQuiet && !command.startsWith("AT") -> "NO DATA"
                 else -> null
             }
-        })
+        }, trouble = { if (it == "ATRV" && hangs && asked("ATRV") > 1) Trouble.SILENT else null })
         val session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), sleep = clock::sleep)
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) {}
@@ -73,6 +75,33 @@ class AdapterVoltageTest {
             assertEquals(1, asked("ATZ"))
             assertTrue("${speeds.first()}", speeds.first() < 2_000)
         }
+    }
+
+    @Test fun `one that hangs on it while the car is on gets three tries, over all connections`() {
+        hangs = true
+        var hung = 0
+        for (i in 1..5) {
+            connect(150)
+            hung += maxOf(0, asked("ATRV") - 1)
+        }
+        assertEquals(3, hung)
+        assertEquals("bad", saved)
+        connect(150)
+        assertEquals("not at the start either", 0, asked("ATRV"))
+    }
+
+    @Test fun `a lost connection over it counts too, and enough good ones clear that`() {
+        fun known() = AdapterVoltage(saved, { log += it }) { saved = it }
+        saved = "fine"
+        known().lost()
+        known().lost()
+        assertTrue(known().isProven)
+        known().run { repeat(20) { returned(0) } }
+        assertEquals("fine", saved)
+        repeat(2) { known().lost() }
+        assertTrue(known().isProven)
+        known().lost()
+        assertFalse(known().mayAsk)
     }
 
     @Test fun `one that goes quiet after it is back within seconds, and never asked again`() {
