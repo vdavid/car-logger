@@ -37,6 +37,9 @@ class Splits(catalog: Catalog, saved: String? = null, private val log: (String) 
         var before: Said? = null
         var shown: String? = null
 
+        /** [last] is open, and the second signal can settle it as soon as it's asked again. */
+        var isWaiting = false
+
         val isUseless get() = refuted >= REFUTED
         val isTrusted get() = !isUseless && agreed >= PROOFS && wasSeen
         val isOpen get() = last?.text == split.text
@@ -70,20 +73,36 @@ class Splits(catalog: Catalog, saved: String? = null, private val log: (String) 
     fun tierOf(request: Request): Tier? = states.filter { it.asker == request }.minOfOrNull {
         when {
             it.isUseless -> request.tier
-            it.isTrusted && it.isOpen -> Tier.quick
             else -> minOf(request.tier, Tier.medium)
         }
     }
 
-    /** The readings as they should be shown and stored, those of a split signal also when only the second one or the speed came. */
+    /** Whom to ask right now, so that a reading that was held back can be told. */
+    val wanted: Request? get() = states.find { it.isWaiting }?.asker
+
+    /** What was held back and didn't get settled, with its open text. */
+    fun release(): List<Told> = states.filter { it.isWaiting }.map { state ->
+        state.isWaiting = false
+        state.shown = state.split.text
+        Told(Reading(state.key, text = state.split.text), state.tier)
+    }
+
+    /**
+     * The readings as they should be shown and stored, those of a split signal also when only the second one or the speed came. One that the second
+     * signal can settle is held back: see [wanted] and [release].
+     */
     fun took(ts: Long, readings: List<Reading>): List<Told> {
         readings.find { it.key == "speed_kmh" }?.num?.let {
             kmh = it
             kmhAt = ts
         }
-        val told = readings.map { reading ->
+        val told = readings.mapNotNull { reading ->
             val state = states.find { it.key == reading.key }
-            Told(if (state != null && reading.text != null) reading.copy(text = heard(state, Said(reading.text, ts))) else reading, null)
+            if (state == null || reading.text == null) return@mapNotNull Told(reading, null)
+            val text = heard(state, Said(reading.text, ts))
+            // What it said before this look may be over by now.
+            state.isWaiting = text == state.split.text && state.isTrusted && isStill(ts)
+            if (state.isWaiting) null else Told(reading.copy(text = text), null)
         }
         val more = states.mapNotNull { state ->
             if (readings.any { it.key == state.key }) return@mapNotNull null
@@ -94,6 +113,7 @@ class Splits(catalog: Catalog, saved: String? = null, private val log: (String) 
             }
             val movedOff = state.shown == state.split.standing && kmhAt == ts && kmh > 0
             val isNews = hint != null && state.isOpen && ts - state.last!!.at in 0..CLOSE_MS
+            if (movedOff || isNews) state.isWaiting = false
             if (movedOff || isNews) Told(Reading(state.key, text = settle(state, ts)), state.tier) else null
         }
         return told + more
@@ -141,7 +161,7 @@ class Splits(catalog: Catalog, saved: String? = null, private val log: (String) 
             !state.isOpen -> last.text
             // It moved between two looks that both said so.
             kmh > 0 && isSpeedKnown(at) && kmhAt!! in state.since..last.at -> state.split.otherwise
-            state.isTrusted && isStill(at) && hint != null && hint.at >= state.since && at - hint.at in 0..CLOSE_MS ->
+            state.isTrusted && isStill(at) && hint != null && hint.at >= last.at && at - hint.at in 0..CLOSE_MS ->
                 if (hint.text == state.split.says) state.split.standing else state.split.otherwise
             else -> state.split.text
         }

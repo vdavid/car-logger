@@ -33,6 +33,8 @@ class SplitsTest {
 
     /** One round of questions, half a second apart. What the lift is said to be after each of the last two. */
     private fun round(kmh: Int, lift: String, hook: String?): Pair<String?, String?> {
+        // Nobody came to settle the last one.
+        splits.release()
         now += 500
         say("speed_kmh", num = kmh.toDouble())
         now += 500
@@ -59,11 +61,10 @@ class SplitsTest {
     @Test fun `a signal that never contradicts itself settles it, also after a restart`() {
         prove()
         round(0, both, "in")
-        assertEquals("parked" to "parked", round(0, both, "in"))
-        assertEquals("loose", round(0, both, "out").second)
+        assertEquals("held back until the hook is asked", null to "parked", round(0, both, "in"))
+        assertEquals(null to "loose", round(0, both, "out"))
         splits = splits()
-        round(0, both, "in")
-        assertEquals("parked", round(0, both, "in").first)
+        assertEquals(null to "parked", round(0, both, "in"))
         assertTrue("$log", log.size == 1)
     }
 
@@ -98,33 +99,38 @@ class SplitsTest {
         round(0, both, "in")
         assertEquals("it may be parked by now", both, round(0, both, "in").first)
         prove()
-        round(0, both, "in")
-        assertEquals("parked", round(0, both, "in").first)
+        assertEquals("parked", round(0, both, "in").second)
         now += 500
         assertEquals("at once, without waiting for the next question", both, say("speed_kmh", num = 3.0))
     }
 
     @Test fun `an old answer settles nothing`() {
         prove()
-        round(0, both, "in")
-        // Up and back again, with the hook not asked since.
-        round(0, "up", null)
-        assertEquals(both, round(0, both, null).first)
         assertEquals("parked", round(0, both, "in").second)
-        repeat(6) { round(0, both, null) }
-        assertEquals("the hook's last word is too old", both, round(0, both, null).first)
+        // The code is the same, and it may be the other one by now.
+        assertEquals(null, round(0, both, null).first)
+        assertEquals("the hook was asked, and said nothing", listOf(both), splits.release().map { it.reading.text })
+        assertEquals(emptyList<Any>(), splits.release())
+        assertEquals("loose", round(0, both, "out").second)
         // Nor does an unknown speed.
         now += 20_000
         say("lift", both)
         assertEquals(both, say("hook", "in"))
     }
 
-    @Test fun `the second one is asked often while it can settle something, and rarely once it's useless`() {
+    @Test fun `the second one is wanted at once when it can settle something, and rarely once it's useless`() {
         assertEquals(Tier.medium, splits.tierOf(hook))
+        round(0, both, null)
+        assertEquals("nobody trusts it yet", null, splits.wanted)
         prove()
-        assertEquals(Tier.medium, splits.tierOf(hook))
-        round(0, both, "in")
-        assertEquals(Tier.quick, splits.tierOf(hook))
+        assertEquals(null, splits.wanted)
+        round(0, both, null)
+        assertEquals(hook, splits.wanted)
+        now += 200
+        assertEquals("parked", say("hook", "in"))
+        assertEquals(null, splits.wanted)
+        round(30, both, null)
+        assertEquals("not on the move", null, splits.wanted)
         repeat(3) { round(50, "up", "in") }
         assertEquals(Tier.slow, splits.tierOf(hook))
         assertEquals(null, splits.tierOf(catalog.speed))

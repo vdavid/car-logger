@@ -654,7 +654,10 @@ class Poller(
             schedule.hasAnswered = true
             if (request in FaultCodes.requests) faults(now, request, data)
             // Never back in time, and nothing that's no news any more.
-            else if (question.ts > schedule.readAt && now - question.ts <= MAX_LATE_MS) took(request, data, question.ts)
+            else if (question.ts > schedule.readAt && now - question.ts <= MAX_LATE_MS) {
+                took(request, data, question.ts)
+                show(splits.release(), question.ts, request)
+            }
         }
     }
 
@@ -665,7 +668,18 @@ class Poller(
         val readings = decode(request, data.bytes)
         if (request.isSpeed) speed(readings.singleOrNull()?.num)
         readings.find { it.key == "rpm" }?.num?.let { rpm = it }
-        for ((tier, told) in splits.took(ts, readings).groupBy({ it.tier ?: request.tier }, { it.reading })) events.readings(ts, tier, told)
+        show(splits.took(ts, readings), ts, request)
+    }
+
+    private fun show(told: List<Splits.Told>, ts: Long, request: Request) {
+        for ((tier, readings) in told.groupBy({ it.tier ?: request.tier }, { it.reading })) events.readings(ts, tier, readings)
+    }
+
+    /** What stands for two things waits for the second signal, which gets asked right away. Without an answer, it stays open. */
+    private fun settle(request: Request) {
+        val second = splits.wanted ?: return
+        if (live && speedMisses == 0 && isUntouched && mayGoOut(second)) ask(second)
+        show(splits.release(), clock.wall(), request)
     }
 
     private fun answered(request: Request, ask: Ask.Query, reply: ElmReply, ts: Long) {
@@ -692,7 +706,10 @@ class Poller(
                 if (request in FaultCodes.requests) return
                 // It may be the answer to an earlier try. With that one's time it's right enough, unless that's long ago.
                 val askedAt = if (reply.maybeOf == null) ts else waiting.remove(reply.maybeOf)?.ts?.takeIf { ts - it <= TWIN_MS && it > schedule.readAt }
-                if (askedAt != null) took(request, answer, askedAt)
+                if (askedAt != null) {
+                    took(request, answer, askedAt)
+                    settle(request)
+                }
             }
             is Answer.Broken -> {
                 record(request, Outcome.ODD, raw)

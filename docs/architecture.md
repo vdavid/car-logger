@@ -28,7 +28,7 @@ The Android foreground service is the core. It works with the screen off, with n
 - `record` (`"0B24"`) is for service 06, and required there: which of the answer's records to read, by test and unit ID. Bit offsets then count from the record's value.
 - `split` is for a code that stands for two things: `{ "text": "A/B", "standing": "A", "otherwise": "B", "by": "<another signal>", "says": "<its text>" }`. A can only be true while the car stands, and
   then the other signal says that. Which signal tells may be a guess, so the app checks it (`Splits.kt`): never "standing" while the code says something else, over 20 looks above 20 km/h, and at least once when it
-  could be true. Two contradictions end it for good, and the log says so. Until it's proved, and whenever a value is old or missing, the reading stays `A/B`. Moving always means B.
+  could be true. Two contradictions end it for good, and the log says so. Until it's proved, and whenever the other signal has said nothing since the code was read, the reading stays `A/B`. Moving always means B.
 - `personal` (true) on a request: the answer could identify the car or its keys. It's stored and uploaded like any other, and stays out of the text log, the journal, the candidates' books, and the debug server's output,
   unless someone asks with `SHOW` in front. The app treats service 09 and anything of 21 and 22 that isn't in the catalog the same way.
 - **The private catalog**: `catalog/private/signals.json`, gitignored and optional, has the same format. Its candidates are raw, and what's worked out may be decoded. None is `fast`, and none listens. The build puts it into the APK, and the app
