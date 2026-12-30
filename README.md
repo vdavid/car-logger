@@ -43,7 +43,7 @@ car ── OBD-II adapter ──(Bluetooth)── Android app ──(HTTPS)─�
                                        └── UI in a WebView
 ```
 
-- **Adapter**: an ELM327 clone, V-LINK, which answers in ~135 ms and didn't lose one on its first evening. My first one, `OBDII`, lost most of them on bad days, and the app still copes with that.
+- **Adapter**: an ELM327 clone, V-LINK, which answers in ~135 ms. My first one, `OBDII`, lost most answers on bad days, and the app still copes with that. Uninstall other OBD-II apps first: the connection dropped every few seconds until I did.
 - **[`android/`](android/)** (Kotlin): talks to the adapter, stores every reading in SQLite, and hosts the UI.
 - **[`ui/`](ui/)** (Svelte, three.js): the five screens. Comes with a simulator, so you can work on it without a car.
 - **[`server/`](server/)** (Go, SQLite): optional. Keeps the history, and lets other tools read it.
