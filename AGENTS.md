@@ -44,6 +44,7 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
 - **The app never says "I"**, only "the app" or no subject. (2026-12-28)
 - **The source is public, the app isn't published.** The git history stays as it is. (2026-12-28)
 - **Away from the car, the app shows where it's parked**, the last values, and the last trip. Maps come from OpenStreetMap, and only while someone looks at them: their policy forbids fetching ahead. (2026-12-28)
+- **The phone may read all of the car's data on the NAS**, km and VIN included: it's his own data, on his own NAS and phone. Nothing there has to be hidden from the phone's key. The rule about git stays: this repo is public and holds no real recorded data. (2026-12-30)
 - **No emergency braking alert**: the car warns sooner, and a phone would pull the eyes off the road. (2026-12-28)
 - **Maintenance, the service log, fuelings, and costs live in PersonalCRM.** The app shows a read-only copy, kept for offline, and never edits them. No fueling entry in the app either. (2026-12-28)
 

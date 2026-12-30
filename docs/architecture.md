@@ -82,8 +82,8 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 
 ## Server API
 
-Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local.settings` says. HTTPS only. JSON, UTF-8, `Authorization: Bearer`. Two tokens: `write`, the phone's, can post samples and read `/v1/history`, which has
-only sums; `read` can only read. Each is refused on the other's routes.
+Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local.settings` says. HTTPS only. JSON, UTF-8, `Authorization: Bearer`. Two tokens: `write`, the phone's, can post samples and read `/v1/history`; `read`
+can only read. The phone may read all of the car's data (AGENTS.md), and gets a route once one of its pages needs it. Otherwise each is refused on the other's routes.
 
 - `POST /v1/samples` (write): `{ "device": "<install uuid>", "samples": [...] }`, at most 5,000 and 4 MB unpacked, gzip accepted. All or
   nothing, idempotent on `(device, seq)`. A 200 means every sample in that request is committed,
