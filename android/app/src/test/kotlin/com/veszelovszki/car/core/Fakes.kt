@@ -137,8 +137,6 @@ class FakeElm(
     private val keepsFilters: Boolean = false,
     /** False for an adapter that says `?` to `ATTA`. */
     private val takesTester: Boolean = true,
-    /** The car answers two values of service 01 in one question. Nobody has tried that on the real one before 0.14.0. */
-    private val takesPairs: Boolean = false,
 ) {
     val sent = CopyOnWriteArrayList<Pair<String, String>>()
 
@@ -205,12 +203,6 @@ class FakeElm(
         return frame.take(3).toInt(16) and mask == id and mask
     }
 
-    private fun answer(ecu: String, command: String): String? {
-        if (!command.startsWith("01") || command.length != 6) return car(ecu, command)
-        if (!takesPairs) return null
-        return "41" + (car(ecu, command.take(4)) ?: return null).drop(2) + (car(ecu, "01" + command.drop(4)) ?: return null).drop(2)
-    }
-
     private fun run(text: String) {
         val command = text.trimStart()
         if (command.isEmpty()) return if (isListening) stopListening() else run(last)
@@ -273,7 +265,7 @@ class FakeElm(
                 check(command.take(2) in setOf("01", "02", "03", "06", "07", "09", "0A", "21", "22")) { "not read-only: $command" }
                 val isFalse = davids?.isFalseNoData() == true
                 val ecu = if (subAddress.isEmpty()) header else "$header/$subAddress"
-                val lines = if (isFalse) null else answer(ecu, command)?.let { frames(header, it, subAddress) }
+                val lines = if (isFalse) null else car(ecu, command)?.let { frames(header, it, subAddress) }
                     ?.filter { subAddress.isEmpty() || it.drop(3).startsWith(tester) }
                     ?.filter { if (filter.isEmpty()) it.startsWith("7E") else passes(it) }?.ifEmpty { null }
                     .let { if (sticking == null) it else sticking.print(it, manner) }

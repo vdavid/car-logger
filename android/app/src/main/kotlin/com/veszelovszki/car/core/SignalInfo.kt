@@ -23,7 +23,7 @@ object SignalInfo {
 
     /** Answers about something else than the ECU that gives them. The hybrid ECU looks after the battery. */
     private val commands = mapOf(
-        "7E0 0142" to BATTERY, "7E0 2128" to DASHBOARD, "7E2 0146" to CLIMATE, "7E2 217D" to CLIMATE,
+        "7E0 2128" to DASHBOARD, "7E2 217D" to CLIMATE,
     ) + listOf("015B", "2181", "2187", "218A", "218E", "2192", "2195", "2198", "219B").associate { "7E2 $it" to BATTERY }
 
     /** Whoever tells them. */

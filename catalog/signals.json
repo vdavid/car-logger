@@ -82,20 +82,6 @@
       ]
     },
     {
-      "header": "7E0", "command": "0142", "tier": "slow", "status": "standard",
-      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v at 7E0.",
-      "signals": [
-        { "key": "battery_12v", "name": "12 V battery", "unit": "V", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1000, "add": 0, "min": 5, "max": 17 }
-      ]
-    },
-    {
-      "header": "7E2", "command": "0146", "tier": "slow", "status": "standard",
-      "source": "SAE J1979. The hybrid ECU answers it: OBDb lists 0146 under 7E2 for the 2012, 2014, and 2015 Prius v, and lists 7E2 0146 directly for the 2012, 2014, and 2015 Prius.",
-      "signals": [
-        { "key": "outside_c", "name": "Outside temperature", "unit": "°C", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 60 }
-      ]
-    },
-    {
       "header": "7E0", "command": "0131", "tier": "slow", "status": "standard",
       "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v and the 2015 and 2018 Auris hybrid. The fallback distance if the car has no odometer request: it counts km since fault codes were last cleared, and stops at 65,535.",
       "signals": [
@@ -246,13 +232,6 @@
       ]
     },
     {
-      "header": "7E0", "command": "0140", "tier": "once", "status": "candidate",
-      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
-      "signals": [
-        { "key": "raw_7e0_0140", "name": "Which of the standard values 41 to 60 this ECU has", "raw": true }
-      ]
-    },
-    {
       "header": "7E0", "command": "0160", "tier": "once", "status": "candidate",
       "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
       "signals": [
@@ -278,13 +257,6 @@
       "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
       "signals": [
         { "key": "raw_7e2_0120", "name": "Which of the standard values 21 to 40 this ECU has", "raw": true }
-      ]
-    },
-    {
-      "header": "7E2", "command": "0140", "tier": "once", "status": "candidate",
-      "source": "SAE J1979. One bit per value, the first one on top. The last bit says whether the next list exists.",
-      "signals": [
-        { "key": "raw_7e2_0140", "name": "Which of the standard values 41 to 60 this ECU has", "raw": true }
       ]
     },
     {
@@ -424,55 +396,6 @@
       ]
     },
     {
-      "header": "7E0", "command": "0143", "tier": "once", "status": "candidate",
-      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v and the 2018 Auris hybrid.",
-      "signals": [
-        { "key": "load_absolute_pct", "name": "Absolute engine load", "unit": "%", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 25700 }
-      ]
-    },
-    {
-      "header": "7E0", "command": "0144", "tier": "once", "status": "candidate",
-      "source": "SAE J1979. OBDb has it recorded on the 2012 and 2014 Prius v and the 2015 and 2018 Auris hybrid.",
-      "signals": [
-        { "key": "lambda_commanded", "name": "Air-fuel ratio, commanded", "unit": "", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 2, "div": 65536, "add": 0, "min": 0, "max": 2 }
-      ]
-    },
-    {
-      "header": "7E0", "command": "0145", "tier": "once", "status": "candidate",
-      "source": "SAE J1979.",
-      "signals": [
-        { "key": "throttle_relative_pct", "name": "Throttle, relative", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
-      ]
-    },
-    {
-      "header": "7E0", "command": "0147", "tier": "once", "status": "candidate",
-      "source": "SAE J1979. OBDb has it recorded on the 2014 Prius v.",
-      "signals": [
-        { "key": "throttle_b_pct", "name": "Throttle, second sensor", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
-      ]
-    },
-    {
-      "header": "7E0", "command": "0149", "tier": "once", "status": "candidate",
-      "source": "SAE J1979.",
-      "signals": [
-        { "key": "accelerator_d_pct", "name": "Accelerator, first sensor", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
-      ]
-    },
-    {
-      "header": "7E0", "command": "014A", "tier": "once", "status": "candidate",
-      "source": "SAE J1979.",
-      "signals": [
-        { "key": "accelerator_e_pct", "name": "Accelerator, second sensor", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
-      ]
-    },
-    {
-      "header": "7E0", "command": "014C", "tier": "once", "status": "candidate",
-      "source": "SAE J1979.",
-      "signals": [
-        { "key": "throttle_commanded_pct", "name": "Throttle, commanded", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 100, "div": 255, "add": 0, "min": 0, "max": 100 }
-      ]
-    },
-    {
       "header": "7E0", "command": "0155", "tier": "once", "status": "candidate",
       "source": "SAE J1979.",
       "signals": [
@@ -557,27 +480,6 @@
       ]
     },
     {
-      "header": "7E0", "command": "0141", "tier": "once", "status": "candidate",
-      "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v. Four bytes, laid out as in 0101.",
-      "signals": [
-        { "key": "raw_7e0_0141", "name": "Which self-tests ran in this driving cycle", "raw": true }
-      ]
-    },
-    {
-      "header": "7E0", "command": "014D", "tier": "once", "status": "candidate",
-      "source": "SAE J1979.",
-      "signals": [
-        { "key": "mil_on_min", "name": "Engine time with the check engine light on", "unit": "min", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 }
-      ]
-    },
-    {
-      "header": "7E0", "command": "014E", "tier": "once", "status": "candidate",
-      "source": "SAE J1979.",
-      "signals": [
-        { "key": "since_codes_cleared_min", "name": "Engine time since codes were cleared", "unit": "min", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 }
-      ]
-    },
-    {
       "header": "7E0", "command": "0151", "tier": "once", "status": "candidate",
       "source": "SAE J1979. 1 is gasoline, 17 a gasoline hybrid.",
       "signals": [
@@ -624,13 +526,6 @@
       "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
       "signals": [
         { "key": "raw_7e0_0620", "name": "Which self-tests 21 to 40 the engine has", "raw": true }
-      ]
-    },
-    {
-      "header": "7E0", "command": "0640", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
-      "signals": [
-        { "key": "raw_7e0_0640", "name": "Which self-tests 41 to 60 the engine has", "raw": true }
       ]
     },
     {
@@ -767,20 +662,6 @@
       "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
       "signals": [
         { "key": "raw_7e0_063d", "name": "Self-test: Fuel vapor purge flow", "raw": true }
-      ]
-    },
-    {
-      "header": "7E0", "command": "0641", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
-      "signals": [
-        { "key": "raw_7e0_0641", "name": "Self-test: Heater of the air-fuel sensor", "raw": true }
-      ]
-    },
-    {
-      "header": "7E0", "command": "0642", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
-      "signals": [
-        { "key": "raw_7e0_0642", "name": "Self-test: Heater of the oxygen sensor", "raw": true }
       ]
     },
     {

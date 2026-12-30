@@ -37,7 +37,6 @@ class SignalInfoTest {
         fun group(header: String, command: String, subAddress: String? = null) = SignalInfo.group(Ask.Query(header, command, subAddress))
         assertEquals("Hybrid system", group("7E2", "2161"))
         assertEquals("Battery", group("7E2", "2192"))
-        assertEquals("Climate", group("7E2", "0146"))
         assertEquals("Body and lights", group("750", "2113", "40"))
         assertEquals("Body and lights", SignalInfo.group(Ask.Listen("620")))
         assertEquals("Other", group("7D2", "2101"))

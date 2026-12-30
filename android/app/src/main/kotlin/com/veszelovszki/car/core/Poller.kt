@@ -3,7 +3,6 @@ package com.veszelovszki.car.core
 import com.veszelovszki.car.elm.CommandRefused
 import com.veszelovszki.car.elm.ElmReply
 import com.veszelovszki.car.elm.ElmSession
-import com.veszelovszki.car.elm.SpeedAndRpm
 import java.io.IOException
 
 /** What the poller hears, on its own thread. `ts` is wall clock. */
@@ -30,7 +29,7 @@ interface PollerEvents {
  * Asks the car for everything in the catalog over one adapter session. The adapter answers about three questions a second, so somebody has to wait, and
  * the order says who:
  *
- * 1. Speed goes first whenever it's due: its answers say that the adapter is fine. It brings the rpm along if the car answers both at once ([SpeedAndRpm]).
+ * 1. Speed goes first whenever it's due: its answers say that the adapter is fine.
  * 2. [steady]: what the open screen shows ([showing]), each as fresh as the page wants it, and the fast and quick ones, which the trips live on.
  * 3. The rest of what's known to work. It may go ahead of 2 for a share of the time ([background]), so a busy screen never dries it up.
  * 4. Candidates, however many there are, get a small share of the time ([spare]), and only right after a good speed answer.
@@ -71,6 +70,12 @@ class Poller(
          * question's just as well, for good: it takes another question to settle that.
          */
         var heardAt: Long? = null
+
+        /** Questions in a row that brought no value, whatever the reason: refused, silent, or nonsense. */
+        var fruitless = 0
+
+        /** The adapter loses one or two now and then. This many are no luck, so nothing waits for this request any more. */
+        val isFailing get() = seemsUnsupported || fruitless >= FRUITLESS
 
         /** The car knows this request, so a `NO DATA` is the adapter's fault. */
         var hasAnswered = false
@@ -133,14 +138,6 @@ class Poller(
      */
     private val airFlow = untried.find { request -> request.signals.any { it.key == "maf_g_s" } }
     private val engineLoad = everyday.find { request -> request.signals.any { it.key == "engine_load_pct" } }
-    private val rpmRequest = everyday.find { it.ask == RPM }
-
-    /** Whether the car answers speed and rpm in one question. Null until it was tried on this connection. */
-    private var pairs: Boolean? = null
-    private var pairFailures = 0
-
-    /** The rpm that came along with the last speed. */
-    private var rpmReply: ElmReply? = null
     private var rpm = 0.0
     private var toldAirFlow: Boolean? = null
 
@@ -434,7 +431,7 @@ class Poller(
         if ((steady + listOfNotNull(rest)).all { waited(it, now) < OVERDUE }) carefully(now)?.let { return it }
         val due = steady.map { it to waited(it, now) }.filter { it.second >= 1 }
         // When it gets tight, what's nearest to too old goes first. Otherwise, another question to the same ECU saves setting its header, so that goes ahead of one that waited a little longer.
-        val next = (if (room(now) < TIGHT_MS) due.map { it.first }.filter { !schedules.getValue(it).seemsUnsupported }.minByOrNull { deadline(it, now) } else null)
+        val next = (if (room(now) < TIGHT_MS) due.map { it.first }.filter { !schedules.getValue(it).isFailing }.minByOrNull { deadline(it, now) } else null)
             ?: due.maxByOrNull { (request, waited) -> waited + if (ecu(request) == lastEcu) SAME_ECU else 0.0 }?.first
         if (rest == null) return next ?: fast.filter { now - (schedules.getValue(it).lastRun ?: 0) >= it.tier.intervalMs }.minByOrNull { schedules.getValue(it).lastRun ?: 0 }
         val mayGo = (next == null || background.isOpen) && schedules.getValue(rest).usualMs <= room(now)
@@ -458,7 +455,7 @@ class Poller(
 
     /** On the open screen, and it works. What doesn't answer goes on at its usual, slower pace. */
     private fun isShown(request: Request) =
-        request in shown && !schedules.getValue(request).seemsUnsupported && (!request.isCandidate || isProven(request) && mayAsk(request))
+        request in shown && !schedules.getValue(request).isFailing && (!request.isCandidate || isProven(request) && mayAsk(request))
 
     private fun steady(): List<Request> =
         everyday().filter { (tierOf(it) <= Tier.quick || isShown(it) || it == airFlow) && mayGoOut(it) } +
@@ -489,13 +486,13 @@ class Poller(
     private fun room(now: Long): Long {
         var asking = 0.0
         return (steady() + catalog.speed)
-            .filter { !(it == rpmRequest && pairs == true) && !schedules.getValue(it).seemsUnsupported }
+            .filter { !schedules.getValue(it).isFailing }
             .map { deadline(it, now) to schedules.getValue(it).usualMs }
             .sortedBy { it.first }
-            .minOf { (deadline, usualMs) ->
+            .minOfOrNull { (deadline, usualMs) ->
                 asking += usualMs
-                (deadline - asking).toLong()
-            } - now - SPARE_MS
+                (deadline - asking).toLong() - now - SPARE_MS
+            } ?: MOST_COST_MS
     }
 
     /**
@@ -660,19 +657,25 @@ class Poller(
                 is Ask.Query -> if (requests.size == 1) query(requests.first(), ask) else {
                     unproven += requests.filter { it.isCandidate }
                     val replies = mutableListOf<ElmReply>()
+                    val times = mutableListOf<Long>() // When each came.
+                    val take = { reply: ElmReply ->
+                        replies += reply
+                        times += clock.wall()
+                    }
                     try {
                         val questions = requests.map { it.ask as Ask.Query }
-                        if (ask.subAddress != null) session.requestBehind750(questions.map { it.subAddress!! to it.command }) { replies += it }
-                        else session.requestFiltered(ask.header, questions.map { it.command }) { replies += it }
+                        if (ask.subAddress != null) session.requestBehind750(questions.map { it.subAddress!! to it.command }, take)
+                        else session.requestFiltered(ask.header, questions.map { it.command }, take)
                     } finally {
                         asked = replies.size
-                        requests.zip(replies) { request, reply ->
-                            remember(request, request.ask as Ask.Query, reply, wall)
+                        for ((i, reply) in replies.withIndex()) {
+                            val request = requests[i]
+                            // It went out when the one before it was done.
+                            remember(request, request.ask as Ask.Query, reply, times.getOrElse(i - 1) { wall })
                             if (isKnown(request)) known(request.ask, reply)
                         }
                         takeLate()
-                        val ts = clock.wall()
-                        requests.zip(replies) { request, reply -> answered(request, request.ask as Ask.Query, reply, ts) }
+                        for ((i, reply) in replies.withIndex()) answered(requests[i], requests[i].ask as Ask.Query, reply, times[i])
                     }
                 }
                 is Ask.Listen -> listen(requests.first(), ask, schedules.getValue(requests.first()))
@@ -736,43 +739,7 @@ class Poller(
             reply = send(request, ask, isKnown)
             if (cure != null) tuner.cured(cure, !isMissed(ask, reply))
         }
-        val ts = clock.wall()
-        val along = rpmReply.also { rpmReply = null }
-        answered(request, ask, reply, ts)
-        if (along != null && rpmRequest != null) {
-            schedules.getValue(rpmRequest).lastRun = schedules.getValue(request).lastRun
-            answered(rpmRequest, RPM, along, ts)
-        }
-    }
-
-    /**
-     * With the rpm in the same question, once both have answered on their own. If the car or the adapter doesn't take that, the speed goes out alone, at once, and after
-     * the second time for good. Once it worked, silence is like any other silence.
-     */
-    private fun sendSpeed(ask: Ask.Query, onSecond: () -> Unit): ElmReply {
-        rpmReply = null
-        // An adapter that's deaf right now says nothing about it.
-        val isKnownToWork = pairs == true || clock.mono() - lostAt >= PAIR_AFTER_MS
-        val mayPair = pairs != false && isKnownToWork && live && isUntouched && !session.talk.isBare && session.mayAsk(SpeedAndRpm.COMMAND) &&
-            rpmRequest != null && schedules.getValue(rpmRequest).hasAnswered && schedules.getValue(catalog.speed).hasAnswered
-        if (!mayPair) return send(ask)
-        val reply = session.request(SpeedAndRpm.HEADER, SpeedAndRpm.COMMAND)
-        val both = SpeedAndRpm.split(reply.lines)
-        if (both != null) {
-            if (pairs == null) events.log("The car answers speed and rpm in one question")
-            pairs = true
-            pairFailures = 0
-            val (speed, rpm) = both
-            if (reply.maybeOf == null) rpmReply = reply.copy(lines = listOf(rpm), shownLines = listOf(rpm))
-            return reply.copy(lines = listOf(speed), shownLines = listOf(speed))
-        }
-        if (reply.timedOut || ++pairFailures >= 2 && !(pairs == true && isMissed(ask, reply))) {
-            if (pairs != false) events.log("Speed and rpm don't work in one question, so they go out one by one")
-            pairs = false
-        }
-        if (reply.timedOut || pairs == true && isMissed(ask, reply)) return reply
-        onSecond()
-        return send(ask)
+        answered(request, ask, reply, clock.wall())
     }
 
     /** Whoever sets something up by hand wants to see what it does. */
@@ -781,17 +748,13 @@ class Poller(
     private fun isMissed(ask: Ask.Query, reply: ElmReply) = !reply.timedOut && Decoder.answer(ask, reply.lines) == Answer.Silence
 
     private fun send(request: Request, ask: Ask.Query, isKnown: Boolean): ElmReply {
-        var ts = clock.wall()
+        val ts = clock.wall()
         val start = clock.mono()
-        var askedAt = start
         if (request.isSpeed) zero = null
-        val reply = if (!request.isSpeed) send(ask) else sendSpeed(ask) {
-            ts = clock.wall()
-            askedAt = clock.mono()
-        }
+        val reply = send(ask)
         if (request.isSpeed && reply.maybeOf == null) {
             val isZero = (Decoder.answer(ask, reply.lines) as? Answer.Data)?.bytes?.all { it.toInt() == 0 } == true
-            if (isZero) zero = Zero(askedAt, session.movingReplies)
+            if (isZero) zero = Zero(start, session.movingReplies)
         }
         remember(request, ask, reply, ts)
         takeLate()
@@ -831,14 +794,14 @@ class Poller(
             // Someone else's, over the debug server.
             val question = waiting.remove(late.question) ?: continue
             val request = question.request
-            val both = if (request.isSpeed) SpeedAndRpm.split(late.lines) else null
-            val data = Decoder.answer(question.ask, both?.let { listOf(it.first) } ?: late.lines) as? Answer.Data ?: continue
+            val data = Decoder.answer(question.ask, late.lines) as? Answer.Data ?: continue
             heard(now, isInTime = false)
             if (isKnown(request)) tuner.late()
             if (request.isSpeed) speedAnswered(true)
             if (request.isPersonal) record(request, Outcome.ANSWERED, ElmReply.HIDDEN) else record(request, Outcome.ANSWERED, late.lines.joinToString(" "))
             val schedule = schedules.getValue(request)
             schedule.failures = 0
+            schedule.fruitless = 0
             schedule.hasAnswered = true
             schedule.heardAt = clock.mono()
             if (request in FaultCodes.requests) faults(now, request, data)
@@ -850,7 +813,8 @@ class Poller(
         }
     }
 
-    private fun isKnown(request: Request) = !request.isCandidate && schedules.getValue(request).hasAnswered
+    /** One that keeps failing while the speed answers says nothing about the adapter any more. Otherwise [Tuner] would look for another way to talk to it. */
+    private fun isKnown(request: Request) = !request.isCandidate && schedules.getValue(request).let { it.hasAnswered && !it.isFailing }
 
     private fun took(request: Request, data: Answer.Data, ts: Long) {
         schedules.getValue(request).readAt = ts
@@ -873,6 +837,8 @@ class Poller(
 
     private fun answered(request: Request, ask: Ask.Query, reply: ElmReply, ts: Long) {
         val schedule = schedules.getValue(request)
+        // While the speed is missing too, it's the adapter.
+        if (speedMisses == 0) schedule.fruitless++
         val raw = reply.shownLines.joinToString(" ") // For the books and the log, not for the readings.
         if (reply.timedOut) {
             events.log("$request timed out")
@@ -893,6 +859,7 @@ class Poller(
         when (answer) {
             is Answer.Data -> {
                 schedule.failures = 0
+                schedule.fruitless = 0
                 schedule.hasAnswered = true
                 schedule.heardAt = clock.mono()
                 record(request, Outcome.ANSWERED, raw)
@@ -974,6 +941,7 @@ class Poller(
             faultCodes = FaultCodes()
             for ((request, schedule) in schedules) {
                 schedule.failures = 0
+                schedule.fruitless = 0
                 if (!request.isSpeed) schedule.lastRun = null
                 schedule.heardAt = null
             }
@@ -1000,12 +968,11 @@ class Poller(
     }
 
     private companion object {
-        val RPM = Ask.Query("7E0", "010C")
+        const val FRUITLESS = 4
         const val FAULT_CODES = "fault_codes"
         const val FAULT_CODES_EVERY_MS = 600_000L
         const val FAULT_CODES_RETRY_MS = 60_000L
         const val RELIABLE_AFTER_MS = 60_000L
-        const val PAIR_AFTER_MS = 10_000L
 
         /** Different questions to one ECU. */
         const val MUTE_AFTER = 3

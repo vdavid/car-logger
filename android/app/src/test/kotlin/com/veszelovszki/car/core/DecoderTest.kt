@@ -158,13 +158,13 @@ class DecoderTest {
             else assertTrue(subAddress in parse(subAddress, "21F0").subAddresses)
         }
         for (bad in listOf("", "4", "c3", "C30", "2A ")) assertThrows(bad, IllegalArgumentException::class.java) { parse(bad, "21F0") }
-        for ((subAddress, command) in listOf("C3" to "22F0AA", "C3" to "0100", "40" to "0104", "2A" to "03")) {
+        for ((subAddress, command) in listOf("C3" to "22A0AA", "C3" to "0100", "40" to "0104", "2A" to "03")) {
             assertThrows("$subAddress $command", IllegalArgumentException::class.java) { parse(subAddress, command) }
         }
-        parse("40", "22F0AA")
+        parse("40", "22A0AA")
     }
 
-    private fun extra(header: String = "\"7D5\"", command: String = "22F0AA", tier: String = "once", status: String = "candidate", signal: String = """"raw": true""") =
+    private fun extra(header: String = "\"7D5\"", command: String = "22A0AA", tier: String = "once", status: String = "candidate", signal: String = """"raw": true""") =
         """{"version": 1, "requests": [{"header": $header, "command": "$command", "tier": "$tier", "status": "$status", "source": "made up",
             "signals": [{"key": "raw_made_up_$command", "name": "Made up", $signal}]}]}""".replace("raw_made_up_$command", "raw_made_up_${command.lowercase()}")
 
@@ -172,11 +172,11 @@ class DecoderTest {
         val public = File("../../catalog/signals.json").readText()
         val both = Catalog.parse(public, extra()).requests
         assertEquals(realCatalog.requests, both.dropLast(1))
-        assertEquals("7D5 22F0AA", both.last().toString())
+        assertEquals("7D5 22A0AA", both.last().toString())
         assertEquals(realCatalog.requests, Catalog.parse(public, extra(header = "\"7E0\"", command = "2128")).requests)
         for (behind in listOf("2A", "C3")) Catalog.parse(public, extra("\"750\", \"sub_address\": \"$behind\"", "21F0"))
         val numbers = """"bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0"""
-        assertEquals("one that's worked out needn't be raw", "raw_made_up_22f0aa", Catalog.parse(public, extra(status = "tried", tier = "quick", signal = numbers)).requests.last().signals.single().key)
+        assertEquals("one that's worked out needn't be raw", "raw_made_up_22a0aa", Catalog.parse(public, extra(status = "tried", tier = "quick", signal = numbers)).requests.last().signals.single().key)
         for (bad in listOf(
             extra(tier = "fast"), extra(command = "04"), extra(command = "3BA700"), extra(signal = numbers),
             extra("\"750\", \"sub_address\": \"C3\""), extra("\"750\", \"sub_address\": \"3C\"", "21F0"),
@@ -188,7 +188,7 @@ class DecoderTest {
         fun split(text: String = "a/b", by: String = "mil", says: String = "off") = extra(status = "tried", signal = """"bit_offset": 0, "bit_length": 8, "signed": false,
             "mul": 1, "div": 1, "add": 0, "map": {"1": "a/b"}, "split": {"text": "$text", "standing": "a", "otherwise": "b", "by": "$by", "says": "$says"}""")
         assertEquals("a", Catalog.parse(public, split()).requests.last().signals.single().split!!.standing)
-        for (bad in listOf(split(text = "a"), split(by = "rpm"), split(by = "nothing"), split(by = "raw_made_up_22f0aa"), split(says = "maybe"))) {
+        for (bad in listOf(split(text = "a"), split(by = "rpm"), split(by = "nothing"), split(by = "raw_made_up_22a0aa"), split(says = "maybe"))) {
             assertThrows(bad, IllegalArgumentException::class.java) { Catalog.parse(public, bad) }
         }
     }

@@ -56,13 +56,18 @@ class ReplayTest {
     private val arrived = mutableMapOf<String, MutableList<Long>>()
     private val live = mutableListOf<Boolean>()
     private var kmh = 0
-    private var takesPairs = true
+    private var trouble: (String) -> Trouble? = { null }
+    private var isSilent: (String) -> Boolean = { false }
+
+    /** By signal, the readings' own times. */
+    private val stamped = mutableMapOf<String, MutableList<Long>>()
     private var splits = Splits(catalog)
     private var isAmbiguous = false
     private lateinit var elm: FakeElm
 
     private fun car(ecu: String, command: String): String? {
         val request = answers["$ecu $command"] ?: return "%02X00".format(command.toInt(16) + 0x40)
+        if (isSilent(command)) return null
         val echo = "%02X".format(command.take(2).toInt(16) + 0x40) + command.drop(2)
         return echo + when {
             command == "010D" -> "%02X".format(kmh)
@@ -88,13 +93,17 @@ class ReplayTest {
     private fun drive(seconds: Long, from: Int, screen: Map<String, Long>, tuner: Tuner = Tuner()) {
         val end = clock.mono() + seconds * 1_000
         arrived.clear()
+        stamped.clear()
         live.clear()
-        elm = FakeElm(clock, ::car, davids = RecordedAdapter(record, from), takesPairs = takesPairs)
+        elm = FakeElm(clock, ::car, davids = RecordedAdapter(record, from), trouble = { trouble(it) })
         val session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 1_000, resyncMs = 1_000, strayMs = 100), catalog.subAddresses, catalog.plain, sleep = clock::sleep)
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) { live += isLive }
             override fun answered(ts: Long) {}
-            override fun readings(ts: Long, tier: Tier, readings: List<Reading>) { for (reading in readings) arrived.getOrPut(reading.key) { mutableListOf() } += clock.mono() }
+            override fun readings(ts: Long, tier: Tier, readings: List<Reading>) { for (reading in readings) {
+                arrived.getOrPut(reading.key) { mutableListOf() } += clock.mono()
+                stamped.getOrPut(reading.key) { mutableListOf() } += ts
+            } }
             override fun log(line: String) { log += line }
         }
         val capture = Capture(CaptureLog(File(folder.root, "captures.jsonl")) { log += it }, clock, { true }, { log += it }, listenMs = 5, isMoving = { kmh > 0 })
@@ -158,11 +167,41 @@ class ReplayTest {
         }
     }
 
-    @Test fun `also if the car doesn't take two values in one question`() {
-        takesPairs = false
-        val keys = SCREENS.getValue("drive")
-        for (kmh in listOf(0, 47)) check("one by one, drive at $kmh km/h", keys, replay(keys, kmh), roomMs = 1_200)
-        assertEquals("tried twice", 2, elm.sent.count { it.second == "010D0C" })
+    @Test fun `each answer of a batch has the time when it came`() {
+        kmh = 47
+        val off = clock.wall() - clock.mono()
+        drive(120, 0, SCREENS.getValue("drive"))
+        val came = elm.asked.zip(elm.sentAt).groupBy({ it.first }, { it.second + off })
+        for ((key, request) in listOf("parking_brake" to "7B0 211F", "steering_deg" to "7B0 2147")) {
+            assertTrue(stamped.getValue(key).size > 10)
+            assertEquals(key, emptyList<Long>(), stamped.getValue(key) - came.getValue(request).toSet())
+        }
+        val apart = stamped.getValue("steering_deg").count { it in stamped.getValue("parking_brake") }
+        assertEquals("both in one batch, and never at the same time", 0, apart)
+    }
+
+    /** One that never makes sense, or that fell silent, isn't on the screen anyway. It must not keep time free for itself. */
+    @Test fun `a shown value that fails doesn't stall the others`() {
+        val keys = SCREENS.getValue("energy")
+        kmh = 47
+        for ((what, fails) in mapOf<String, (Int) -> Unit>(
+            "always broken" to { trouble = { if (it == "015B") Trouble.CUT_SHORT else null } },
+            "silent after one answer" to { var answers = 1; isSilent = { it == "015B" && answers-- <= 0 } },
+        )) {
+            trouble = { null }
+            isSilent = { false }
+            fails(0)
+            val start = clock.mono()
+            drive(300, 0, keys)
+            assertEquals("$log", listOf(false, true), live)
+            val ages = (keys - "hv_soc_pct").filterKeys { it in arrived }.mapValues { (key, _) -> ages(arrived.getValue(key), start + 30_000, start + 295_000) }
+            check("energy, charge $what", keys, ages, roomMs = 1_200)
+            val rest = ages(arrived["raw_7e2_2181"].orEmpty(), start + 60_000, start + 295_000)
+            assertTrue("$what, the background goes on: $rest", rest.worst < 45_000)
+            val tried = elm.asked.toSet().count { asked -> answers[asked]?.isCandidate == true }
+            assertTrue("$what, candidates go on: $tried", tried >= 15)
+            assertTrue("$what, and it's asked again now and then", elm.asked.count { it == "7E2 015B" } in 4..60)
+        }
     }
 
     /** A standing car's gear takes two questions, once the second one has proved itself on the road (`Splits`). */
@@ -183,7 +222,7 @@ class ReplayTest {
 
     /** The battery's history keeps one answer a minute, and only of the newest drives. The rest is what the trips and the fuel are counted from. */
     @Test fun `what the trips and the history live on goes on behind every screen`() {
-        val needs = mapOf("speed_kmh" to 3, "rpm" to 5, "hv_current_a" to 8, "hv_soc_pct" to 90, "coolant_c" to 40, "maf_g_s" to 30, "raw_7e2_2181" to 90, "outside_c" to 180)
+        val needs = mapOf("speed_kmh" to 3, "rpm" to 7, "hv_current_a" to 8, "hv_soc_pct" to 90, "coolant_c" to 40, "maf_g_s" to 30, "raw_7e2_2181" to 90)
         for ((screen, keys) in SCREENS) {
             kmh = 47
             val start = clock.mono()

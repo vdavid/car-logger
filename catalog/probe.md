@@ -18,12 +18,11 @@ the service. `7F2112` and `7F2111` mean the ECU doesn't have it. `NO DATA` means
 
 Each answer is four bytes. The first bit is the next PID, and the last bit says the next mask exists. Skip a mask the previous one doesn't announce.
 
-1. `ATSH7E0`: `0100`, `0120`, `0140`, `0160`, `0180`, `01A0`.
+1. `ATSH7E0`: `0100`, `0120`, `0160`, `0180`, `01A0`.
    - `0100`: 04 is 0x10 and 05 is 0x08 in byte 0; 0C is 0x10 and 0D is 0x08 in byte 1.
    - `0120`: 31 is 0x80 in byte 2.
-   - `0140`: 42 is 0x40 in byte 0.
    - `01A0`: **A6, the standard odometer, is 0x04 in byte 0.** Most likely missing.
-2. `ATSH7E2`: `0100`, `0120`, `0140`. 46 is 0x04 in byte 0, and 5B is 0x20 in byte 3.
+2. `ATSH7E2`: `0100`, `0120`. ❌ Not `0140`: one lost character makes it clear fault codes.
 3. `2100`, `2120`, `2140`, `2160`, `2180` to `7E0` and then `7E2`. Toyota seems to use the same mask layout here. If so, 28 is 0x01 in byte 0 of the `2120` answer from `7E0`.
 
 ## 3. Odometer
@@ -43,9 +42,7 @@ Write down the dashboard's total km first (ODO, not trip A or B).
 - `010C`: `7E804410C0000` with the engine off, about 1,000 to 1,300 rpm (`0FA0` to `1450`) when it runs.
 - `0104`: 0 with the engine off.
 - `0105`: coolant, raw minus 40. Close to the outside temperature after a night's rest, 80 to 95 °C when warm.
-- `0142`: raw / 1000, within 0.3 V of `ATRV`.
 - `0101`: first byte `00` with no check engine light. 0x80 is the light, the rest is the number of codes.
-- `ATSH7E2`, `0146`: raw minus 40, within 3 °C of the dashboard.
 - `015B`: raw * 100 / 255, usually 40 to 80. The bars on the energy screen should agree.
 
 ## 5. Toyota values

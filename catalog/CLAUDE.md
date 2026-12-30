@@ -3,6 +3,8 @@
 `signals.json` says what to ask the car and how to read the answer. The format is in [docs/architecture.md](../docs/architecture.md), "Catalog".
 [probe.md](probe.md) is the checklist for trying it on the parked car.
 
+- ❌ **No `014x`, `024x`, `064x`, or `094x`, and no two values in one question**: one lost character could make them clear fault codes, or ask for a session (`couldTurnInto`, `CommandGate` says how). That took out `0142` (12 V) and `0146` (outside temperature), which this car
+  answered. Leads for both from requests that pass: 7E2 `2181` (its ninth word is the 12 V system, about 0.2 V lower) and 7E2 `2101` (see "Faster polling later"). Neither is compared yet.
 - After any edit, from `catalog/`: `go run ./validate` and `go test ./...` (Go 1.27.5: `mise x go@1.27.5 -- go …`).
 - `validate/catalog.go` `Decode` is the reference decoder, and its golden tests are what the Kotlin one should match. Every signal needs a golden decode.
 - A new service 01 PID also needs its answer length in `standardLengths`. It starts as a `candidate`, and becomes `standard` once this car answered.
@@ -38,7 +40,7 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 - 7E0 `01A0`: NO DATA, so there's no `01A6`. `0131` answers.
 - 7E2 `2192` answers with 8 blocks of about 25.7 V: the lithium pack, as expected.
 - 7E2 `218A` answers, about +2 A with the engine off. Positive is discharging: on a real drive, the charge went up while the current showed charging.
-- 7E2 `015B`, `0146`, and `2101` answer.
+- 7E2 `015B` and `2101` answer, and so did `0146`, which the gate refuses now.
 - **7C0 `2129` (fuel): NO DATA**, by hand and at three stops. The app asked once per stop of about a minute, and three false `NO DATA` in a row
   are very unlikely. The likely reason is the adapter: an ELM327 may only listen to 7E8 to 7EF by itself, and this answer comes from 7C8. The app now
   sets the filter for every ECU outside that range, 7B0 and 7C4 included. If it's still silent, look for another source.

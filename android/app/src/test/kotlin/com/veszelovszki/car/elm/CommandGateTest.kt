@@ -12,7 +12,7 @@ class CommandGateTest {
         assertTrue("should refuse '$raw'", CommandGate.check(raw) is GateResult.Refused)
 
     @Test fun `allows read-only services`() =
-        listOf("0100", "020C00", "03", "0600", "06A2", "07", "0902", "0A", "2101", "22F190").forEach { allowed(it) }
+        listOf("0100", "020C00", "03", "0600", "06A2", "07", "0902", "0A", "2101", "22A190").forEach { allowed(it) }
 
     @Test fun `refuses every other service, with and without data`() {
         val readOnly = setOf(0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0A, 0x21, 0x22)
@@ -25,8 +25,36 @@ class CommandGateTest {
     }
 
     @Test fun `service 06 reads one self-test at a time, and none that looks like a service that changes something`() {
-        for (test in (0..0xFF) - setOf(0x04, 0x08)) allowed("06%02X".format(test))
+        // 40 to 4F: without the 6 it'd be `04x`, service 04 and a count.
+        for (test in (0..0xFF) - setOf(0x04, 0x08) - (0x40..0x4F)) allowed("06%02X".format(test))
+        for (test in 0x40..0x4F) refused("06%02X".format(test))
         listOf("06", "0604", "0608", "06 04", "060100", "0601A2", "06A2040000").forEach(::refused)
+    }
+
+    /** As an ELM327 reads it: with an odd number of digits, the last one says how many answers to wait for. */
+    private fun sentAs(text: String) = text.dropLast(text.length % 2)
+
+    @Test fun `no request that's allowed changes anything if any one character gets lost or doubled`() {
+        /** Whether nothing's missing in it: 04 stands alone, and so may 37. The others need at least a parameter. */
+        fun changesSomething(bytes: String) = when (bytes.take(2)) {
+            "04", "37" -> true
+            "08", "10", "11", "14", "27", "28", "2E", "2F", "30", "31", "34", "35", "36", "3B", "3D", "85" -> bytes.length >= 4
+            else -> false
+        }
+        var checked = 0
+        for (service in listOf("01", "02", "06", "09", "21", "22")) for (rest in 0..0xFFFF) for (hex in listOf(service + "%02X".format(rest and 0xFF), service + "%04X".format(rest))) {
+            if (CommandGate.check(hex) !is GateResult.Allowed) continue
+            checked++
+            for (i in hex.indices) for (odd in listOf(hex.removeRange(i, i + 1), hex.take(i + 1) + hex.drop(i))) {
+                assertTrue("$hex could become $odd", !changesSomething(sentAs(odd)))
+            }
+        }
+        assertTrue("$checked", checked > 100_000)
+    }
+
+    @Test fun `refuses what one lost character makes dangerous`() {
+        listOf("010D0C", "0142", "0146", "0640", "0240", "0942", "22F190", "21043B0").forEach(::refused)
+        listOf("010D", "010C", "0104", "0131", "2141", "218A", "2104", "03", "07", "22A190").forEach { allowed(it) }
     }
 
     @Test fun `normalizes spacing and case`() {
@@ -144,5 +172,5 @@ class CommandGateTest {
     }
 
     @Test fun `three bytes are the most that any request has`() =
-        listOf("010C0D05", "21010203", "22F190F1", "0201000000", "09020304050607").forEach(::refused)
+        listOf("010C0D05", "21010203", "22A190F1", "0201000000", "09020304050607").forEach(::refused)
 }

@@ -172,6 +172,9 @@ func Validate(c *Catalog) []string {
 		if !commandPattern.MatchString(r.Command) {
 			report(where, "command isn't an allowed read-only request")
 		}
+		if dangerous := couldTurnInto(r.Command); dangerous != "" {
+			report(where, "with one character lost or doubled, it could be %s, which changes something", dangerous)
+		}
 		if requests[where] {
 			report(where, "request appears twice")
 		}
@@ -233,6 +236,29 @@ func Validate(c *Catalog) []string {
 		report("catalog", "%d fast requests, at most %d keep up with the adapter", fast, maxFastRequests)
 	}
 	return problems
+}
+
+// Services that change something, and how many bytes the shortest whole request of each may have. The same as in the app's CommandGate.
+var changing = map[string]int{
+	"04": 1, "08": 2, "10": 2, "11": 2, "14": 2, "27": 2, "28": 2, "2E": 2, "2F": 2, "30": 2, "31": 2, "34": 2, "35": 2, "36": 2, "37": 1, "3B": 2,
+	"3D": 2, "85": 2,
+}
+
+// couldTurnInto returns what an adapter would send in place of command with one character lost or doubled, if that changes something. It takes the last of
+// an odd number of digits as a count of answers.
+func couldTurnInto(command string) string {
+	for i := range command {
+		for _, odd := range []string{command[:i] + command[i+1:], command[:i+1] + command[i:]} {
+			sent := odd[:len(odd)/2*2]
+			if len(sent) < 2 {
+				continue
+			}
+			if least, ok := changing[sent[:2]]; ok && len(sent)/2 >= least {
+				return sent
+			}
+		}
+	}
+	return ""
 }
 
 func signalProblems(r Request, s Signal) []string {

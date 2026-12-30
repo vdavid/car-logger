@@ -40,14 +40,14 @@
 	"energy": {
 		"speed_kmh": 3,
 		"gear": 3,
-		"coolant_c": 3,
+		"coolant_c": 5,
 		"rpm": 3,
 		"hv_current_a": 3,
 		"hv_soc_pct": 3,
-		"mg1_c": 3,
-		"mg2_c": 3,
-		"inverter_c": 3,
-		"hv_battery_c": 3,
+		"mg1_c": 5,
+		"mg2_c": 5,
+		"inverter_c": 5,
+		"hv_battery_c": 5,
 		"fuel_pct": 20
 	},
 	"trips": {},
@@ -70,12 +70,12 @@
 		"parking_brake": 10,
 		"steering_deg": 10,
 		"odometer_km": 10,
-		"cabin_c": 3,
-		"set_c": 3,
-		"ac_fan_level": 3,
-		"ac_w": 3,
-		"seat_heat_fl_c": 3,
-		"seat_heat_fr_c": 3
+		"cabin_c": 5,
+		"set_c": 5,
+		"ac_fan_level": 5,
+		"ac_w": 5,
+		"seat_heat_fl_c": 5,
+		"seat_heat_fr_c": 5
 	},
 	"blocks": {
 		"speed_kmh": 3,

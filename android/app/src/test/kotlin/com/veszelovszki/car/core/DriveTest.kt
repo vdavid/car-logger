@@ -324,6 +324,7 @@ class DriveTest {
             assertEquals("seed $seed: $log", listOf(false, true), live)
             assertTrue("speed ${asked("010D")}", asked("010D") >= 550)
             assertTrue("odometer", stored.any { it.second == "odometer_km" })
+            assertTrue("seed $seed, coolant ${asked("0105")}", asked("0105") >= 25)
             coolant += asked("0105")
             assertTrue("refused, so rarer", asked("2129") in 3..7)
             store.close()

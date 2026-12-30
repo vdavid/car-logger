@@ -51,9 +51,6 @@ func TestGoldenDecodes(t *testing.T) {
 		{key: "fuel_trim_short_pct", answer: "41 06 7A", num: -4.6875}, // 122
 		{key: "fuel_trim_long_pct", answer: "41 07 8C", num: 9.375},    // 140
 		{key: "coolant_c", answer: "41 05 66", num: 62},                // 102 - 40
-		{key: "outside_c", answer: "41 46 1E", num: -10},               // 30 - 40
-		{key: "outside_c", answer: "41 46 00", num: -40, dropped: "out of range"},
-		{key: "battery_12v", answer: "41 42 39 D4", num: 14.804}, // 14804 / 1000
 		{key: "since_codes_cleared_km", answer: "41 31 07 01", num: 1793},
 		{key: "mil", answer: "41 01 00 07 E5 00", text: "off"},
 		{key: "mil", answer: "41 01 82 07 E5 00", text: "on"}, // 1000 0010: light on, two codes
@@ -147,25 +144,16 @@ func TestGoldenDecodes(t *testing.T) {
 		{key: "evap_pressure_pa", answer: "41 32 FF 38", num: -50},           // -200 / 4
 		{key: "catalyst_b1s1_c", answer: "41 3C 11 94", num: 410},            // 4500 / 10 - 40
 		{key: "catalyst_b1s2_c", answer: "41 3E 0F A0", num: 360},            // 4000 / 10 - 40
-		{key: "load_absolute_pct", answer: "41 43 00 80", num: 50.196078},    // 128 * 100 / 255
-		{key: "lambda_commanded", answer: "41 44 80 00", num: 1},
-		{key: "throttle_relative_pct", answer: "41 45 19", num: 9.803922},   // 25 * 100 / 255
-		{key: "throttle_b_pct", answer: "41 47 7F", num: 49.803922},         // 127 * 100 / 255
-		{key: "accelerator_d_pct", answer: "41 49 28", num: 15.686275},      // 40 * 100 / 255
-		{key: "accelerator_e_pct", answer: "41 4A 50", num: 31.372549},      // 80 * 100 / 255
-		{key: "throttle_commanded_pct", answer: "41 4C 2A", num: 16.470588}, // 42 * 100 / 255
-		{key: "o2_b1s2_trim_short_pct", answer: "41 55 84", num: 3.125},     // 132 * 100 / 128 - 100
-		{key: "o2_b1s2_trim_long_pct", answer: "41 56 7E", num: -1.5625},    // 126 * 100 / 128 - 100
-		{key: "accelerator_relative_pct", answer: "41 5A 00", num: 0},       // foot off is a value
-		{key: "oil_c", answer: "41 5C 78", num: 80},                         // 120 - 40
-		{key: "torque_demand_pct", answer: "41 61 7D", num: 0},              // 125 - 125
-		{key: "torque_actual_pct", answer: "41 62 AF", num: 50},             // 175 - 125
+		{key: "o2_b1s2_trim_short_pct", answer: "41 55 84", num: 3.125},      // 132 * 100 / 128 - 100
+		{key: "o2_b1s2_trim_long_pct", answer: "41 56 7E", num: -1.5625},     // 126 * 100 / 128 - 100
+		{key: "accelerator_relative_pct", answer: "41 5A 00", num: 0},        // foot off is a value
+		{key: "oil_c", answer: "41 5C 78", num: 80},                          // 120 - 40
+		{key: "torque_demand_pct", answer: "41 61 7D", num: 0},               // 125 - 125
+		{key: "torque_actual_pct", answer: "41 62 AF", num: 50},              // 175 - 125
 		{key: "obd_standard", answer: "41 1C 06", num: 6},
 		{key: "mil_on_km", answer: "41 21 00 00", num: 0},
 		{key: "warmups_since_cleared", answer: "41 30 FF", num: 255},
 		{key: "air_pressure_kpa", answer: "41 33 65", num: 101},
-		{key: "mil_on_min", answer: "41 4D 00 00", num: 0},
-		{key: "since_codes_cleared_min", answer: "41 4E 03 E8", num: 1000},
 		{key: "fuel_type", answer: "41 51 01", num: 1},
 		{key: "ethanol_pct", answer: "41 52 0D", num: 5.098039}, // 13 * 100 / 255
 		{key: "torque_reference_nm", answer: "41 63 00 8E", num: 142},
@@ -311,6 +299,8 @@ func TestValidateCatches(t *testing.T) {
 		"read-only request":     one(`"2128"`, `"3BA700"`),
 		"isn't an allowed":      one(`"2128"`, `"30610040"`),
 		"allowed":               one(`"2128"`, `"2128\r04"`),
+		"it could be 04,":       one(`"2128"`, `"0142"`),
+		"it could be 2F19,":     strings.NewReplacer(`"7E0"`, `"750", "sub_address": "40"`, `2128`, `22F190`).Replace(valid),
 		"7xx address":           one(`"7E0"`, `"7e0"`),
 		"unknown tier":          one(`"slow"`, `"often"`),
 		"unknown status":        one(`"candidate"`, `"probably"`),
@@ -331,7 +321,7 @@ func TestValidateCatches(t *testing.T) {
 		"one the UI knows":      strings.Replace(one(`"add": 0`, `"add": 0, "map": {"1": "ajar"}`), "a_km", "door_fl", 1),
 		"expects text":          one("a_km", "door_fl"),
 		"is for header 750":     one(`"7E0"`, `"7E0", "sub_address": "2A"`),
-		"takes only 21xx here":  strings.NewReplacer(`"7E0"`, `"750", "sub_address": "C3"`, `2128`, `22F0AA`).Replace(valid),
+		"takes only 21xx here":  strings.NewReplacer(`"7E0"`, `"750", "sub_address": "C3"`, `2128`, `22A0AA`).Replace(valid),
 		"22xxxx here":           strings.NewReplacer(`"7E0"`, `"750", "sub_address": "40"`, `2128`, `0104`).Replace(valid),
 		"only for it":           strings.Replace(valid, `candidate`, `standard`, 1),
 		"until this car":        strings.NewReplacer(`2128`, `010D`, `candidate`, `verified`).Replace(valid),
@@ -412,6 +402,29 @@ func TestCommandPattern(t *testing.T) {
 	for command, want := range map[string]bool{"0600": true, "06A2": true, "0601": true, "0610": true, "063C": true, "0604": false, "0608": false, "0601A2": false, "2F1234": false, "221004": true} {
 		if commandPattern.MatchString(command) != want {
 			t.Errorf("%s: allowed is %v", command, !want)
+		}
+	}
+}
+
+// CommandGate has the same rule, and says why.
+func TestNoOneCharacterMakesItDangerous(t *testing.T) {
+	for command, want := range map[string]string{
+		"010D": "", "010C": "", "0104": "", "2141": "", "218A": "", "03": "", "07": "", "22A190": "",
+		"010D0C": "10D0", "0142": "04", "0146": "04", "0640": "04", "0942": "04", "22F190": "2F19",
+	} {
+		if got := couldTurnInto(command); got != want {
+			t.Errorf("%s could turn into %q, want %q", command, got, want)
+		}
+	}
+	// Whatever the shape of a request, nothing that the rule lets through has a neighbor that clears codes.
+	for n := range 0x10000 {
+		command := fmt.Sprintf("%04X", n)
+		for i := range command {
+			for _, odd := range []string{command[:i] + command[i+1:], command[:i+1] + command[i:]} {
+				if odd[:2] == "04" && couldTurnInto(command) == "" {
+					t.Fatalf("%s could become %s", command, odd)
+				}
+			}
 		}
 	}
 }

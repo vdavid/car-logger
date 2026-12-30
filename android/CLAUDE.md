@@ -13,6 +13,8 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 ## Safety
 
 - `CommandGate` sees every command. Loosening it is the owner's decision.
+- **One lost or doubled character must never make a request that changes something** (`couldTurnInto`, and the same in `catalog/validate`). An ELM327 takes an odd last digit as a count of answers, so `0142` without its 1 clears fault codes, and `010D0C` without its first 0
+  asks for a session. Spaces cover only the beginning. So several values in one question are out, and so is all of `014x` and `064x`.
 - `ATMA` only works through `ElmSession.listen`, which ends the session if the adapter doesn't confirm it stopped.
 - Filters (`ATCF`, `ATCM`, `ATCRA`) have three digits that no harmful service can come out of if characters get lost: `Filter.isSafe`, in the gate too. `ATCF040` could have become service 04. An ID like 127 or 2E6 is heard through a wider filter, and `LISTEN` drops what else came.
 - `ATTA` only works through `ElmSession.requestBehind750` too, with the sub-address it asks, and goes back to F1. Without it an ELM327 drops the answers from there, since it waits for ones that start with F1. An adapter that says `?` to `ATTAF1` is asked without.
@@ -37,8 +39,8 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - `Poller.room` is how long the adapter may be busy before something on the screen gets too old. Everything that isn't on it has to fit in there, so a new kind of work needs a cost it can check.
 - `ElmSession.requestBehind750` and `requestFiltered` take up to eight questions for one setup. The next one goes out only after an answer from the very ECU that was asked, and the teardown always follows. Between two sub-addresses the old one is taken back first,
   so header 750 with `ATCEA` on is never without its own flow control. In a batch, what's known to answer goes ahead, since silence ends it.
-- `SpeedAndRpm` asks for both in one question. `Poller.sendSpeed` splits the answer into two, as if they had been asked one by one, so nothing else has to know. An answer still held back counts for both.
-- ⚠️ **No real car has answered `010D0C` yet.** The log says “The car answers speed and rpm in one question”, or that it doesn't.
+- When the adapter had to be brought back in step, or restarted by itself, its filter and header may be gone (`upsets`). A question whose setup is from before that doesn't go out: `withSetup` sets it up once more, and a batch ends.
+- A request that brings no value four times in a row, while the speed answers, is failing (`isFailing`): nothing keeps time free for it, and its silence says nothing about the adapter.
 - After a silent candidate, the next one waits for an answer to something else. Three silent ones in a row count for nothing, since that may be the adapter.
 - While an answer could be the last question's just as well (`maybeOf`), it still counts as heard for `room`. Otherwise only speed and rpm would go out by turns, and nothing would ever settle whose answer it is.
 - When the speed goes missing, everything asked since the last good one is a suspect. If that's several, the connection goes on one by one until it shows which did it, so nobody gets blamed for another.
@@ -111,7 +113,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
   protocol search fails for as long, at six seconds each. Going deaf followed 48% of the questions without `ATSH` ahead, 17% of those with it, and 76% of those after a pause and `ATI`. Why is unknown. So:
   - `ATSP6` is set directly, `ATI` never goes out by itself, and `ATSH` goes ahead of every request. `ATSP0` comes only after three minutes of silence, with `ATSP6` right after it.
   - `LateAnswers` gives a late answer to its question, if there's a single one it can belong to. `Poller.takeLate` stores it with the time of the question. An answer that an earlier identical question may still be waiting for gets that one's time, or is dropped after a second.
-  - What comes late after a reset counts for nothing (`hasForgotten`): the questions it belongs to are forgotten, and an old speed once got a new question's time.
+  - After a reset, a hang, an error, or on a new connection, of the next crowd of answers only the last one counts (`hasForgotten`): nobody knows any more who asked for the others, and an old speed once got a new question's time.
   - After two misses in a row the poller sends what `Tuner.cure` says (`ATCRA`/`ATAR`, `ATPC`, or `ATSP6`), and asks again. `Tuner` counts what helped.
   - `Tuner` also tries seven ways to talk to it, half a minute of asking each, unless the first one gets 90% in time. The result is in `adapter-tuning.json` and in the log. A much worse rate later starts it over.
   - One of them, `Talk.isBare`, sends every byte as version 0.2 did: no spaces, filters, sub-addresses, or cures, and `ATSP0` in the setup. Only requests that are harmless without spaces go out then, so it has to be four times better to stay.

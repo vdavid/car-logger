@@ -58,7 +58,6 @@ class PaceTest {
     private val airFlow = mutableListOf<Pair<Long, Boolean>>()
     private var stands: () -> Boolean = { false }
     private var adapter: () -> DavidsAdapter = { DavidsAdapter(Random(1)) }
-    private var takesPairs = false
     private var broadcasts: () -> List<String> = { listOf("6200000000000200000") }
 
     private fun Request.name() = "$this"
@@ -88,7 +87,7 @@ class PaceTest {
         val capture = Capture(captures, clock, { true }, { log += it }, listenMs = 5)
         arrived.clear()
         gears.clear()
-        elm = FakeElm(clock, ::car, { broadcasts() }, trouble = { trouble(it) }, setups = { setups(it) }, davids = adapter(), takesPairs = takesPairs)
+        elm = FakeElm(clock, ::car, { broadcasts() }, trouble = { trouble(it) }, setups = { setups(it) }, davids = adapter())
         session = ElmSession(elm.input, elm.output, ElmTimeouts(atMs = 1_000, obdMs = 150, resyncMs = 1_000, strayMs = 100), catalog.subAddresses, catalog.plain, sleep = clock::sleep)
         val events = object : PollerEvents {
             override fun live(isLive: Boolean) { live += isLive }
@@ -114,7 +113,7 @@ class PaceTest {
     private fun open(name: String) { store = Store.open(File(folder.root, name)) { log += it } }
 
     /** When each request went out, without the second try right after a false `NO DATA`. */
-    private fun times(request: String): List<Long> = (asked[request].orEmpty() + if (request in setOf("7E0 010D", "7E0 010C")) asked["7E0 010D0C"].orEmpty() else emptyList()).sorted().let { all ->
+    private fun times(request: String): List<Long> = asked[request].orEmpty().let { all ->
         all.filterIndexed { i, at -> i == 0 || at - all[i - 1] > 300 }
     }
 
@@ -177,7 +176,6 @@ class PaceTest {
     @Test fun `with a fast adapter, the untried ones are done in the first drives`() {
         open("vlink.db")
         adapter = { VLinkAdapter(Random(1)) }
-        takesPairs = true
         broadcasts = { emptyList() }
         silent = untried.filterIndexed { i, it -> it.isLong || i % 3 == 0 }.map { it.name() }.toSet()
         val start = clock.mono()
@@ -194,7 +192,7 @@ class PaceTest {
         fun tried(untilS: Long) = untried.count { (times(it.name()).firstOrNull() ?: Long.MAX_VALUE) - start <= untilS * 1_000 }
         println("V-LINK: medium after ${mediumMs / 1_000} s, all not behind 750 after ${shortMs / 1_000} s, all ${untried.size} after ${allMs / 1_000} s")
         println("V-LINK: tried after 15, 30, 60 min: ${tried(900)}, ${tried(1_800)}, ${tried(3_600)}")
-        for ((name, atMost) in listOf("7E0 010D" to 1_085, "7E0 010C" to 1_160, "7E2 218A" to 1_220, "7E0 0105" to 11_200, gear.name() to 2_500)) gaps(name).let {
+        for ((name, atMost) in listOf("7E0 010D" to 1_085, "7E0 010C" to 1_300, "7E2 218A" to 1_320, "7E0 0105" to 11_200, gear.name() to 2_500)) gaps(name).let {
             println("V-LINK: $name every ${it.average().toInt()} ms, 95% within ${it[it.size * 95 / 100]}, ${it.last()} at worst")
             assertTrue("$name every ${it.average()}", it.average() <= atMost)
         }
@@ -206,7 +204,7 @@ class PaceTest {
 
     /**
      * Before proven candidates filled the gaps, 18 of them made 1,296 questions an hour. The speed went out every 1,079 ms, and rpm
-     * and current every 1,305 ms, on the same adapter. That was David's first one, which also takes no two values in one question here.
+     * and current every 1,305 ms, on the same adapter. That was David's first one.
      */
     @Test fun `proven candidates fill the gaps, and what's fast stays fast`() {
         proveAll()
@@ -218,7 +216,7 @@ class PaceTest {
         val air = gaps(AIR_FLOW)
         println("Air flow: every ${air.average().toInt()} ms, median ${air.median()}, ${air.last()} at worst, ${air.count { it > 25_000 }} of ${air.size} too late")
         if (air.average() > 15_000 || air.count { it > 25_000 } > air.size / 20) late += "air flow every ${air.average()} ms"
-        for ((request, atMost) in mapOf("7E0 010D" to 1_110, "7E0 010C" to 1_620, "7E2 218A" to 1_660, "7E0 0105" to 12_000, "7E0 0142" to 64_000)) {
+        for ((request, atMost) in mapOf("7E0 010D" to 1_110, "7E0 010C" to 1_620, "7E2 218A" to 1_660, "7E0 0105" to 12_000, "7E0 0131" to 64_000)) {
             val average = gaps(request).average()
             println("$request: every ${average.toInt()} ms")
             if (average > atMost) late += "$request every $average ms"
@@ -427,7 +425,7 @@ class PaceTest {
         fun madeUp(): String {
             fun one(header: String, command: String, tier: Tier) = """{"header": $header, "command": "$command", "tier": "$tier", "status": "candidate",
                 "source": "made up", "signals": [{"key": "raw_made_up_${(header.filter(Char::isLetterOrDigit) + command).lowercase()}", "name": "Made up", "raw": true}]}"""
-            fun some(count: Int, header: String, tier: Tier, from: Int) = List(count) { one(header, "22F%03X".format(from + it), tier) }
+            fun some(count: Int, header: String, tier: Tier, from: Int) = List(count) { one(header, "22A%03X".format(from + it), tier) }
             fun behind(subAddress: String) = """"750", "sub_address": "$subAddress""""
             // A few behind one sub-address share a setup, and a single one doesn't.
             val requests = some(8, behind("40"), Tier.medium, 0) + listOf("C3", "C4", "DE", "F7").map { one(behind(it), "21FF", Tier.medium) } +

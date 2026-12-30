@@ -5,22 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LateAnswersTest {
-    @Test fun `speed and rpm in one late answer go to the question that asked for both`() {
-        val sorted = LateAnswers.sort(
-            listOf(Question(1, "7E0", SpeedAndRpm.COMMAND)), Question(2, "7E2", "218A"), listOf("7E806410D320C143D00", "7EA06618A8063808C00"),
-        )!!
-        assertEquals(listOf(1L), sorted.late.map { it.question })
-        assertEquals("7E803410D32" to "7E804410C143D", SpeedAndRpm.split(sorted.late.single().lines))
-        assertEquals(listOf("7EA06618A8063808C00"), sorted.own)
-    }
-
-    @Test fun `only a whole answer has both`() {
-        assertEquals("7E803410D00" to "7E804410C143D", SpeedAndRpm.split(listOf("7E806410C143D0D00")))
-        for (bad in listOf(listOf("NO DATA"), listOf("7E803410D32"), listOf("7E806410D320C14"), listOf("7EA06410D320C143D"), listOf("7E806410D320D143D"), listOf("7E806410D320C143D", "7E803410D32"), emptyList())) {
-            assertEquals("$bad", null, SpeedAndRpm.split(bad))
-        }
-    }
-
     /** `7E0 010D` gets the ID of its place, from 1 on. */
     private fun questions(vararg names: String) = names.mapIndexed { i, name -> Question(i + 1L, name.substringBefore(' '), name.substringAfter(' ')) }
 

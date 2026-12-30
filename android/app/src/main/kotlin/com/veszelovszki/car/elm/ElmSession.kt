@@ -12,6 +12,9 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
 
+/** The adapter had to be brought back in step, or started again by itself, so its header or filter may be gone. Nothing went out. */
+private class SetupLost : IOException("the adapter lost its setup before the question")
+
 class CommandRefused(val command: String, reason: String) : Exception("refused: $reason")
 
 /** [lines] are the adapter's lines as received, minus the echo, the prompt, and `SEARCHING...`. */
@@ -158,10 +161,13 @@ class ElmSession(
     private val late = ConcurrentLinkedQueue<LateAnswer>()
 
     /**
-     * Questions from before a reset, or that ended in `UNABLE TO CONNECT`, may still get an answer, and nobody knows them any more. So of the next crowd of answers only the last one
-     * counts, or an old speed would get a new question's time.
+     * Whether a question that [waiting] doesn't have may still get an answer: from the last connection, from before a reset, or whatever else emptied it. Then of the next crowd of answers only
+     * the last one counts, or an old speed would get a new question's time.
      */
-    private var hasForgotten = false
+    private var hasForgotten = true
+
+    /** Rises whenever the adapter's header and filter may be gone. */
+    private var upsets = 0
 
     /** Whether any speed came through on this connection, whoever asked, and however late. */
     @Volatile var hasHeardSpeed = false
@@ -212,7 +218,7 @@ class ElmSession(
         spacesTried = false
         if (talk.spaces) spacesWork = quirks.spaceHangs < MAX_SPACE_HANGS && trySpaces()
         if (talk.waits != null) setTiming()
-        waiting = emptyList()
+        forget()
         manualSetups = 0
         "ELM" + reset.lines.last { "ELM" in it }.substringAfter("ELM")
     }
@@ -249,9 +255,11 @@ class ElmSession(
     fun search(): ElmReply = lock.withLock {
         header = null
         try {
-            setUp("ATSP0")
-            setUp("ATSH$SPEED_HEADER")
-            exchange("010D", SPEED_HEADER)
+            withSetup { since ->
+                setUp("ATSP0")
+                setUp("ATSH$SPEED_HEADER")
+                exchange("010D", SPEED_HEADER, since = since)
+            }
         } finally {
             if (!isClosed && !talk.isBare) setUp(CAR_PROTOCOL)
         }
@@ -338,10 +346,12 @@ class ElmSession(
         checkQuestion("$header $hex", to, command)
         return lock.withLock {
             checkQuestion("$header $hex", to, command)
-            if (talk.setsHeader || to != this.header) setUp(setHeader)
-            checkParked("$header $hex", to, command)
-            // Only an answer from the right ECU proves that the header is still there: the adapter may have restarted by itself.
-            exchange(command, to).also { reply -> if (!hasAnswer(reply, answerId(to))) this.header = null }
+            withSetup { since ->
+                if (talk.setsHeader || to != this.header) setUp(setHeader)
+                checkParked("$header $hex", to, command)
+                // Only an answer from the right ECU proves that the header is still there: the adapter may have restarted by itself.
+                exchange(command, to, since = since).also { reply -> if (!hasAnswer(reply, answerId(to))) this.header = null }
+            }
         }
     }
 
@@ -367,16 +377,33 @@ class ElmSession(
         for (command in commands) checkQuestion(label, to, command, needsMore = true)
         lock.withLock {
             for (command in commands) checkQuestion(label, to, command, needsMore = true)
-            undoing(listOf(restore)) {
-                setups.forEach(::setUp)
-                for (command in commands) {
-                    checkParked(label, to, command)
-                    val reply = exchange(command, to)
-                    onReply(reply)
-                    if (!proves(reply, answerId(to))) break
+            withSetup { since ->
+                undoing(listOf(restore)) {
+                    setups.forEach(::setUp)
+                    for ((i, command) in commands.withIndex()) {
+                        checkParked(label, to, command)
+                        val reply = askNext(i, command, to, since) ?: break
+                        onReply(reply)
+                        if (!proves(reply, answerId(to))) break
+                    }
                 }
             }
         }
+    }
+
+    /** Runs [ask] with the current [upsets], and once more if the setup got lost before the question could go out. */
+    private fun <T> withSetup(ask: (since: Int) -> T): T = try {
+        ask(upsets)
+    } catch (e: SetupLost) {
+        if (isClosed) throw e
+        ask(upsets)
+    }
+
+    /** The question at place [i] of a batch. Null if the setup got lost after an earlier one, which ends the batch. */
+    private fun askNext(i: Int, command: String, to: String, since: Int): ElmReply? = try {
+        exchange(command, to, since = since)
+    } catch (e: SetupLost) {
+        if (i == 0) throw e else null
     }
 
     /** Whether the next question of a batch may go out: this very ECU answered, so the adapter still has its setup. */
@@ -472,22 +499,26 @@ class ElmSession(
         lock.withLock {
             for ((subAddress, command) in commands) checkQuestion(label, "750/$subAddress", command, needsMore = true)
             val hasTester = takesTester()
-            // The sub-address goes last and is taken back first, so nothing else happens while it's on. That's the same between two of them.
-            undoing(listOfNotNull(leave, if (hasTester) allowed(USUAL_TESTER) else null) + restores) {
-                setups.forEach(::setUp)
-                var current: String? = null
-                for ((subAddress, command) in commands) {
-                    if (subAddress != current) {
-                        if (current != null) setUp(leave)
-                        setUp(allowed("ATFCSD${subAddress}300000"))
-                        if (current == null) setUp(allowed("ATFCSM1"))
-                        if (hasTester) setUp(allowed("ATTA$subAddress"))
-                        setUp(allowed("ATCEA$subAddress"))
-                        current = subAddress
+            withSetup { since ->
+                // The sub-address goes last and is taken back first, so nothing else happens while it's on. That's the same between two of them.
+                undoing(listOfNotNull(leave, if (hasTester) allowed(USUAL_TESTER) else null) + restores) {
+                    setups.forEach(::setUp)
+                    var current: String? = null
+                    for ((i, question) in commands.withIndex()) {
+                        val (subAddress, command) = question
+                        if (subAddress != current) {
+                            if (current != null) setUp(leave)
+                            if (i > 0 && upsets != since) break
+                            setUp(allowed("ATFCSD${subAddress}300000"))
+                            if (current == null) setUp(allowed("ATFCSM1"))
+                            if (hasTester) setUp(allowed("ATTA$subAddress"))
+                            setUp(allowed("ATCEA$subAddress"))
+                            current = subAddress
+                        }
+                        val reply = askNext(i, command, "750/$subAddress", since) ?: break
+                        onReply(reply)
+                        if (!proves(reply, answerId("750") + subAddress)) break
                     }
-                    val reply = exchange(command, to = "750/$subAddress")
-                    onReply(reply)
-                    if (!proves(reply, answerId("750") + subAddress)) break
                 }
             }
         }
@@ -642,16 +673,20 @@ class ElmSession(
     /**
      * [to] is the header, with its sub-address if there is one, or null if nobody knows. An [isLoose] one is there to get the adapter in
      * step, so it takes whatever comes. Any other makes sure of that first, when something came after the last prompt or in place of a reply.
+     *
+     * A question goes out only if there was no upset [since] its setup began: getting in step takes the filter off, and a restart also takes the header, so it'd go to everyone.
      */
     private fun exchange(
         command: String, to: String? = null, ahead: String = padding(command.startsWith("AT")), isLoose: Boolean = false,
         /** If it hangs, the caller resets the adapter. */
         isTrial: Boolean = false,
+        since: Int = upsets,
     ): ElmReply {
         if (isClosed) throw IOException("adapter disconnected")
         val isAt = command.startsWith("AT")
         if (!isAt && !formattingConfirmed) refuse(command, "send ATCAF1 first, the adapter was reset")
         if (hasLateBytes() && !isLoose && command !in resets) settle()
+        if (!isAt && upsets != since) throw SetupLost()
         if (command in resets) {
             formattingConfirmed = false
             takesTester = null
@@ -683,13 +718,17 @@ class ElmSession(
         val reply = all.copy(lines = lines, maybeOf = sorted?.maybeOf, shownLines = shown(command, to, lines, isPersonal))
         if (!hasForgotten) sorted?.late?.let(late::addAll)
         if (sorted?.hasOwn == true) hasForgotten = false
-        if (command in resets && waiting.isNotEmpty() || question != null && said == NO_CONNECTION) hasForgotten = true
-        waiting = when {
-            command in resets || !complete -> emptyList()
-            sorted != null -> if (question == null || sorted.hasOwn) sorted.waiting else sorted.waiting + question
-            question != null -> if (said == NO_DATA) waiting + question else emptyList()
-            else -> waiting
-        }.takeLast(MAX_WAITING)
+        if (!complete || command in resets || said.any { it.startsWith("ELM") }) upsets++
+        when {
+            command in resets -> forget()
+            !complete -> forget(alsoThis = question != null)
+            sorted != null -> waiting = if (question == null || sorted.hasOwn) sorted.waiting else sorted.waiting + question
+            question != null -> if (said == NO_DATA) waiting += question else forget(alsoThis = true)
+        }
+        if (waiting.size > MAX_WAITING) {
+            waiting = waiting.takeLast(MAX_WAITING)
+            hasForgotten = true
+        }
 
         if (command == "ATCAF1" && reply.isOk) formattingConfirmed = true
         header = when {
@@ -700,6 +739,12 @@ class ElmSession(
         if (!complete) { if (!isTrial) resync() }
         else if (!isLoose && command !in resets && if (isAt) hasStrays(reply) else sorted == null && isForeign(command, to, lines)) settle()
         return reply
+    }
+
+    /** Nobody knows any more whose answers may still come: [hasForgotten]. [alsoThis] is the question just asked. */
+    private fun forget(alsoThis: Boolean = false) {
+        if (waiting.isNotEmpty() || alsoThis) hasForgotten = true
+        waiting = emptyList()
     }
 
     /** [ElmReply.shownLines] says what that is. */
@@ -760,7 +805,7 @@ class ElmSession(
 
     /** What every line of an answer starts with. */
     private fun prefix(to: String) = answerId(to.take(3)) + to.drop(4)
-    private fun echo(command: String) = if (command == SpeedAndRpm.COMMAND) SpeedAndRpm.ECHO else "%02X".format(command.take(2).toInt(16) + 0x40) + command.drop(2)
+    private fun echo(command: String) = "%02X".format(command.take(2).toInt(16) + 0x40) + command.drop(2)
 
     /** Takes what's in the queue right now, however fast a busy bus fills it. True if that's more than a late prompt. */
     private fun hasLateBytes(): Boolean {
@@ -777,9 +822,10 @@ class ElmSession(
      */
     private fun settle() {
         header = null
+        upsets++
         if (talk.isBare) {
             drain()
-            waiting = emptyList()
+            forget(alsoThis = true) // Whatever came, nobody knows whose it was.
             return
         }
         repeat(MAX_STOP_TRIES) {
@@ -787,7 +833,7 @@ class ElmSession(
             val reply = exchange("ATAR", isLoose = true)
             if (!reply.timedOut && !weakPrompt && reply.lines == listOf("OK")) {
                 header = null
-                waiting = emptyList()
+                forget(alsoThis = true)
                 return
             }
         }
@@ -933,7 +979,6 @@ class ElmSession(
         /** The ELM327's own, 200 ms. */
         private const val USUAL_WAIT = "32"
         private val NO_DATA = listOf("NO DATA")
-        private val NO_CONNECTION = listOf("UNABLE TO CONNECT")
 
         /** Far more than its queue holds. Fewer could make an old answer look like a younger one's. */
         private const val MAX_WAITING = 64
@@ -951,7 +996,7 @@ class ElmSession(
         /** The ID and eight bytes. */
         private const val MAX_FRAME = 19
         private val PENDING = Regex("037F[0-9A-F]{2}78.*")
-        private val SPEED_ANSWER = Regex("^7E80(?:3410D|6410D|6410C[0-9A-F]{4}0D)([0-9A-F]{2})")
+        private val SPEED_ANSWER = Regex("^7E803410D([0-9A-F]{2})")
         private val LONG_HEX = Regex("[0-9A-F ]{4,}")
         private val IDENTITY = Regex("ELM327 v[0-9.a-z]{1,6}")
         private val VOLTAGE = Regex("[0-9]{1,2}\\.[0-9]V")
