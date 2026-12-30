@@ -3,6 +3,7 @@ package com.veszelovszki.car.core
 import com.veszelovszki.car.elm.AdapterQuirks
 import com.veszelovszki.car.elm.ElmSession
 import com.veszelovszki.car.elm.ElmTimeouts
+import com.veszelovszki.car.elm.Filter
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -17,6 +18,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import kotlin.random.Random
+
+/** For 0x127. */
+private val GEAR_FILTER = "ATCF%03X".format(Filter.ofGroup(0x127, 1)!!.id)
 
 private class Killed : RuntimeException()
 
@@ -344,47 +348,98 @@ class DriveTest {
     @Test fun `listening trouble ends the capture and nothing else`() {
         open()
         val capture = capturing(captures())
-        setups = { if (it == "ATCF127") "?" else null }
+        setups = { if (it == GEAR_FILTER) "?" else null }
         connect(stop = forSeconds(120))
         assertTrue(capture.isOff)
-        assertEquals(1, asked("ATCF127"))
+        assertEquals(1, asked(GEAR_FILTER))
         assertEquals(listOf(false, true), live)
         assertTrue(longestSpeedGap() <= 2_000)
         // The next connection doesn't try again.
         connect(stop = forSeconds(60))
-        assertEquals(0, asked("ATCF127") + asked("ATCF600"))
+        assertEquals(0, asked(GEAR_FILTER) + asked("ATCF600"))
     }
 
     @Test fun `a connection lost while listening isn't the capture's fault`() {
         open()
         val capture = capturing(captures())
         var drops = 0
-        // Three times in a row, and in the middle of a listen.
+        // Twice in a row, and in the middle of a listen.
         bus = {
-            if (drops < 3) {
+            if (drops < 2) {
                 drops++
                 elm.disconnect()
             }
             emptyList()
         }
-        repeat(3) { assertEquals(Poller.End.ADAPTER_GONE, connect(stop = forSeconds(60))) }
+        repeat(2) { assertEquals(Poller.End.ADAPTER_GONE, connect(stop = forSeconds(60))) }
         assertFalse("$log", capture.isOff)
         connect(stop = forSeconds(60))
         assertTrue(asked("ATMA") > 10)
+    }
+
+    @Test fun `three connections in a row lost close to a listen end the listening, until someone wants it again`() {
+        open()
+        val capture = capturing(captures())
+        asks = Catalog(catalog.requests.filter { it.ask is Ask.Query })
+        // The first and the third in the middle of a listen, the second right after one.
+        var dropsAt = "ATMA"
+        setups = { command ->
+            if (command == dropsAt && asked("ATMA") > 0) elm.disconnect()
+            null
+        }
+        assertEquals(Poller.End.ADAPTER_GONE, connect(stop = forSeconds(60)))
+        dropsAt = "010D"
+        assertEquals(Poller.End.ADAPTER_GONE, connect(stop = forSeconds(60)))
+        assertFalse(capture.isOff)
+        dropsAt = "ATMA"
+        assertEquals(Poller.End.ADAPTER_GONE, connect(stop = forSeconds(60)))
+        assertTrue("$log", capture.isOff)
+        connect(stop = forSeconds(60))
+        assertEquals(0, asked("ATMA"))
+        dropsAt = ""
+        capture.startOver()
+        connect(stop = forSeconds(60))
+        assertTrue(asked("ATMA") > 10)
+    }
+
+    @Test fun `a connection lost far from any listen, or with good ones in between, doesn't count`() {
+        open()
+        val capture = capturing(captures())
+        asks = Catalog(catalog.requests.filter { it.ask is Ask.Query })
+        var dropsAfter = 0
+        setups = { command ->
+            if (command == "ATMA" && dropsAfter > 0 && asked("ATMA") >= dropsAfter) elm.disconnect()
+            null
+        }
+        dropsAfter = 4
+        repeat(4) { assertEquals(Poller.End.ADAPTER_GONE, connect(stop = forSeconds(60))) }
+        assertFalse("each time after three good ones", capture.isOff)
+        dropsAfter = 0
+        repeat(5) {
+            var last = 0
+            var at = 0L
+            // Two seconds after a listen, and before the next one.
+            assertEquals(Poller.End.ADAPTER_GONE, connect {
+                if (asked("ATMA") != last) { last = asked("ATMA"); at = clock.mono() }
+                if (last == 3 && clock.mono() - at > 2_000) elm.disconnect()
+                false
+            })
+        }
+        assertFalse("$log", capture.isOff)
     }
 
     @Test fun `switched on again after trouble, it listens again`() {
         open()
         val capture = capturing(captures())
         var isBad = true
-        setups = { if (it == "ATCF127" && isBad) "?" else null }
+        setups = { if (it == GEAR_FILTER && isBad) "?" else null }
         connect(stop = forSeconds(60))
         assertTrue(capture.isOff)
         isBad = false
         connect(onSession = { capture.startOver() }, stop = forSeconds(60))
         assertFalse(capture.isOff)
         assertTrue("${asked("ATMA")}", asked("ATMA") > 10)
-        assertTrue(asked("ATCF127") > 0)
+        assertTrue(asked(GEAR_FILTER) > 0)
     }
 
     @Test fun `a car with nothing to hear gets fewer listens, and one frame changes that`() {

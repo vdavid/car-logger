@@ -69,10 +69,13 @@ object CommandGate {
         // Sub-addresses behind header 750: nothing that could pass for a frame type
         "ATCEA(2A|[4-9A-F][0-9A-F])?", "ATFCSD(2A|[4-9A-F][0-9A-F])300000",
         // Receive filter
-        "ATAR", "ATCRA([0-9A-F]{3}|[0-9A-F]{8})?", "ATC[FM]([0-9A-F]{3}|[0-9A-F]{8})",
+        "ATAR", "ATCRA",
         // Passive listening
         "ATMA", "ATCSM1",
     ).map(::Regex)
+
+    /** The three digits must pass [Filter.isSafe]: `ATCF040` without its first four characters is `040`, which clears fault codes. */
+    private val filter = Regex("AT(?:CRA|CF|CM)([0-7][0-9A-F]{2})")
 
     private val testerAddress = Regex("ATTA(2A|[4-9A-F][0-9A-F])")
 
@@ -90,7 +93,7 @@ object CommandGate {
             // A bare CR makes the adapter repeat its last command.
             command.isEmpty() -> GateResult.Refused("empty command")
             command.startsWith("AT") ->
-                if (atCommands.any { it.matches(command) } || testerAddress.matches(command) && (command == "ATTAF1" || command.drop(4) in subAddresses)) GateResult.Allowed(command)
+                if (atCommands.any { it.matches(command) } || filter.matchEntire(command)?.let { Filter.isSafe(it.groupValues[1].toInt(16)) } == true || testerAddress.matches(command) && (command == "ATTAF1" || command.drop(4) in subAddresses)) GateResult.Allowed(command)
                 else GateResult.Refused("AT command not on the allowlist")
             !hex.matches(command) -> GateResult.Refused("neither AT nor hex")
             command.length % 2 != 0 -> GateResult.Refused("odd number of hex digits")

@@ -162,6 +162,9 @@ class Poller(
     private var listenUnproven = false
     private var deafAfterListen = 0
 
+    /** When the last listen of this session was over. */
+    private var listenedAt: Long? = null
+
     /** The candidates asked since then. */
     private var unproven = emptyList<Request>()
     private var resetDue = false
@@ -193,7 +196,7 @@ class Poller(
         try {
             session.use(tuner.talk)
             while (true) {
-                if (session.isClosed) return End.ADAPTER_GONE
+                if (session.isClosed) return gone()
                 tellAirFlow()
                 if (stop()) {
                     finish()
@@ -211,7 +214,7 @@ class Poller(
                 }
                 if (capture != null && mayListen(capture)) {
                     listenUnproven = true
-                    capture.listen(session)
+                    try { capture.listen(session) } finally { listenedAt = clock.mono() }
                     continue
                 }
                 val next = next()
@@ -223,8 +226,14 @@ class Poller(
         } catch (e: IOException) {
             events.log("Lost the adapter: ${e.message}")
             session.close()
-            return End.ADAPTER_GONE
+            return gone()
         }
+    }
+
+    private fun gone(): End {
+        val at = listenedAt
+        if (at != null) capture?.disconnected(isNear = listenUnproven || clock.mono() - at <= NEAR_LISTEN_MS)
+        return End.ADAPTER_GONE
     }
 
     /**
@@ -833,6 +842,9 @@ class Poller(
         const val RESET_AFTER_MS = 7_000L
 
         const val MAX_DEAF_AFTER_LISTEN = 3
+
+        /** Less than the time between two listens, or every loss would be close to one. */
+        const val NEAR_LISTEN_MS = 1_500L
 
         /** In misses. */
         const val CURE_EVERY = 3

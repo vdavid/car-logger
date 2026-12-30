@@ -14,12 +14,13 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 - `CommandGate` sees every command. Loosening it is the owner's decision.
 - `ATMA` only works through `ElmSession.listen`, which ends the session if the adapter doesn't confirm it stopped.
+- Filters (`ATCF`, `ATCM`, `ATCRA`) have three digits that no harmful service can come out of if characters get lost: `Filter.isSafe`, in the gate too. `ATCF040` could have become service 04. An ID like 127 or 2E6 is heard through a wider filter, and `LISTEN` drops what else came.
 - `ATTA` only works through `ElmSession.requestBehind750` too, with the sub-address it asks, and goes back to F1. Without it an ELM327 drops the answers from there, since it waits for ones that start with F1. An adapter that says `?` to `ATTAF1` is asked without.
 - `ATCEA` only works through `ElmSession.requestBehind750`, with 2A or 40 to FF, and only for what the catalog has. It sends `21xx`, or to 2A and 40 also `22xxxx`. `CommandGate` says why anything else
   could clear fault codes. Header 750 without a sub-address is refused everywhere, for the same reason.
 - A prompt after an empty line ends a reply. Any other does so only if 700 ms of silence follow, so an adapter without line ends works, slowly.
 - When something comes after a prompt, or in place of a reply, `ElmSession.settle` waits for silence and sends `ATAR` until only its `OK` comes. If it never does, the session ends. Late answers that `LateAnswers` can place don't need that.
-- Four spaces go ahead of every hex request (`ElmSession.resync` says why). An adapter that can't take them, or hung on them twice (`AdapterQuirks`), gets only what's harmless without its first characters: speed, rpm, and little else. The log says so.
+- Twelve spaces go ahead of everything, settings too, once the adapter showed at the start that it takes them (`ElmSession.resync` says why). If it doesn't, it's four ahead of hex requests, and none ahead of settings. If twelve hang it, a reset gets it back and it keeps its connection. An adapter that can't take four either, or hung on them twice (`AdapterQuirks`), gets only what's harmless without its first characters: speed, rpm, and little else. The log says so.
 - 780, the airbag computer, gets asked only while the car is parked, over the debug server too, and so does 7DF with service 21 or 22, since that reaches everyone. `Poller` sets `ElmSession.isParked`: every speed was 0 for a minute, and the last one was asked for at most three seconds ago.
 - Whatever a request needs (spaces, a parked car, a way to talk that allows it) is checked before the lock and again inside: `LAB` may hold it for two minutes and change all of that.
 - An ECU outside 7E0–7E7 needs `ElmSession.requestFiltered`: by itself, an ELM327 may only hear 7E8–7EF. `REQ` doesn't set the filter, which makes it good for comparing.
@@ -30,7 +31,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 ## Candidates, fault codes, and trips
 
 - **What the app learned belongs to one adapter and one way to ask** (`Car.met`, by its address, which stays on the phone and out of the log, and by `ASKING`: raise that when a new way may turn silence into answers). With another one, silence and trouble are forgotten and `Tuner` starts over. Answers and refusals stay, since those are the car's.
-- `Splits` tells apart what a code leaves open, once a second signal has proved itself on the road. docs/architecture.md, `split`. The proof is in `splits.json`, and changes in the catalog start it over.
+- `Splits` tells apart what a code leaves open, once a second signal has proved itself on the road. While the car stands, `Poller.settle` asks that one right after the first, since only an answer from after it counts. docs/architecture.md, `split`. The proof is in `splits.json`, and changes in the catalog start it over.
 - `Candidates` remembers every `candidate` across restarts. Two refusals end it. Silence takes six tries over three days, and then it's asked once a week. One that hangs the adapter, drops the connection, or costs the speed rests for the day, and for good after three such days. It keys by the request's name, so a changed request starts over.
 - `Poller` gives candidates one question every two seconds, right after a good speed answer, and never repeats one at once: behind 750 a question is 14 commands.
 - Proven candidates also fill the gaps between the fast requests. `Schedule.costMs` learns how long each takes, and one that wouldn't be done in time isn't asked. One too long for any
@@ -83,7 +84,7 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 
 - The sign frames most likely come once a second, so a 400 ms listen hears them 40% of the time. That's why they get so many turns: fewer, and a limit is old before it shows.
 - `Broadcasts` decodes the signs, lanes, and the car ahead. They aren't `listen` requests in the catalog, since `Poller` would then listen for each one by itself.
-- A full buffer splits the group in two. Any other trouble turns capture off until the service starts again, across reconnects too, or until David turns the switch on. A connection that went away by itself (`ElmSession.isLost`) is no trouble, and one that hung while listening is only after the second time in a row, since fading Bluetooth looks the same.
+- A full buffer splits the group in two. Any other trouble turns capture off until the service starts again, across reconnects too, or until David turns the switch on. A connection that went away by itself (`ElmSession.isLost`) is no trouble, and one that hung while listening is only after the second time in a row, since fading Bluetooth looks the same. But three connections in a row that end during or right after a listen do turn it off.
 - A filter that stays on makes the car look silent. So three missed speeds right after a listen reset the adapter, and if that brings the speed back, capture goes off.
 
 ## Traps

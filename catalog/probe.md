@@ -65,12 +65,14 @@ Write down the dashboard's total km first (ODO, not trip A or B).
 
 Use `scripts/car.sh "LISTEN 620 10000"`, which sets the filter, listens, and restores everything. `ATMA` by hand is refused.
 
-1. `ATCRA620`, `ATMA`. Expect lines of eight bytes (how often is unknown). Any character stops it. `BUFFER FULL` means the filter didn't take.
+`LISTEN` picks a filter that stays harmless if characters get lost, and shows only the ID it was asked for.
+
+1. `LISTEN 620`. Expect lines of eight bytes (how often is unknown). Any character stops it. `BUFFER FULL` means the filter didn't take.
    - Open and close one door at a time, all five and the hood, 10 seconds apart, and write down which bit of which byte changed. Expected in byte 5: front left 0x20, front right 0x10, rear right 0x08, rear left 0x04.
    - No lines at all: a gateway hides the broadcasts from the port. Then only the body ECU is left.
-2. `ATCRA4A5`, `ATMA`: the same round, mostly for the tailgate.
-3. `ATCRA127`, `ATMA`: foot on the brake, go through P, R, N, D, B. Expected in byte 5, high four bits: 0, 1, 2, 3, 4.
-4. `ATCRA611`, `ATMA`: bytes 4–7 should be the dashboard's odometer.
+2. `LISTEN 4A5`: the same round, mostly for the tailgate.
+3. `LISTEN 127`: foot on the brake, go through P, R, N, D, B. Expected in byte 5, high four bits: 0, 1, 2, 3, 4.
+4. `LISTEN 611`: bytes 4–7 should be the dashboard's odometer.
 5. `ATAR` to get normal answers back, then repeat `0100` to make sure.
 
 ❌ Never send anything starting with 04, 10, 14, 2E, 2F, 30, 31, or 3B, to any address. At the body ECU, 30 moves locks and windows.

@@ -97,6 +97,40 @@ class CommandGateTest {
         }
     }
 
+    /** What the first two hex digits of whatever is left would mean. */
+    private fun isHarmful(left: String) = left.length >= 2 && left.all { it in "0123456789ABCDEF" } &&
+        left.take(2).toInt(16) !in setOf(0x00, 0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x20, 0x21, 0x22, 0x3F) + (0x40..0xFF)
+
+    @Test fun `a filter that could be a harmful service when cut is refused, all others pass`() {
+        for (command in listOf("ATCF", "ATCM", "ATCRA")) for (value in 0..0x7FF) {
+            val text = command + "%03X".format(value)
+            assertEquals(text, cutShort(text).none(::isHarmful), CommandGate.check(text) is GateResult.Allowed)
+        }
+        for (bad in listOf("040", "110", "140", "2E0", "2F0", "300", "310", "3B0", "004", "611", "014", "62E")) listOf("ATCF", "ATCM", "ATCRA").forEach { refused(it + bad) }
+        listOf("ATCF800", "ATCRAFFF", "ATCF18DAF110", "ATCM1FFFFFFF", "ATCRA18DAF110").forEach(::refused)
+    }
+
+    @Test fun `every group of IDs has a filter that covers it, stays below the diagnostic answers, and passes the gate`() {
+        val groups = (0 until 0x700 step 16).map { it to 16 } + (0 until 0x700).map { it to 1 } + listOf(0x600 to 0x40, 0x488 to 4, 0x410 to 4)
+        for ((base, size) in groups) {
+            val filter = Filter.ofGroup(base, size)!!
+            val through = (0..0x7FF).filter { it in filter }
+            assertEquals(filter.size, through.size)
+            assertTrue("%03X %s".format(base, filter), (base until base + size).all { it in filter } && through.last() < 0x700 && filter.size <= maxOf(64, size))
+            allowed("ATCF%03X".format(filter.id))
+            allowed("ATCM%03X".format(filter.mask))
+            // Down to where it can't be split, all of them are fine, and nothing gets lost.
+            var parts = listOf(filter)
+            while (true) {
+                val next = parts.flatMap { part -> part.halves()?.toList() ?: listOf(part) }
+                if (next == parts) break
+                parts = next
+                assertTrue(through.all { id -> parts.any { id in it } } && parts.all { Filter.isSafe(it.id) && Filter.isSafe(it.mask) })
+            }
+        }
+        assertEquals(null, Filter.ofGroup(0x7E0, 16))
+    }
+
     @Test fun `plain flow control is one fixed frame, since behind 750 its first byte is a sub-address`() {
         allowed("ATFCSD300000")
         listOf("ATFCSD30", "ATFCSD3000", "ATFCSD300104", "ATFCSD300001", "ATFCSD300100", "ATFCSD30000000").forEach(::refused)

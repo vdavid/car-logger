@@ -1,6 +1,7 @@
 package com.veszelovszki.car.core
 
 import com.veszelovszki.car.elm.ElmSession
+import com.veszelovszki.car.elm.Filter
 import com.veszelovszki.car.elm.ListenReply
 import java.io.IOException
 
@@ -19,8 +20,10 @@ class Capture(
     /** What the camera and the radar say, with the wall clock. */
     private val onReadings: (ts: Long, List<Reading>) -> Unit = { _, _ -> },
 ) {
-    /** [size] IDs from [base] on, a power of two that [base] is a multiple of, as the adapter's mask needs it. */
-    private data class Group(val base: Int, val size: Int)
+    /** What starts at [base]. The filter may let some more through: [Filter] says why, and it's welcome. */
+    private class Group(val base: Int, val filter: Filter) {
+        constructor(base: Int, size: Int) : this(base, Filter.ofGroup(base, size)!!)
+    }
 
     /** Groups that take turns. */
     private class Round(vararg groups: Group) {
@@ -65,6 +68,12 @@ class Capture(
     /** Connections in a row that ended while listening, with the adapter still there. */
     private var hangs = 0
 
+    /** Connections in a row that ended close to a listen, whatever the reason. */
+    private var losses = 0
+
+    /** Nothing happened to the connection since the last listen. */
+    private var isFine = false
+
     /** Someone switched it on, or there's another adapter, so what went wrong before doesn't count. From any thread. */
     fun startOver() {
         isOff = false
@@ -80,12 +89,16 @@ class Capture(
         if (startsOver) {
             startsOver = false
             hangs = 0
+            losses = 0
             unheard = 0
         }
+        if (isFine) losses = 0
+        isFine = false
         val round = (if (isMoving()) moving else standing).next() ?: others.next()!!
         val group = round.groups[round.next]
         try {
-            val reply = session.listen(group.base, ALL_IDS - group.size, listenMs)
+            val reply = session.listen(group.filter, listenMs)
+            isFine = true
             hangs = 0
             keep(reply, group)
             if (isOff) return
@@ -100,6 +113,16 @@ class Capture(
         }
     }
 
+    /**
+     * The connection is gone. If that keeps happening [isNear] a listen, the listening is most likely the reason, and then the live view matters more. One that ends at any other
+     * time says nothing.
+     */
+    fun disconnected(isNear: Boolean) {
+        if (!isNear) return
+        isFine = false
+        if (++losses >= MAX_LOSSES && !isOff) giveUp("the connection dropped $MAX_LOSSES times in a row close to a listen")
+    }
+
     fun giveUp(why: String) {
         isOff = true
         note("No more listening for the doors until the next start, or until it's switched on again: $why")
@@ -107,19 +130,26 @@ class Capture(
 
     /** Too much traffic for the adapter in here, so it's two groups from now on. */
     private fun split(round: Round, group: Group) {
-        val half = group.size / 2
-        round.groups[round.next] = Group(group.base, half)
-        round.groups.add(round.next + 1, Group(group.base + half, half))
+        val halves = group.filter.halves()
+        if (halves != null) {
+            round.groups[round.next] = Group(group.base, halves.first)
+            round.groups.add(round.next + 1, Group(group.base, halves.second))
+            return
+        }
+        if (round.groups.size == 1) return giveUp("the adapter's buffer was full, and there's no smaller filter")
+        note("Too much traffic around %03X, so it's left out".format(group.base))
+        round.groups.removeAt(round.next)
+        round.next %= round.groups.size
     }
 
     private fun keep(reply: ListenReply, group: Group) {
         // A mangled line can look like another ID, but not again and again.
         val strangers = reply.lines.count { line ->
-            Decoder.frame(line)?.let { (id, _) -> id.toInt(16) !in group.base until group.base + group.size } == true
+            Decoder.frame(line)?.let { (id, _) -> id.toInt(16) !in group.filter } == true
         }
         when {
             strangers > MAX_STRANGERS -> return giveUp("the adapter ignores the filter")
-            reply.bufferFull && group.size == 1 -> return giveUp("the adapter's buffer was full of one ID")
+            reply.bufferFull && group.filter.size == 1 -> return giveUp("the adapter's buffer was full of one ID")
             !reply.bufferFull && reply.millis < listenMs -> return giveUp("the adapter stopped with ${reply.lines.lastOrNull()?.text}")
         }
         if (reply.lines.any { Decoder.frame(it) != null }) hasHeard = true
@@ -132,12 +162,12 @@ class Capture(
     private companion object {
         const val EVERY_MS = 3_000L
         const val MAX_HANGS = 2
+        const val MAX_LOSSES = 3
 
         /** Every group had a few turns by then. */
         const val QUIET_AFTER = 60
         const val QUIET_EVERY_MS = 30_000L
-        const val ALL_IDS = 0x800
-        const val DIAGNOSTICS = 0x700
+        const val DIAGNOSTICS = Filter.DIAGNOSTICS
         const val SWEEP_SIZE = 16
         const val MAX_STRANGERS = 2
     }

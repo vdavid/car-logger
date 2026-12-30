@@ -99,6 +99,9 @@ enum class Cure(internal val command: String) {
 class AdapterQuirks {
     /** How often in a row it hung on spaces ahead of a command. */
     @Volatile internal var spaceHangs = 0
+
+    /** The same for [ElmSession.WIDE_PADDING]. */
+    @Volatile internal var hungOnMany = false
 }
 
 /**
@@ -135,6 +138,9 @@ class ElmSession(
 
     @Volatile private var spacesWork = true
     private var spacesTried = true
+
+    /** Whether [WIDE_PADDING] goes ahead of everything, also settings. */
+    private var takesMany = false
 
     @Volatile var talk = Talk("the header every time")
         private set
@@ -251,11 +257,34 @@ class ElmSession(
     /** The answers that came too late for their question, the oldest first, each once. */
     fun takeLate(): List<LateAnswer> = generateSequence { late.poll() }.toList()
 
+    /** What goes ahead of a command. The ways to talk without spaces mean all of them. */
+    private fun padding(isAt: Boolean) = when {
+        !talk.spaces -> ""
+        takesMany -> WIDE_PADDING
+        isAt || !spacesWork -> ""
+        else -> PADDING
+    }
+
     /** With a setting that's on anyway. Asking for the adapter's name looks more natural, but David's often goes deaf after that. */
     private fun trySpaces(): Boolean {
         spacesTried = true
+        takesMany = false
+        if (!quirks.hungOnMany) repeat(2) {
+            val reply = exchange("ATH1", ahead = WIDE_PADDING, isTrial = true)
+            if (reply.timedOut) {
+                // Whatever state it's in, a reset gets it out, like at the start of a connection. Then it's tried with fewer.
+                quirks.hungOnMany = true
+                initialize()
+                return spacesWork
+            }
+            if (reply.isOk) {
+                takesMany = true
+                quirks.spaceHangs = 0
+                return true
+            }
+        }
         repeat(2) {
-            val reply = exchange("ATH1", padded = true)
+            val reply = exchange("ATH1", ahead = PADDING)
             if (reply.timedOut) {
                 quirks.spaceHangs++
                 if (isClosed) throw IOException("the adapter hung on spaces ahead of a command")
@@ -447,8 +476,17 @@ class ElmSession(
      */
     fun listen(canId: String, millis: Long): ListenReply {
         if (!CAN_ID.matches(canId)) refuse("LISTEN $canId", "the CAN ID must be three hex digits")
-        return listen(listOf("ATCRA$canId"), null, millis)
+        val id = canId.toInt(16)
+        if (id > 0x7FF) refuse("LISTEN $canId", "the CAN ID must fit in 11 bits")
+        if (Filter.isSafe(id)) return listen(listOf("ATCRA$canId"), null, millis)
+        // This one could read as something else if its beginning got lost. So it listens to a few more, and keeps what was asked for.
+        val filter = Filter.around(id, 0x7FF) ?: refuse("LISTEN $canId", "there's no harmless filter for it")
+        val reply = listen(filter, millis)
+        return reply.copy(lines = reply.lines.filter { !FRAME_START.containsMatchIn(it.text) || it.text.startsWith(canId, ignoreCase = true) })
     }
+
+    /** The same for everything that [filter] lets through. */
+    fun listen(filter: Filter, millis: Long) = listen(filter.id, filter.mask, millis)
 
     /** The same for every ID that equals [id] in the bits set in [mask]. */
     fun listen(id: Int, mask: Int, millis: Long): ListenReply {
@@ -505,7 +543,7 @@ class ElmSession(
         val lines = mutableListOf<HeardLine>()
         var stopped = false
         try {
-            write(MONITOR + "\r")
+            write("${padding(isAt = true)}$MONITOR\r")
             val onLine = { text: String ->
                 val clean = text.replace("SEARCHING...", "").trim()
                 if (clean.isNotEmpty() && clean != MONITOR) {
@@ -571,7 +609,11 @@ class ElmSession(
      * [to] is the header, with its sub-address if there is one, or null if nobody knows. An [isLoose] one is there to get the adapter in
      * step, so it takes whatever comes. Any other makes sure of that first, when something came after the last prompt or in place of a reply.
      */
-    private fun exchange(command: String, to: String? = null, padded: Boolean = !command.startsWith("AT"), isLoose: Boolean = false): ElmReply {
+    private fun exchange(
+        command: String, to: String? = null, ahead: String = padding(command.startsWith("AT")), isLoose: Boolean = false,
+        /** If it hangs, the caller resets the adapter. */
+        isTrial: Boolean = false,
+    ): ElmReply {
         if (isClosed) throw IOException("adapter disconnected")
         val isAt = command.startsWith("AT")
         if (!isAt && !formattingConfirmed) refuse(command, "send ATCAF1 first, the adapter was reset")
@@ -586,7 +628,7 @@ class ElmSession(
         if (talk.pauseMs > 0) sleep(talk.pauseMs)
         onEvent(ElmEvent.Request(command))
         val start = System.nanoTime()
-        write((if (padded && spacesWork && (isAt || talk.spaces)) PADDING else "") + command + "\r")
+        write("$ahead$command\r")
         val (text, complete) = readAnswer(command, if (isAt) timeouts.atMs else timeouts.obdMs)
         val said = parse(command, text)
         val asksPersonal = !isAt && isPersonal(command, to)
@@ -619,7 +661,7 @@ class ElmSession(
             command.startsWith("ATSH") -> command.drop(4).takeIf { reply.isOk }
             else -> known.takeIf { !isAt || reply.isOk }
         }
-        if (!complete) resync()
+        if (!complete) { if (!isTrial) resync() }
         else if (!isLoose && command !in resets && if (isAt) hasStrays(reply) else sorted == null && isForeign(command, to, lines)) settle()
         return reply
     }
@@ -766,7 +808,7 @@ class ElmSession(
     /**
      * A busy adapter treats the next character as an interrupt and swallows it, so `2141` could arrive as `141`. That's a
      * different command, which never passed the gate: an ELM327 takes the odd last digit for a number of answers, and service 14 clears fault
-     * codes. So nothing goes to a busy adapter, and as a second lock spaces go ahead of every hex request ([PADDING]), to be lost first.
+     * codes. So nothing goes to a busy adapter, and as a second lock spaces go ahead ([WIDE_PADDING], or [PADDING] of hex requests alone), to be lost first.
      * A lone space interrupts it harmlessly (idle adapters ignore spaces). No prompt after that means its state is unknown, so the session ends.
      */
     private fun resync() {
@@ -835,6 +877,12 @@ class ElmSession(
         /** Some more than the one character that an interrupted ELM327 swallows. It ignores spaces. */
         private const val PADDING = "    "
 
+        /**
+         * More than any command has characters ahead of digits that could be a service: `ATFCSD40300000` has eight. For an adapter that takes them, ahead of
+         * settings too, since a setting that lost its beginning can be a request: `ATCF040`, `ATST32`.
+         */
+        private const val WIDE_PADDING = "            "
+
         /** CAN with 11 bits and 500 kbit/s. A search for it takes six seconds, and fails while the adapter is deaf. */
         private const val CAR_PROTOCOL = "ATSP6"
         private const val SPEED_HEADER = "7E0"
@@ -876,6 +924,8 @@ class ElmSession(
         private const val MAX_STRAY_PROMPTS = 3
         private const val MAX_STOP_TRIES = 3
         private val HEX = Regex("[0-9A-F ]+")
+        /** An ID and at least one byte. */
+        private val FRAME_START = Regex("^[0-7][0-9A-F]{4}")
         private val CAN_ID = Regex("[0-9A-Fa-f]{3}")
         private val questions = setOf("ATI", "AT@1", "ATRV", "ATDP", "ATDPN")
         private val resets = setOf("ATZ", "ATWS", "ATD")

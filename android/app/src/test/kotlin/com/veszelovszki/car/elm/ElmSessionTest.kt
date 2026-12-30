@@ -24,6 +24,8 @@ private class FakeAdapter(
     private val onSpace: String? = null,
     /** The answer to anything with spaces ahead of it. */
     private val spaced: String? = null,
+    /** The answer to anything with more than four. */
+    private val many: String? = null,
 ) {
     /** Without the spaces ahead of it, as an ELM327 sees it. */
     val sent = CopyOnWriteArrayList<String>()
@@ -65,7 +67,7 @@ private class FakeAdapter(
                 typed += text
                 sent += line
                 onCommand(line)
-                val answer = if (spaced != null && text != line) spaced else if (answers.containsKey(line)) answers[line] else if (line in script) script[line] else if (line == "ATI") "ELM327 v2.1\r\r>" else "OK\r\r>"
+                val answer = if (many != null && text.startsWith("     ")) many else if (spaced != null && text != line) spaced else if (answers.containsKey(line)) answers[line] else if (line in script) script[line] else if (line == "ATI") "ELM327 v2.1\r\r>" else "OK\r\r>"
                 answer?.let(::push)
             }
         }
@@ -99,8 +101,15 @@ class ElmSessionTest {
         val adapter = FakeAdapter(mapOf("ATZ" to reset, "ATI" to reset, "0100" to "7E8064100BE3FA813\r\r>"))
         val session = session(adapter).also { it.initialize() }
         session.request("7E0", "0100")
-        assertEquals("    0100", adapter.typed.last())
-        assertEquals("ATSH7E0", adapter.typed.dropLast(1).last())
+        val many = " ".repeat(12)
+        assertEquals(listOf("${many}ATSH7E0", "${many}0100"), adapter.typed.takeLast(2))
+        session.listen("620", 20)
+        assertTrue("${adapter.typed}", "${many}ATMA" in adapter.typed && adapter.typed.dropWhile { it.isEmpty() || it[0] != ' ' }.all { it.isEmpty() || it.startsWith(many) })
+
+        // Not twelve, but four, as always.
+        val few = FakeAdapter(mapOf("ATZ" to reset), many = "?\r\r>")
+        session(few).also { it.initialize() }.request("7E0", "0100")
+        assertEquals(listOf("ATSH7E0", "    0100"), few.typed.takeLast(2))
 
         val picky = FakeAdapter(mapOf("ATZ" to reset), spaced = "?\r\r>")
         session(picky).also { it.initialize() }.request("7E0", "0100")
@@ -250,6 +259,31 @@ class ElmSessionTest {
         }
         assertTrue(adapter.sent.none { it == "0104" })
         assertTrue(ready(FakeAdapter()).mayAsk("2141"))
+    }
+
+    @Test fun `an adapter that hangs on many spaces keeps its connection, and gets four from then on`() {
+        val quirks = AdapterQuirks()
+        repeat(2) { round ->
+            val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>"), many = "")
+            val session = ElmSession(adapter.input, adapter.output, quick, quirks = quirks)
+            assertEquals("ELM327 v1.5", session.initialize())
+            assertTrue(session.takesSpaces && !session.isClosed)
+            session.request("7E0", "2141")
+            assertEquals(listOf("ATSH7E0", "    2141"), adapter.typed.takeLast(2))
+            assertEquals("tried once", if (round == 0) 1 else 0, adapter.typed.count { it.startsWith("     ") })
+            assertEquals(if (round == 0) 2 else 1, adapter.sent.count { it == "ATZ" })
+        }
+    }
+
+    @Test fun `the ways to talk without spaces have none ahead of anything`() {
+        for (talk in listOf(Talk("none", spaces = false), Talk("bare", spaces = false, isBare = true))) {
+            val adapter = FakeAdapter(mapOf("ATZ" to "ELM327 v1.5\r\r>"))
+            val session = session(adapter).also { it.initialize() }
+            session.use(talk)
+            val before = adapter.typed.size
+            session.request("7E0", "010D")
+            assertEquals(listOf("ATSH7E0", "010D"), adapter.typed.drop(before))
+        }
     }
 
     @Test fun `an adapter that hangs on the spaces gets none from the second time on`() {
@@ -617,13 +651,22 @@ class ElmSessionTest {
     }
 
     @Test fun `listens to a group of IDs, and restores the filter`() {
-        val adapter = listener("1C40102\r")
+        val adapter = listener("4C40102\r")
         val session = session(adapter)
-        assertEquals(listOf("1C40102", "STOPPED"), session.listen(0x1C0, 0x7F0, 50).lines.map { it.text })
-        assertEquals(listOf("ATCSM1", "ATCF1C0", "ATCM7F0", "ATMA", "", "ATCRA", "ATAR"), adapter.sent)
-        for ((id, mask) in listOf(-1 to 0, 0x800 to 0x7F0, 0 to 0x800)) {
+        assertEquals(listOf("4C40102", "STOPPED"), session.listen(0x4C0, 0x7F0, 50).lines.map { it.text })
+        assertEquals(listOf("ATCSM1", "ATCF4C0", "ATCM7F0", "ATMA", "", "ATCRA", "ATAR"), adapter.sent)
+        for ((id, mask) in listOf(-1 to 0, 0x800 to 0x7F0, 0 to 0x800, 0x040 to 0x7F0, 0x600 to 0x300)) {
             assertThrows(CommandRefused::class.java) { session.listen(id, mask, 50) }
         }
+    }
+
+    @Test fun `an ID that reads as a service when cut gets a wider filter, and only its own frames come back`() {
+        val adapter = listener("1270102\r0070304\r")
+        assertEquals(listOf("1270102", "STOPPED"), session(adapter).listen("127", 50).lines.map { it.text })
+        assertTrue("${adapter.sent}", adapter.sent.none { "127" in it } && adapter.sent.count { it.startsWith("ATC") } == 4 + 0)
+        val refusing = FakeAdapter()
+        for (id in listOf("704", "711", "72E", "7FFF")) assertThrows(CommandRefused::class.java) { session(refusing).listen(id, 50) }
+        assertEquals(emptyList<String>(), refusing.sent)
     }
 
     /** The buffer fills up as the CR goes out, so the CR starts the listening again. */

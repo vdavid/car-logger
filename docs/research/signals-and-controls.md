@@ -177,7 +177,7 @@ All seen on a 2010 Prius unless noted.
 
 1. Parked, READY: `ATCM7C0`, `ATCF600`, listen for 30 seconds without touching anything. Note IDs, how often each comes, and any `BUFFER FULL`.
 2. One action at a time, 10 seconds apart: each door, tailgate, hood, locks, belts, each light, both signals, hazards, wipers, each window, seat heating, A/C, set temperature. Compare the whole frame, every ID.
-3. Repeat with `ATCM780`, `ATCF380` (0x380 to 0x3FF, climate and gear).
+3. Repeat for 0x380 to 0x3FF (climate and gear). The gate refuses `ATCF380` with `ATCM780`: `Filter.ofGroup` finds one that it takes.
 4. Then single IDs: 0x127, 0x247, 0x1D2, 0x1D3.
 
 While it listens, the adapter can't poll. In the app that means short turns: a second of listening every so often for slow things like doors and lights.

@@ -2,6 +2,7 @@ package com.veszelovszki.car.core
 
 import com.veszelovszki.car.elm.HeardLine
 import org.json.JSONObject
+import com.veszelovszki.car.elm.Filter
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -70,9 +71,9 @@ class CaptureLogTest {
         log.position = 0x7E0 // From an earlier version.
         val capture = Capture(log, clock, { true }, {}, listenMs = 5)
         repeat(4 * 112) { capture.listen(session) }
-        val bases = elm.sent.map { it.second }.filter { it.startsWith("ATCF") }.map { it.drop(4).toInt(16) }
-        assertEquals("$bases", 0, bases.count { it >= 0x700 })
-        assertEquals("the last group and then the first", listOf(0x6F0, 0x000), bases.filterIndexed { i, _ -> i % 4 == 3 }.slice(107..108))
+        val filters = elm.sent.map { it.second }.filter { it.matches(Regex("ATC[FM].*")) }.chunked(2).map { (id, mask) -> Filter(id.drop(4).toInt(16), mask.drop(4).toInt(16)) }
+        assertEquals("no answers to questions, and everything else", (0 until 0x700).toList(), (0..0x7FF).filter { id -> filters.any { id in it } })
+        assertEquals("the last group and then the first", listOf(true, true), filters.filterIndexed { i, _ -> i % 4 == 3 }.slice(107..108).zip(listOf(0x6F0, 0x000)) { filter, base -> filter == Filter.ofGroup(base, 16) })
         assertEquals(false, capture.isOff)
         session.close()
         elm.disconnect()
@@ -85,8 +86,11 @@ class CaptureLogTest {
         val log = open()
         val capture = Capture(log, clock, { true }, {}, listenMs = 5)
         repeat(12) { capture.listen(session) }
+        fun name(filter: Filter) = "%03X/%03X".format(filter.id, filter.mask)
+        fun sweep(base: Int) = name(Filter.ofGroup(base, 16)!!)
+        val gear = name(Filter.ofGroup(0x127, 1)!!)
         assertEquals(
-            "600/7C0 127/7FF 600/7E0 000/7F0 620/7E0 127/7FF 600/7E0 010/7F0 620/7E0 127/7FF 600/7E0 020/7F0",
+            listOf("600/7C0", gear, "600/7E0", sweep(0x000), "620/7E0", gear, "600/7E0", sweep(0x010), "620/7E0", gear, "600/7E0", sweep(0x020)).joinToString(" "),
             elm.sent.map { it.second }.filter { it.matches(Regex("ATC[FM].*")) }.chunked(2)
                 .joinToString(" ") { (id, mask) -> id.drop(4) + "/" + mask.drop(4) },
         )
