@@ -2,6 +2,7 @@ package com.veszelovszki.car.core
 
 import com.veszelovszki.car.elm.HeardLine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -190,6 +191,17 @@ class DecoderTest {
         for (bad in listOf(split(text = "a"), split(by = "rpm"), split(by = "nothing"), split(by = "raw_made_up_22f0aa"), split(says = "maybe"))) {
             assertThrows(bad, IllegalArgumentException::class.java) { Catalog.parse(public, bad) }
         }
+    }
+
+    @Test fun `a value that isn't stored needs the raw answer next to it`() {
+        val public = File("../../catalog/signals.json").readText()
+        val numbers = """"bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0"""
+        assertThrows(IllegalArgumentException::class.java) { Catalog.parse(public, extra(status = "tried", signal = """$numbers, "stored": false""")) }
+        val blocks = realCatalog.requests.single { "$it" == "7E2 2181" }
+        assertEquals(listOf(true) + List(8) { false }, blocks.signals.map { it.isStored })
+        val decoded = Decoder.value(blocks.signals[8], ByteArray(16) { if (it % 2 == 0) 0x50 else 0 }) as Decoded.Value
+        assertEquals("hv_block_8_v", decoded.reading.key)
+        assertFalse(decoded.reading.isStored)
     }
 
     /** Passes without the file, as in any clone but the owner's. */

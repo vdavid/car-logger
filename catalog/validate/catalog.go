@@ -50,6 +50,8 @@ type Signal struct {
 	Raw bool `json:"raw"`
 	// Record picks one record of a service 06 answer by its test ID and its unit's ID. The bits count from its value.
 	Record string `json:"record"`
+	// Stored is false for a value that the page gets and nobody keeps, since the raw answer next to it has it already.
+	Stored *bool `json:"stored"`
 	// Split is for a code that stands for two things.
 	Split *Split `json:"split"`
 }
@@ -239,7 +241,7 @@ func signalProblems(r Request, s Signal) []string {
 			return []string{"a required field is missing"}
 		}
 		if s.Unit != nil || s.BitOffset != nil || s.BitLength != nil || s.Signed != nil || s.Mul != nil || s.Div != nil ||
-			s.Add != nil || s.Min != nil || s.Max != nil || s.Map != nil || s.NullRaw != nil || s.Record != "" || s.Split != nil {
+			s.Add != nil || s.Min != nil || s.Max != nil || s.Map != nil || s.NullRaw != nil || s.Record != "" || s.Split != nil || s.Stored != nil {
 			return []string{"a raw signal is the whole answer, so it takes only a key and a name"}
 		}
 		if _, isText := textValues[s.Key]; isText {
@@ -259,6 +261,9 @@ func signalProblems(r Request, s Signal) []string {
 	}
 
 	var problems []string
+	if s.Stored != nil && (*s.Stored || !slices.ContainsFunc(r.Signals, func(other Signal) bool { return other.Raw })) {
+		problems = append(problems, "stored is only ever false, and needs the raw answer next to it")
+	}
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
 	if *s.BitOffset < 0 {

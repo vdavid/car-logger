@@ -50,6 +50,16 @@ class MainActivity : Activity() {
     /** The page shows All readings, which takes more than the other screens. */
     private var readingsOpen = false
 
+    /** One of the pages behind Service's battery and fault code rows is open. */
+    private var historyOpen = false
+    private val showHistory = object : Runnable {
+        override fun run() {
+            if (!historyOpen || !isVisible) return
+            sendHistory(isRefreshed = false)
+            handler.postDelayed(this, HISTORY_EVERY_MS)
+        }
+    }
+
     /** Set by the page's own disconnect button, so coming back to the app doesn't undo it. */
     private var disconnected = false
 
@@ -153,12 +163,14 @@ class MainActivity : Activity() {
         handler.postDelayed(askQuestions, ASK_AFTER_MS)
         web?.onResume()
         handler.post(push)
+        if (historyOpen) handler.postDelayed(showHistory, HISTORY_EVERY_MS)
     }
 
     override fun onStop() {
         isVisible = false
         handler.removeCallbacks(push)
         handler.removeCallbacks(askQuestions)
+        handler.removeCallbacks(showHistory)
         web?.onPause()
         super.onStop()
     }
@@ -228,6 +240,7 @@ class MainActivity : Activity() {
             pushedAttention = null
             pushedTicks = false
             readingsOpen = false
+            historyOpen = false
         }
 
         @JavascriptInterface fun connect() = runOnUiThread { if (canConnect()) this@MainActivity.connect() else askPermission() }
@@ -282,6 +295,16 @@ class MainActivity : Activity() {
             pushedVersion = -1
         }
 
+        /** What's on the phone goes to the page at once, and again when the server answered. */
+        @JavascriptInterface fun historyOpen(open: Boolean) = runOnUiThread {
+            historyOpen = open
+            handler.removeCallbacks(showHistory)
+            if (open) {
+                sendHistory(isRefreshed = true)
+                handler.postDelayed(showHistory, HISTORY_EVERY_MS)
+            }
+        }
+
         @JavascriptInterface fun sendNow() = this@MainActivity.sendNow()
 
         @JavascriptInterface fun fixAutoStart() = runOnUiThread { this@MainActivity.fixAutoStart() }
@@ -310,6 +333,20 @@ class MainActivity : Activity() {
                 Car.get(this).maintenance.block()
             } catch (e: RuntimeException) {
                 AppState.log("Maintenance: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /** Reads the database and maybe asks the server, so on a thread of its own. */
+    private fun sendHistory(isRefreshed: Boolean) {
+        thread(name = "history") {
+            try {
+                val history = Car.get(this).history
+                fun send(json: String) = runOnUiThread { if (historyOpen) web?.evaluateJavascript("window.car?.receiveHistory?.($json)", null) }
+                send(history.page())
+                if (isRefreshed && history.refresh()) send(history.page())
+            } catch (e: Exception) { // Also a database or JSON error: the page then keeps what it has.
+                AppState.log("History: ${e.javaClass.simpleName}")
             }
         }
     }
@@ -520,6 +557,7 @@ class MainActivity : Activity() {
         private const val ASKED_ACTIVITY = "asked_about_vehicles"
         private const val ASK_AFTER_MS = 15_000L
         private const val PUSH_EVERY_MS = 200L
+        private const val HISTORY_EVERY_MS = 30_000L
         private const val TRIPS_EVERY_MS = 5_000L
 
         @Volatile var isVisible = false

@@ -44,6 +44,8 @@ class Recorder(private val store: Store, private val parking: Parking) : PollerE
 
     override fun answered(ts: Long) = guarded { store.answered(ts) }
 
+    override fun adapterVolts(ts: Long, volts: Double, isFirst: Boolean) = guarded { store.adapterVolts(ts, volts, isFirst) }
+
     override fun readings(ts: Long, tier: Tier, readings: List<Reading>) {
         var believed = readings.filter { it.key != Store.ODOMETER }
         guarded { believed = store.record(ts, readings) }

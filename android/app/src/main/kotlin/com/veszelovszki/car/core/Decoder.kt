@@ -19,8 +19,8 @@ sealed interface Answer {
     data class Broken(val why: String) : Answer
 }
 
-/** Exactly one of [num] and [text]. With [isRaw], the text is a whole answer nobody decoded yet. */
-data class Reading(val key: String, val num: Double? = null, val text: String? = null, val isRaw: Boolean = false)
+/** Exactly one of [num] and [text]. With [isRaw], the text is a whole answer. Without [isStored], it's in such a one already. */
+data class Reading(val key: String, val num: Double? = null, val text: String? = null, val isRaw: Boolean = false, val isStored: Boolean = true)
 
 sealed interface Decoded {
     data class Value(val reading: Reading) : Decoded
@@ -147,13 +147,13 @@ object Decoder {
         if (raw == signal.nullRaw) return Decoded.Dropped("null")
         if (signal.map.isNotEmpty()) {
             val text = signal.map[raw] ?: return Decoded.Dropped("unmapped $raw")
-            return Decoded.Value(Reading(signal.key, text = text))
+            return Decoded.Value(Reading(signal.key, text = text, isStored = signal.isStored))
         }
         val num = raw * signal.mul / signal.div + signal.add
         if (!num.isFinite() || signal.min != null && num < signal.min || signal.max != null && num > signal.max) {
             return Decoded.Dropped("$num is out of range")
         }
-        return Decoded.Value(Reading(signal.key, num = num))
+        return Decoded.Value(Reading(signal.key, num = num, isStored = signal.isStored))
     }
 
     private fun bytes(hex: String) = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }

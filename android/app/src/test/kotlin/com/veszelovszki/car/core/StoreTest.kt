@@ -229,6 +229,7 @@ class StoreTest {
             it.execSQL("DROP TABLE last_values")
             it.execSQL("DROP TABLE parking")
             it.execSQL("DROP TABLE fuel_by_km")
+            it.execSQL("DROP TABLE adapter_volts")
             it.version = 1
         }
 
@@ -318,6 +319,83 @@ class StoreTest {
             assertNull(store.fuel(emptyList(), isLive = true))
             store.close()
         }
+    }
+
+    /** Version 4 as it shipped in 0.10.0 to 0.12.0. */
+    @Test fun `version 4 keeps every trip with its fuel, and gets room for the adapter's voltmeter`() {
+        versionTwo()
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("CREATE TABLE last_values (key TEXT PRIMARY KEY, ts INTEGER NOT NULL, num REAL, text TEXT)")
+            db.execSQL("CREATE TABLE parking (id INTEGER PRIMARY KEY CHECK (id = 1), parked_at INTEGER, still INTEGER NOT NULL, lat REAL, lon REAL, radius_m REAL)")
+            for (column in listOf("fuel_l REAL", "fuel_km REAL", "marks TEXT", "outside_c REAL", "coolant_start_c REAL", "warm_km REAL", "regen_kwh REAL", "driven_km REAL")) {
+                db.execSQL("ALTER TABLE trips ADD COLUMN $column")
+            }
+            db.execSQL("CREATE TABLE fuel_by_km (km INTEGER PRIMARY KEY, liters REAL NOT NULL, counted_km REAL NOT NULL)")
+            db.execSQL("DELETE FROM trips")
+            db.execSQL("INSERT INTO trips VALUES ('kept', $start, ${start + hour}, 380400, 380412, 80, 3000000, 1000000, 50, 55, 0.6, 12, '1:0.09 2:0.16', 4, 20, 3, 0.2, 12.5)")
+            db.version = 4
+        }
+        repeat(2) {
+            val store = open()
+            val trip = store.trips().single { it.id == "kept" }
+            assertEquals(0.6, trip.fuelL!!, 0.0)
+            assertEquals(listOf(1 to 0.09, 2 to 0.16), trip.marks)
+            assertEquals(12.5, trip.drivenKm!!, 0.0)
+            assertEquals(listOf(7L, 9L, 10L), store.unconfirmed(10).map { it.seq })
+            assertEquals(emptyList<AdapterReading>(), store.adapterReadings())
+            store.close()
+        }
+    }
+
+    private fun volts(value: Double) = listOf(Reading("battery_12v", num = value))
+    private fun Store.adapterSamples() = unconfirmed(100_000).filter { it.key == "adapter_v" }.map { it.text }
+
+    @Test fun `the adapter's voltmeter starts no trip, and becomes a sample with the car's next answer`() {
+        var store = open()
+        store.adapterVolts(start, 12.6, isFirst = true)
+        assertNull(store.trip)
+        assertEquals(0, store.pending)
+        store.record(start + hour, rpm(1))
+        assertEquals(listOf("$start 12600 - -"), store.adapterSamples())
+        assertEquals(2, store.pending)
+        assertEquals("the trip began with the car", start + hour, store.trip!!.startedAt)
+
+        store.adapterVolts(start + 2 * hour, 13.1, isFirst = false)
+        store.adapterVolts(start + 2 * hour + 4 * minute, 12.9, isFirst = false)
+        store.adapterVolts(start + 2 * hour + 5 * minute, 12.8, isFirst = false)
+        assertEquals("no trip gets longer", start + hour, store.trips().first().lastAt)
+        store.close()
+        store = open()
+        assertEquals(listOf(13_100L to hour, 12_800L to hour + 5 * minute), store.adapterReadings().drop(1).map { it.mv to it.sinceCarMs })
+        store.record(start + 3 * hour, rpm(2))
+        store.record(start + 3 * hour + 1, rpm(3))
+        assertEquals("each once", 3, store.adapterSamples().size)
+        assertEquals(store.unconfirmed(100).size.toLong(), store.pending)
+    }
+
+    @Test fun `the car's own voltage checks the adapter only if the car was on before`() {
+        val store = open()
+        fun session(at: Long, adapter: Double, answersAfter: Long, car: Double, carAfter: Long): Long? {
+            store.adapterVolts(at, adapter, isFirst = true)
+            store.answered(at + answersAfter)
+            store.record(at + carAfter - 1, rpm(at.toInt()))
+            store.record(at + carAfter, volts(car))
+            return store.adapterReadings().last().carMv
+        }
+        assertEquals(14_600L, session(start, 14.8, 300, 14.6, 20_000))
+        assertEquals("$start 14800 0 14600", store.adapterSamples().single())
+        assertNull("the car was switched on later", session(start + hour, 14.8, 5_000, 14.6, 20_000))
+        assertNull("too long after", session(start + 2 * hour, 14.8, 300, 14.6, 130_000))
+        assertNull("it began to charge in between", session(start + 3 * hour, 12.4, 300, 14.6, 20_000))
+        store.record(start + 4 * hour, rpm(7))
+        assertEquals(4, store.adapterSamples().size)
+    }
+
+    @Test fun `a value that a raw answer has already is shown and not stored`() {
+        val store = open()
+        val readings = listOf(Reading("raw_7e2_2181", text = "50", isRaw = true), Reading("hv_block_1_v", num = 25.0, isStored = false))
+        assertEquals(readings, store.record(start, readings))
+        assertEquals(listOf("raw_7e2_2181"), store.unconfirmed(10).map { it.key })
     }
 
     /** At 60 km/h with the engine, from [from] for so many seconds. The air flow comes every ten. */

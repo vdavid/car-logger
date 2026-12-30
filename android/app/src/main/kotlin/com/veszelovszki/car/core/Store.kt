@@ -5,10 +5,13 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import com.veszelovszki.car.Json
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 data class Sample(val seq: Long, val ts: Long, val trip: String, val key: String, val num: Double?, val text: String?) {
     fun toJson(): String = Json.obj(
@@ -23,6 +26,13 @@ data class Sample(val seq: Long, val ts: Long, val trip: String, val key: String
 data class Baseline(val ts: Long, val km: Int)
 
 data class Trip(val id: String, val startedAt: Long, val startKm: Double?)
+
+/** The adapter's own voltmeter at [ts]. [sinceCarMs] is how long ago the car last answered, 0 if it was on, and [carMv] what the car itself said right after, if it was on. */
+data class AdapterReading(val ts: Long, val mv: Long, val sinceCarMs: Long?, val carMv: Long?) {
+    /** As a sample's text, see the server's `parseAdapter`. */
+    fun text() = "$ts $mv ${sinceCarMs ?: "-"} ${carMv ?: "-"}"
+    fun json() = JSONArray().put(ts).put(mv).put(sinceCarMs ?: JSONObject.NULL).put(carMv ?: JSONObject.NULL)
+}
 
 /**
  * Every sample, from the reading until the server confirmed it twice. A committed call survives a crash and a power cut.
@@ -63,6 +73,13 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
 
     private class Stored(val num: Double?, val text: String?, val ts: Long)
 
+    /** Readings of the adapter that no sample has yet. */
+    private var unsentAdapter = 0L
+
+    /** The first adapter reading of this session, while the car's own may still follow. It counts only if the car was on already. */
+    private class Check(val ts: Long, var wasOn: Boolean = false)
+    private var check: Check? = null
+
     /** The last stored value of each key in this trip and process. */
     private val lastStored = HashMap<String, Stored>()
 
@@ -80,6 +97,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         odometer = lastOdometer()?.second?.toInt()
         pending = count("SELECT COUNT(*) FROM samples WHERE confirmed_at IS NULL")
         refused = count("SELECT COUNT(*) FROM quarantine")
+        unsentAdapter = count("SELECT COUNT(*) FROM adapter_volts WHERE sent = 0")
         val trips = storedTrips()
         pastTrips = trips.filter { it.id != trip?.id }
         meter = trip?.let { now -> meterFor(trips.find { it.id == now.id } ?: TripSummary(now.id, now.startedAt, lastAnswer, now.startKm)) }
@@ -128,6 +146,10 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
     /** The car answered, whatever it said. Starts a trip after five silent minutes. */
     @Synchronized
     fun answered(ts: Long) {
+        check?.let { if (!it.wasOn) if (ts - it.ts in 0..ON_ALREADY_MS) {
+            it.wasOn = true
+            write("UPDATE adapter_volts SET since_car = 0 WHERE ts = ?", it.ts)
+        } else check = null }
         val current = trip
         if (current == null || abs(ts - lastAnswer) > TRIP_GAP_MS) {
             val fresh = Trip(UUID.randomUUID().toString(), ts, null)
@@ -162,6 +184,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         val current = trip!!
         val believed = readings.filter { it.key != ODOMETER || odometerFits(ts, it.num!!) }
         val due = readings
+            .filter { it.isStored }
             .map { if (it in believed) it else it.copy(key = REJECTED_ODOMETER) }
             .filter { reading ->
                 val last = lastStored[reading.key]
@@ -183,7 +206,14 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         }
 
         val km = due.firstOrNull { it.key == ODOMETER }?.num
+        compareAdapter(ts, due)
+        // One that the car may still say something about waits for that.
+        val adapter = if (unsentAdapter > 0 && check == null) adapterReadings("sent = 0") else emptyList()
         transaction {
+            for (reading in adapter) {
+                write("INSERT INTO samples (ts, trip, key, text) VALUES (?, ?, ?, ?)", ts, current.id, ADAPTER_VOLTS, reading.text())
+                write("UPDATE adapter_volts SET sent = 1 WHERE ts = ?", reading.ts)
+            }
             for (reading in due) {
                 write(
                     "INSERT INTO samples (ts, trip, key, num, text) VALUES (?, ?, ?, ?, ?)",
@@ -209,10 +239,65 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         tripSavedAt = ts
         unsavedKm.clear()
         if (km != null) odometer = km.toInt()
-        pending += due.size
+        pending += due.size + adapter.size
+        unsentAdapter -= adapter.size
         for (reading in due) lastStored[reading.key] = Stored(reading.num, reading.text, ts)
         if (km != null && current.startKm == null) trip = current.copy(startKm = km)
         return believed
+    }
+
+    /** What the car says about its 12 V system soon after the adapter did, both while it was on, tells how far off the adapter is. */
+    private fun compareAdapter(ts: Long, readings: List<Reading>) {
+        val check = check ?: return
+        val mv = readings.find { it.key == "battery_12v" }?.num?.let { (it * 1_000).roundToLong() }
+        if (ts - check.ts in 0..CHECK_MS) {
+            if (mv == null) return
+            // More apart than that, the car started to charge in between.
+            write("UPDATE adapter_volts SET car_mv = ? WHERE ts = ? AND mv - ? BETWEEN -500 AND 2000", mv, check.ts, mv)
+        }
+        this.check = null
+    }
+
+    /**
+     * The adapter measures the 12 V battery by itself, also while the car sleeps. That's no answer of the car's, so it starts and prolongs no trip. It becomes a sample
+     * with the car's next answer, since every sample belongs to a trip, and has its own time in its text.
+     */
+    @Synchronized
+    fun adapterVolts(ts: Long, volts: Double, isFirst: Boolean) {
+        val last = db.rawQuery("SELECT MAX(ts) FROM adapter_volts", null).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+        if (last != null && abs(ts - last) < ADAPTER_EVERY_MS) return
+        write(
+            "INSERT OR IGNORE INTO adapter_volts (ts, mv, since_car, sent) VALUES (?, ?, ?, 0)",
+            ts, (volts * 1_000).roundToLong(), (ts - lastAnswer).takeIf { lastAnswer > 0 && it >= 0 },
+        )
+        unsentAdapter = count("SELECT COUNT(*) FROM adapter_volts WHERE sent = 0")
+        check = if (isFirst) Check(ts) else null
+    }
+
+    /** All that this phone ever took, oldest first. */
+    fun adapterReadings(where: String = "1"): List<AdapterReading> =
+        db.rawQuery("SELECT ts, mv, since_car, car_mv FROM adapter_volts WHERE $where ORDER BY ts", null).use { row ->
+            buildList {
+                while (row.moveToNext()) add(
+                    AdapterReading(row.getLong(0), row.getLong(1), if (row.isNull(2)) null else row.getLong(2), if (row.isNull(3)) null else row.getLong(3)),
+                )
+            }
+        }
+
+    /** The samples above [seq] that [DriveHistory] sums up, by drive. */
+    fun drivesAbove(seq: Long): List<DriveSamples> {
+        val spans = db.rawQuery("SELECT trip, MIN(ts), MAX(ts) FROM samples WHERE seq > $seq GROUP BY trip ORDER BY 2", null).use { row ->
+            buildList { while (row.moveToNext()) add(Triple(row.getString(0), row.getLong(1), row.getLong(2))) }
+        }
+        val points = HashMap<String, HashMap<String, MutableList<DriveSamples.Point>>>()
+        val keys = DriveHistory.KEYS.joinToString { "'$it'" }
+        db.rawQuery("SELECT trip, key, ts, num, text FROM samples WHERE seq > $seq AND key IN ($keys) ORDER BY ts, seq", null).use { row ->
+            while (row.moveToNext()) {
+                points.getOrPut(row.getString(0), ::HashMap).getOrPut(row.getString(1), ::mutableListOf) +=
+                    DriveSamples.Point(row.getLong(2), row.doubleOrNull(3), if (row.isNull(4)) null else row.getString(4))
+            }
+        }
+        return spans.map { (trip, from, to) -> DriveSamples(trip, from, to, points[trip].orEmpty()) }
     }
 
     /** It never goes down, and never gains more than 700 km in a day, against every reading of the last day. */
@@ -405,7 +490,7 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
     companion object {
         private fun Cursor.doubleOrNull(column: Int) = if (isNull(column)) null else getDouble(column)
 
-        private const val VERSION = 4
+        private const val VERSION = 5
 
         /** What the screens show without the car, with its age. The odometer has a table of its own. */
         val LAST_VALUES = setOf(
@@ -416,6 +501,14 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         private const val SAVE_TRIP_MS = 10_000L
         const val ODOMETER = "odometer_km"
         const val REJECTED_ODOMETER = "odometer_km_rejected"
+        const val ADAPTER_VOLTS = "adapter_v"
+
+        /** The surface charge fades over hours, so more often would only fill the table. */
+        private const val ADAPTER_EVERY_MS = 5 * 60_000L
+
+        /** The first question goes out right after the adapter's reading. */
+        private const val ON_ALREADY_MS = 3_000L
+        private const val CHECK_MS = 120_000L
         const val TRIP_GAP_MS = 5 * 60_000L
         const val RESEND_AFTER_MS = 60 * 60_000L
 
@@ -440,6 +533,15 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
             val (km, liters) = it.split(':').takeIf { parts -> parts.size == 2 } ?: return@mapNotNull null
             (km.toIntOrNull() ?: return@mapNotNull null) to (liters.toDoubleOrNull() ?: return@mapNotNull null)
         }
+
+        /** Version 5: the adapter's own voltmeter. A few rows a day, and they stay. */
+        private const val FIFTH = """CREATE TABLE adapter_volts (
+                ts INTEGER PRIMARY KEY,
+                mv INTEGER NOT NULL,
+                since_car INTEGER,
+                car_mv INTEGER,
+                sent INTEGER NOT NULL
+            )"""
 
         /** Version 4: the fuel. Older trips never have any. */
         private val fourth = listOf("fuel_l", "fuel_km", "marks", "outside_c", "coolant_start_c", "warm_km", "regen_kwh", "driven_km")
@@ -582,12 +684,13 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
                             baseline?.let { db.execSQL("INSERT INTO odometer (ts, km) VALUES (${it.ts}, ${it.km})") }
                         }
                         if (db.version < 2) second.forEach(db::execSQL)
-                        fourth.forEach(db::execSQL) // Ahead of the next step, which saves trips the way they are now.
+                        if (db.version < 4) fourth.forEach(db::execSQL) // Ahead of the next step, which saves trips the way they are now.
                         if (db.version < 2) tripsFromSamples(db)
                         if (db.version < 3) {
                             third.forEach(db::execSQL)
                             lastFromSamples(db)
                         }
+                        db.execSQL(FIFTH)
                         db.version = VERSION
                         db.setTransactionSuccessful()
                     } finally {

@@ -13,8 +13,11 @@ class UploadJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread(name = "upload-job") {
             val retry = try {
-                val uploader = Car.get(this).uploader
-                uploader.isOn && !uploader.sendAll()
+                val car = Car.get(this)
+                val isDone = car.uploader.sendAll()
+                // What's uploaded leaves the phone an hour later, so the pages need the server's word on it, also offline.
+                if (isDone) car.history.refresh()
+                car.uploader.isOn && !isDone
             } catch (e: RuntimeException) {
                 AppState.log("Upload job: ${e.message}")
                 true

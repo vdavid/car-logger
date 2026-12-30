@@ -44,7 +44,7 @@
       ]
     },
     {
-      "header": "7E2", "command": "2192", "tier": "medium", "status": "tried",
+      "header": "7E2", "command": "2192", "tier": "slow", "status": "tried",
       "source": "vincent1449p's gen 3 sheet and OBDb Prius v agree, and OBDb has replies from a 2012 Prius v. Those cars have 14 NiMH blocks of about 14 V. Expect 8 blocks of about 25 V here: a lithium 2012 Prius plug-in reads that way with the same scale on 2181 (PriusChat thread 104779, post 42).",
       "signals": [
         { "key": "hv_block_min_v", "name": "Weakest battery block", "unit": "V", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 5, "max": 40 },
@@ -176,15 +176,15 @@
       ]
     },
     {
-      "header": "7E2", "command": "2187", "tier": "slow", "status": "candidate",
-      "source": "vincent1449p's gen 3 sheet and OBDb agree. OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Both have NiMH batteries, so the sensors may differ here. Bytes 2-3 are the first battery sensor, 0-1 the air going in.",
+      "header": "7E2", "command": "2187", "tier": "slow", "status": "tried",
+      "source": "vincent1449p's gen 3 sheet and OBDb agree. OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. Both have NiMH batteries, so the sensors may differ here. Bytes 2-3 are the first battery sensor, 0-1 the air going in. This car answers, and the value is plausible.",
       "signals": [
         { "key": "hv_battery_c", "name": "Hybrid battery temperature", "unit": "°C", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 255.9, "div": 65535, "add": -50, "min": -39, "max": 100 }
       ]
     },
     {
-      "header": "7E2", "command": "218E", "tier": "slow", "status": "candidate",
-      "source": "vincent1449p's gen 3 sheet and OBDb agree. OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it.",
+      "header": "7E2", "command": "218E", "tier": "slow", "status": "tried",
+      "source": "vincent1449p's gen 3 sheet and OBDb agree. OBDb has replies from a 2012 Prius v, and the 2018 Auris hybrid answers it. This car answers, and the value is plausible.",
       "signals": [
         { "key": "hv_fan_level", "name": "Hybrid battery fan", "unit": "%", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 2, "add": 0, "min": 0, "max": 100 }
       ]
@@ -952,10 +952,11 @@
       ]
     },
     {
-      "header": "7E2", "command": "2141", "tier": "once", "status": "candidate",
-      "source": "OBDb. Replies from the 2012 Prius v. In it: Shift sensor main, Shift sensor sub, Shift sensor select main, Shift sensor select sub, Auxiliary battery temperature, Engine rev, sensor, Park position switch terminal voltage.",
+      "header": "7E2", "command": "2141", "tier": "once", "status": "tried",
+      "source": "OBDb's Prius v and CT 200h agree on the auxiliary battery's temperature in byte 4, and OBDb has replies from the 2012 Prius v. This car answers, and the temperature is plausible. Also in it: Shift sensor main, Shift sensor sub, Shift sensor select main, Shift sensor select sub, Engine rev, sensor, Park position switch terminal voltage.",
       "signals": [
-        { "key": "raw_7e2_2141", "name": "Shift lever sensors, undecoded", "raw": true }
+        { "key": "raw_7e2_2141", "name": "Shift lever sensors and more, undecoded", "raw": true },
+        { "key": "battery_12v_c", "name": "12 V battery temperature", "unit": "°C", "bit_offset": 32, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 90, "stored": false }
       ]
     },
     {
@@ -1001,17 +1002,33 @@
       ]
     },
     {
-      "header": "7E2", "command": "2181", "tier": "slow", "status": "candidate",
-      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Battery block 1 voltage, Battery block 2 voltage, Battery block 3 voltage, Battery block 4 voltage, Battery block 5 voltage, Battery block 6 voltage, Battery block 7 voltage, Battery block 8 voltage, Battery block 9 voltage, and more.",
+      "header": "7E2", "command": "2181", "tier": "medium", "status": "tried",
+      "source": "OBDb's Prius and Prius v agree on the scale, 16 bits per block, and OBDb has replies from the 2012 Prius v and the 2018 Auris hybrid. Those have 14 nickel blocks. This car answers with eight blocks of about 25 V, which fit between the lowest and the highest of 2192. Seven lithium cells each: 56 cells by Toyota's rescue guide for the Prius+. Behind the blocks comes the 12 V system, on OBDb's scale for it (raw * 47 / 38550 - 40).",
       "signals": [
-        { "key": "raw_7e2_2181", "name": "Voltage of every battery block, undecoded", "raw": true }
+        { "key": "raw_7e2_2181", "name": "All battery blocks in one answer", "raw": true },
+        { "key": "hv_block_1_v", "name": "Battery block 1", "unit": "V", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 17.5, "max": 31.5, "stored": false },
+        { "key": "hv_block_2_v", "name": "Battery block 2", "unit": "V", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 17.5, "max": 31.5, "stored": false },
+        { "key": "hv_block_3_v", "name": "Battery block 3", "unit": "V", "bit_offset": 32, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 17.5, "max": 31.5, "stored": false },
+        { "key": "hv_block_4_v", "name": "Battery block 4", "unit": "V", "bit_offset": 48, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 17.5, "max": 31.5, "stored": false },
+        { "key": "hv_block_5_v", "name": "Battery block 5", "unit": "V", "bit_offset": 64, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 17.5, "max": 31.5, "stored": false },
+        { "key": "hv_block_6_v", "name": "Battery block 6", "unit": "V", "bit_offset": 80, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 17.5, "max": 31.5, "stored": false },
+        { "key": "hv_block_7_v", "name": "Battery block 7", "unit": "V", "bit_offset": 96, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 17.5, "max": 31.5, "stored": false },
+        { "key": "hv_block_8_v", "name": "Battery block 8", "unit": "V", "bit_offset": 112, "bit_length": 16, "signed": false, "mul": 79.99, "div": 65535, "add": 0, "min": 17.5, "max": 31.5, "stored": false }
       ]
     },
     {
-      "header": "7E2", "command": "2195", "tier": "once", "status": "candidate",
-      "source": "OBDb. Replies from the 2012 Prius v. In it: Internal resistance R01, Internal resistance R02, Internal resistance R03, Internal resistance R04, Internal resistance R05, Internal resistance R06, Internal resistance R07, Internal resistance R08, Internal resistance R09, and more.",
+      "header": "7E2", "command": "2195", "tier": "once", "status": "tried",
+      "source": "OBDb's Prius and Prius v agree: a byte per block, in milliohms. OBDb has replies from the 2012 Prius v. This car answers with eight bytes. Whether it measures them is open: see whether they ever change.",
       "signals": [
-        { "key": "raw_7e2_2195", "name": "Resistance of every battery block, undecoded", "raw": true }
+        { "key": "raw_7e2_2195", "name": "Resistance of all battery blocks", "raw": true },
+        { "key": "hv_block_1_mohm", "name": "Battery block 1, resistance", "unit": "mΩ", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 254, "stored": false },
+        { "key": "hv_block_2_mohm", "name": "Battery block 2, resistance", "unit": "mΩ", "bit_offset": 8, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 254, "stored": false },
+        { "key": "hv_block_3_mohm", "name": "Battery block 3, resistance", "unit": "mΩ", "bit_offset": 16, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 254, "stored": false },
+        { "key": "hv_block_4_mohm", "name": "Battery block 4, resistance", "unit": "mΩ", "bit_offset": 24, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 254, "stored": false },
+        { "key": "hv_block_5_mohm", "name": "Battery block 5, resistance", "unit": "mΩ", "bit_offset": 32, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 254, "stored": false },
+        { "key": "hv_block_6_mohm", "name": "Battery block 6, resistance", "unit": "mΩ", "bit_offset": 40, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 254, "stored": false },
+        { "key": "hv_block_7_mohm", "name": "Battery block 7, resistance", "unit": "mΩ", "bit_offset": 48, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 254, "stored": false },
+        { "key": "hv_block_8_mohm", "name": "Battery block 8, resistance", "unit": "mΩ", "bit_offset": 56, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 1, "max": 254, "stored": false }
       ]
     },
     {

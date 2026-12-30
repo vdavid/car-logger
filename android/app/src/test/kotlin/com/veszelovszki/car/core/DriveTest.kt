@@ -97,6 +97,7 @@ class DriveTest {
     private lateinit var elm: FakeElm
     private lateinit var session: ElmSession
     private val live = mutableListOf<Boolean>()
+    private val measured = mutableListOf<Triple<Long, Double, Boolean>>()
     private val silent = mutableListOf<Boolean?>()
     private val stored = mutableListOf<Triple<Long, String, Double?>>()
     private var onReadings: (before: Boolean) -> Unit = {}
@@ -106,6 +107,10 @@ class DriveTest {
         override fun live(isLive: Boolean) { live += isLive }
         override fun silent(isCarOn: Boolean?) { silent += isCarOn }
         override fun answered(ts: Long) = store.answered(ts)
+        override fun adapterVolts(ts: Long, volts: Double, isFirst: Boolean) {
+            measured += Triple(seconds, volts, isFirst)
+            store.adapterVolts(ts, volts, isFirst)
+        }
         override fun readings(ts: Long, tier: Tier, readings: List<Reading>) {
             onReadings(true)
             for (reading in store.record(ts, readings)) stored += Triple(ts, reading.key, reading.num)
@@ -185,6 +190,30 @@ class DriveTest {
         val quiet = elm.sent.filter { !it.second.startsWith("AT") }.takeLast(40)
         assertTrue("only the speed", quiet.all { it.second == "010D" })
         assertTrue("${asked("010D")}", asked("010D") < 60 + 20 + 3 * 24 + 25 + 5)
+    }
+
+    @Test fun `the adapter's voltmeter is read once before the first question, and never while the car answers`() {
+        open()
+        setups = { if (it == "ATRV") "14.8V" else null }
+        connect(stop = forSeconds(300))
+        assertEquals(1, asked("ATRV"))
+        assertTrue(elm.sent.indexOfFirst { it.second == "ATRV" } < elm.sent.indexOfFirst { it.second == "010D" })
+        assertEquals(listOf(14.8 to true), measured.map { it.second to it.third })
+    }
+
+    @Test fun `after the ignition goes off, the battery's voltage comes with what's asked anyway`() {
+        open()
+        setups = { if (it == "ATRV") (if (ignition) "14.8V" else "12.9V") else null }
+        connect(stop = forSeconds(60))
+        val before = seconds
+        connect {
+            if (seconds > before + 60) ignition = false
+            false
+        }
+        val off = store.adapterReadings().filter { it.mv == 12_900L }
+        assertEquals("ten minutes until it lets the adapter go", 2, off.size)
+        assertTrue("$off", off.all { it.sinceCarMs!! > 0 })
+        assertTrue("${asked("ATRV")}", asked("ATRV") <= 1 + 21)
     }
 
     /** The adapter answers, and nothing from the car gets through. */

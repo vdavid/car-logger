@@ -32,6 +32,7 @@ func TestCatalogIsValid(t *testing.T) {
 
 // Every signal needs at least one golden answer that decodes to a value. The expected values are worked out by hand.
 func TestGoldenDecodes(t *testing.T) {
+	const blocks = "61 81 50 00 50 80 51 00 51 80 52 00 52 80 53 00 53 80 AE 00 08"
 	cases := []struct {
 		key, answer string
 		num         float64
@@ -68,9 +69,28 @@ func TestGoldenDecodes(t *testing.T) {
 		{key: "hv_block_min_v", answer: "61 92 50 00 03 50 80 06 08 00 00 00 00 00 00 00 00", num: 24.997256},
 		{key: "hv_block_max_v", answer: "61 92 50 00 03 50 80 06 08 00 00 00 00 00 00 00 00", num: 25.153489},
 		{key: "hv_block_count", answer: "61 92 50 00 03 50 80 06 08 00 00 00 00 00 00 00 00", num: 8},
-		{key: "fuel_l", answer: "61 29 58", num: 44},          // 88 / 2
-		{key: "fuel_pct", answer: "61 29 58", num: 97.777778}, // 44 of 45 L
-		{key: "fuel_pct", answer: "61 29 2D", num: 50},        // 45 * 10 / 9
+		// Eight blocks, 0x5000 to 0x5380, then what else is in there. Made up.
+		{key: "hv_block_1_v", answer: blocks, num: 24.997256}, // 0x5000 * 79.99 / 65535
+		{key: "hv_block_2_v", answer: blocks, num: 25.153489}, // 0x5080 * 79.99 / 65535
+		{key: "hv_block_3_v", answer: blocks, num: 25.309722}, // 0x5100 * 79.99 / 65535
+		{key: "hv_block_4_v", answer: blocks, num: 25.465955}, // 0x5180 * 79.99 / 65535
+		{key: "hv_block_5_v", answer: blocks, num: 25.622188}, // 0x5200 * 79.99 / 65535
+		{key: "hv_block_6_v", answer: blocks, num: 25.778421}, // 0x5280 * 79.99 / 65535
+		{key: "hv_block_7_v", answer: blocks, num: 25.934654}, // 0x5300 * 79.99 / 65535
+		{key: "hv_block_8_v", answer: blocks, num: 26.090886}, // 0x5380 * 79.99 / 65535
+		{key: "hv_block_1_v", answer: "61 81 00 00", num: 0, dropped: "out of range"},
+		{key: "hv_block_1_mohm", answer: "61 95 0A 0B 0C 0D 0E 0F 10 11", num: 10},
+		{key: "hv_block_2_mohm", answer: "61 95 0A 0B 0C 0D 0E 0F 10 11", num: 11},
+		{key: "hv_block_3_mohm", answer: "61 95 0A 0B 0C 0D 0E 0F 10 11", num: 12},
+		{key: "hv_block_4_mohm", answer: "61 95 0A 0B 0C 0D 0E 0F 10 11", num: 13},
+		{key: "hv_block_5_mohm", answer: "61 95 0A 0B 0C 0D 0E 0F 10 11", num: 14},
+		{key: "hv_block_6_mohm", answer: "61 95 0A 0B 0C 0D 0E 0F 10 11", num: 15},
+		{key: "hv_block_7_mohm", answer: "61 95 0A 0B 0C 0D 0E 0F 10 11", num: 16},
+		{key: "hv_block_8_mohm", answer: "61 95 0A 0B 0C 0D 0E 0F 10 11", num: 17},
+		{key: "battery_12v_c", answer: "61 41 70 71 40 41 3C 00 00 80", num: 20}, // 60 - 40
+		{key: "fuel_l", answer: "61 29 58", num: 44},                             // 88 / 2
+		{key: "fuel_pct", answer: "61 29 58", num: 97.777778},                    // 44 of 45 L
+		{key: "fuel_pct", answer: "61 29 2D", num: 50},                           // 45 * 10 / 9
 		{key: "fuel_l", answer: "61 29 00", dropped: "null"},
 		{key: "fuel_pct", answer: "61 29 00", dropped: "null"},
 		// Answers of a 2012 Prius v, recorded by OBDb, unless noted.
@@ -323,6 +343,7 @@ func TestValidateCatches(t *testing.T) {
 		"computer takes only":   strings.NewReplacer(`"7E0"`, `"780"`, `2128`, `0101`).Replace(valid),
 		"computer is raw":       one(`"7E0"`, `"780"`),
 		"needs a sub_add":       one(`"7E0"`, `"750"`),
+		"needs the raw answer":  one(`"add": 0`, `"add": 0, "stored": false`),
 		"whole answer":          one(`"add": 0`, `"add": 0, "raw": true`),
 		"past the 1-byte answer": strings.NewReplacer(`2128`, `010D`, `candidate`, `standard`,
 			`"bit_length": 8`, `"bit_length": 16`).Replace(valid),

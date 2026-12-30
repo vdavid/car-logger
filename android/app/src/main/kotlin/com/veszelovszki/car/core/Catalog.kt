@@ -33,6 +33,8 @@ data class Signal(
     val record: String? = null,
     /** For a code that stands for two things. */
     val split: Split? = null,
+    /** False for a value that's only shown: the raw answer next to it has it already, and that one is kept. */
+    val isStored: Boolean = true,
     /** For people, on the page's All readings. */
     val name: String = key,
     val unit: String? = null,
@@ -137,6 +139,7 @@ data class Catalog(val requests: List<Request>) {
             }
             val array = json.getJSONArray("signals")
             val signals = List(array.length()) { signal(array.getJSONObject(it)) }
+            require(signals.all { it.isStored } || signals.any { it.raw }) { "$ask: a value that isn't stored needs the raw answer next to it" }
             val isSelfTest = ask is Ask.Query && ask.command.startsWith("06")
             require(signals.all { it.raw || (it.record != null) == isSelfTest }) { "$ask: service 06, and only that, needs a record" }
             return Request(ask, Tier.valueOf(json.getString("tier")), status, signals, isPersonal = json.optBoolean("personal"))
@@ -164,6 +167,7 @@ data class Catalog(val requests: List<Request>) {
                 split = json.optJSONObject("split")?.let {
                     Split(it.getString("text"), it.getString("standing"), it.getString("otherwise"), it.getString("by"), it.getString("says"))
                 },
+                isStored = json.optBoolean("stored", true),
                 name = json.optString("name", json.getString("key")),
                 unit = json.optString("unit").ifEmpty { null },
             )

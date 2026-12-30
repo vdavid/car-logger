@@ -15,6 +15,9 @@ interface PollerEvents {
      */
     fun silent(isCarOn: Boolean?) {}
     fun answered(ts: Long)
+
+    /** The adapter's own voltmeter. It may be off by more than a volt. [isFirst] is the one before the first question of a session. */
+    fun adapterVolts(ts: Long, volts: Double, isFirst: Boolean) {}
     fun readings(ts: Long, tier: Tier, readings: List<Reading>)
     fun log(line: String)
 
@@ -195,6 +198,9 @@ class Poller(
         events.live(false)
         try {
             session.use(tuner.talk)
+            // Nobody asked the car yet, so this can't make a known answer late. If the car sleeps, it's the battery at rest, and if not, its own
+            // reading follows, which says how far off the adapter is. Talking like version 0.2 is for an adapter that takes nothing extra.
+            if (!session.talk.isBare) measure(isFirst = true)
             while (true) {
                 if (session.isClosed) return gone()
                 tellAirFlow()
@@ -244,7 +250,7 @@ class Poller(
         // Someone works on the adapter by hand, so it gets only the speed, and a filter of theirs may be all that's silent.
         if (session.manualSetups > 0) return events.silent(null)
         if (isCarOn != null && clock.mono() - voltageAt < VOLTAGE_EVERY_MS) return
-        val volts = session.send("ATRV").lines.singleOrNull()?.let(VOLTAGE::matchEntire)?.groupValues?.get(1)?.toDouble()
+        val volts = measure(isFirst = false)
         val isCharging = volts != null && volts >= CHARGING_V
         // The battery keeps some of its charging voltage for a moment after the car is switched off, so once isn't enough.
         val isOn = if (!isCharging) false else if (wasCharging) true else null
@@ -254,6 +260,12 @@ class Poller(
         if (isOn != isCarOn) events.log("The car is silent, and the adapter measures ${volts ?: "no voltage"}")
         isCarOn = isOn
         events.silent(isOn)
+    }
+
+    private fun measure(isFirst: Boolean): Double? {
+        val volts = session.send("ATRV").lines.singleOrNull()?.let(VOLTAGE::matchEntire)?.groupValues?.get(1)?.toDouble()
+        if (volts != null) events.adapterVolts(clock.wall(), volts, isFirst)
+        return volts
     }
 
     /** Not past the moment when the speed is due. */
