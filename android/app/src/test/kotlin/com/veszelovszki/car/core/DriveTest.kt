@@ -354,6 +354,50 @@ class DriveTest {
         assertEquals(0, asked("ATCF127") + asked("ATCF600"))
     }
 
+    @Test fun `a connection lost while listening isn't the capture's fault`() {
+        open()
+        val capture = capturing(captures())
+        var drops = 0
+        // Three times in a row, and in the middle of a listen.
+        bus = {
+            if (drops < 3) {
+                drops++
+                elm.disconnect()
+            }
+            emptyList()
+        }
+        repeat(3) { assertEquals(Poller.End.ADAPTER_GONE, connect(stop = forSeconds(60))) }
+        assertFalse("$log", capture.isOff)
+        connect(stop = forSeconds(60))
+        assertTrue(asked("ATMA") > 10)
+    }
+
+    @Test fun `switched on again after trouble, it listens again`() {
+        open()
+        val capture = capturing(captures())
+        var isBad = true
+        setups = { if (it == "ATCF127" && isBad) "?" else null }
+        connect(stop = forSeconds(60))
+        assertTrue(capture.isOff)
+        isBad = false
+        connect(onSession = { capture.startOver() }, stop = forSeconds(60))
+        assertFalse(capture.isOff)
+        assertTrue("${asked("ATMA")}", asked("ATMA") > 10)
+        assertTrue(asked("ATCF127") > 0)
+    }
+
+    @Test fun `a car with nothing to hear gets fewer listens, and one frame changes that`() {
+        open()
+        capturing(captures())
+        bus = { emptyList() }
+        asks = Catalog(catalog.requests.filter { it.ask is Ask.Query })
+        val quietAt = seconds + 300
+        connect { if (seconds >= quietAt) bus = { listOf("6200000000000200000") }; seconds >= quietAt + 600 }
+        val listens = elm.sent.indices.filter { elm.sent[it].second == "ATMA" }.map { (elm.sentAt[it] - began) / 1_000 - (quietAt - 300) }
+        assertTrue("$listens", listens.count { it < 200 } in 50..70 && listens.count { it in 200 until 300 } <= 5)
+        assertTrue("$listens", listens.count { it >= 700 } > 50)
+    }
+
     @Test fun `an adapter that keeps the filter after a listen gets a new one, and no more listens`() {
         open()
         val capture = capturing(captures())

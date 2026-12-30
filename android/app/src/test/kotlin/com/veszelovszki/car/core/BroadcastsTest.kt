@@ -83,7 +83,7 @@ class BroadcastsTest {
         val signsAt = mutableListOf<Long>()
         val end = clock.mono() + 1_800_000
         // One listen is 400 ms of the car's time, and the frame falls into it or not.
-        fun broadcasts() = if (clock.mono() / 1_000 != (clock.mono() - 400) / 1_000) listOf(rsa1(1, 70), "48A0000000000000001") else emptyList()
+        fun broadcasts() = listOf("6200000000000200000") + if (clock.mono() / 1_000 != (clock.mono() - 400) / 1_000) listOf(rsa1(1, 70), "48A0000000000000001") else emptyList()
         val elm = FakeElm(
             clock, { _, command -> if (command.startsWith("01")) "%02X".format(0x41) + command.drop(2) + "32323232".take(if (command == "010C") 4 else 2) else null },
             ::broadcasts, davids = DavidsAdapter(Random(1)),

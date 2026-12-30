@@ -174,6 +174,10 @@ class ElmSession(
 
     val isClosed get() = closed.count == 0L
 
+    /** The connection went away by itself, so it says nothing about what was being asked. */
+    @Volatile var isLost = false
+        private set
+
     init {
         // Bluetooth streams have no read timeout, so a thread does the blocking reads.
         thread(name = "elm-reader", isDaemon = true) { readLoop() }
@@ -756,6 +760,7 @@ class ElmSession(
             output.write(text.toByteArray(Charsets.US_ASCII))
             output.flush()
         } catch (e: IOException) {
+            if (!isClosed) isLost = true
             close()
             throw e
         }
@@ -793,6 +798,7 @@ class ElmSession(
         } catch (_: IOException) {
             // Same as end of stream: the adapter is gone.
         } finally {
+            if (!isClosed) isLost = true
             close()
         }
     }
