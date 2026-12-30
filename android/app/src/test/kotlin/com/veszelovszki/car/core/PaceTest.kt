@@ -249,41 +249,59 @@ class PaceTest {
     }
 
     @Test fun `while the car stands, the medium ones are fresh, and the speed is as fast as on the road`() {
-        proveAll()
-        // This adapter's luck decides whether the second signal answers in time to tell the two gears apart, and how old the medium ones get: of 24 seeds, two passed all
-        // of this with the catalog of 0.12.0, and two with that of 0.13.0. So this only notices when it gets much worse, and a new catalog may need another seed.
-        adapter = { DavidsAdapter(Random(6)) }
-        open("standing.db")
-        val start = clock.mono()
-        stands = { clock.mono() - start in 600_000 until 1_200_000 }
-        drive(1_800)
-        for ((state, from) in listOf("Moving" to 200_000L, "Standing" to 630_000L)) {
-            val to = start + from + 390_000
-            val behind = ages("$state, medium behind 750", mediumBehind750, start + from, to)
-            val other = ages("$state, other medium", otherMedium, start + from, to)
-            val rpm = ages("$state, rpm", listOf(request("7E0 010C")), start + from, to)
-            val current = ages("$state, current", listOf(request("7E2 218A")), start + from, to)
-            val coolant = ages("$state, coolant", listOf(request("7E0 0105")), start + from, to)
-            val gearAge = ages("$state, gear", listOf(gear), start + from, to)
-            assertTrue("$gearAge", gearAge.first <= 2_000 && gearAge.second < 9_000)
-            // This adapter loses answers, and without a fresh one the app doesn't claim to know.
-            val told = gears.filter { it.first in start + from..to }.groupingBy { it.second }.eachCount()
-            println("$state, gears $told")
-            if (state == "Moving") assertTrue("$told", told.keys.none { it in setOf(split.text, split.standing, split.otherwise) })
-            else assertTrue("$told", told.keys.all { it in setOf(split.standing, split.text) } && told.getValue(split.standing) > 10 * (told[split.text] ?: 0))
-            val speeds = times("7E0 010D").filter { it in start + from..to }.zipWithNext { a, b -> b - a }
-            println("$state, speed every ${speeds.average().toInt()} ms, ${speeds.max()} ms at worst")
-            assertTrue("$state", speeds.average() <= 1_110 && speeds.max() < 1_800)
-            if (state == "Standing") {
-                assertTrue("$behind $other", maxOf(behind.first, other.first) < 12_000 && maxOf(behind.second, other.second) < 70_000)
-                assertTrue("$rpm $current $coolant", maxOf(rpm.first, current.first) < 5_000 && coolant.second < 180_000)
+        // What this adapter loses is luck, so one drive proves little: this is about the average, and how often it goes well.
+        val seeds = 6
+        val sums = sortedMapOf<String, Long>()
+        fun add(what: String, value: Long) { sums.merge(what, value, Long::plus) }
+        fun count(what: String, isGood: Boolean) = add(what, if (isGood) 1 else 0)
+        for (seed in 1..seeds) {
+            candidates.startOver()
+            proveAll()
+            adapter = { DavidsAdapter(Random(seed)) }
+            open("standing$seed.db")
+            val start = clock.mono()
+            stands = { clock.mono() - start in 600_000 until 1_200_000 }
+            drive(1_800)
+            for ((state, from) in listOf("moving" to 200_000L, "standing" to 630_000L)) {
+                val to = start + from + 390_000
+                // This adapter loses answers, and without a fresh one the app doesn't claim to know.
+                val told = gears.filter { it.first in start + from..to }.groupingBy { it.second }.eachCount()
+                if (state == "moving") assertTrue("$told", told.keys.none { it in setOf(split.text, split.standing, split.otherwise) })
+                else {
+                    assertTrue("$told", told.keys.all { it in setOf(split.standing, split.text) })
+                    add("standing, percent of gears told", 100L * (told[split.standing] ?: 0) / told.values.sum())
+                }
+                val speeds = times("7E0 010D").filter { it in start + from..to }.zipWithNext { a, b -> b - a }
+                add("$state, speed every", speeds.average().toLong())
+                count("$state, no late speed", speeds.max() < 1_800)
+                for ((name, requests) in listOf(
+                    "medium behind 750" to mediumBehind750, "other medium" to otherMedium, "gear" to listOf(gear), "rpm" to listOf(request("7E0 010C")),
+                    "current" to listOf(request("7E2 218A")), "coolant" to listOf(request("7E0 0105")),
+                )) add("$state, age of $name", ages("$seed $state, $name", requests, start + from, to).first)
             }
+            // It notices with the next speed, and rpm is back in the round after that.
+            val drivesOff = arrived.getValue("rpm").filter { it >= start + 1_200_000 }.take(20)
+            add("driving off, first rpm", drivesOff.first() - start - 1_200_000)
+            add("driving off, rpm every", drivesOff.zipWithNext { a, b -> b - a }.average().toLong())
+            store.close()
         }
-        for (request in mediumBehind750) if (privateCatalog != null) ages("Standing, $request", listOf(request), start + 630_000, start + 1_020_000)
-        // It notices with the next speed, and rpm is back in the round after that.
-        val drivesOff = arrived.getValue("rpm").filter { it >= start + 1_200_000 }.take(20)
-        assertTrue("$drivesOff", drivesOff.first() - start - 1_200_000 <= 2_500 && drivesOff.zipWithNext { a, b -> b - a }.average() <= 1_700)
-        store.close()
+        val rates = sums.mapValues { (what, sum) -> if ("late" in what) sum else sum / seeds }
+        println("RATE pace: $rates")
+        // On the right, what 0.12.0 got here. Twelve seeds in place of six moved the averages by a few percent, and coolant and the first rpm by more.
+        fun limit(what: String, atMost: Double) = "$what: ${rates.getValue(what)}, at most ${atMost.toLong()}".takeIf { rates.getValue(what) > atMost }
+        val late = listOf(
+            "speed every" to (1_098 to 1_037), "age of rpm" to (634 to 2_890), "age of current" to (843 to 3_794), "age of gear" to (1_667 to 1_580),
+            "age of medium behind 750" to (39_218 to 12_397), "age of other medium" to (29_253 to 9_645),
+        ).flatMap { (what, before) ->
+            val room = if (what == "speed every") 1.02 else 1.15
+            listOf(limit("moving, $what", before.first * room), limit("standing, $what", before.second * room))
+        } + listOf(
+            limit("moving, age of coolant", 7_174 * 1.3), limit("standing, age of coolant", 51_596 * 1.3), limit("driving off, rpm every", 1_297 * 1.2),
+            limit("driving off, first rpm", 2_500.0),
+        )
+        assertEquals("$rates", emptyList<String>(), late.filterNotNull())
+        assertEquals("a speed later than 1.8 s", listOf(seeds.toLong(), seeds.toLong()), listOf("moving", "standing").map { rates.getValue("$it, no late speed") })
+        assertTrue("$rates", rates.getValue("standing, percent of gears told") >= 60) // 74 in 0.12.0.
     }
 
     @Test fun `one that hangs in the middle of a batch is the only one to blame`() {

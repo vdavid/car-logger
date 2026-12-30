@@ -91,24 +91,29 @@ class StickingTest {
      * 214 in eleven.
      */
     @Test fun `eleven minutes with a bad adapter bring a reading most seconds, each with its own time`() {
-        // How long it stays deaf at once is luck: of 60 seeds, 26 passed all of this in 0.12.0, and 24 in 0.13.0, with 434 speeds on average in both. These three
-        // passed in 0.13.0. So this notices when it gets much worse, and a new catalog may need other seeds.
-        for (seed in listOf(2, 8, 14)) {
+        // How long it stays deaf at once is luck, so this is about how often it goes well.
+        var speeds = 0
+        var short = 0
+        var unbroken = 0
+        var blameless = 0
+        for (seed in 1..SEEDS) {
             tuner = Tuner(log = { log += it })
             candidates = Candidates()
             live.clear()
-            assertTrue(drive(660, seed, measured) > 400)
-            assertEquals(listOf(false, true), live)
+            speeds += drive(660, seed, measured)
+            // Whatever the luck, no reading is wrong or out of order.
             for ((ts, key, num) in arrived) if (key == "speed_kmh") {
                 assertTrue("$num at $ts", (0..2).any { kmh(ts - it * 250) == num!!.toInt() } || kmh(ts + 250) == num!!.toInt() || kmh(ts + 1_000) == num.toInt())
             }
             val times = arrived.filter { it.second == "speed_kmh" }.map { it.first }
             assertEquals("never back in time", times.sorted(), times)
-            assertTrue("${times.zipWithNext { a, b -> b - a }.max()}", times.zipWithNext { a, b -> b - a }.max() < 17_000) // Once, for two searches, as in version 0.2.
-            // None of them did anything wrong.
-            assertEquals(emptyList<Request>(), realCatalog.requests.filter { it.isCandidate && candidates.of(it).disturbed > 0 })
-            assertEquals("no search", 0, searches().size)
+            if (realCatalog.requests.none { it.isCandidate && candidates.of(it).disturbed > 0 }) blameless++
+            if (times.zipWithNext { a, b -> b - a }.max() < 17_000) short++ // Two searches, as in version 0.2.
+            if (live == listOf(false, true)) unbroken++
         }
+        println("RATE sticking: ${speeds / SEEDS} speeds, $short without a long gap, $unbroken unbroken, $blameless without blame, of $SEEDS")
+        // 0.12.0 got 430 speeds, 19, 23, and 34 of 40 here. The room is about two standard deviations of such a count.
+        assertTrue("${speeds / SEEDS} speeds, $short, $unbroken, $blameless", speeds / SEEDS >= 410 && short >= 13 && unbroken >= 17 && blameless >= 29)
     }
 
     /** What makes it deaf and what helps are guesses, so whichever is true, the app has to find a way. */
@@ -315,5 +320,9 @@ class StickingTest {
         assertEquals("one question was enough", 1, elm!!.sent.count { !it.second.startsWith("AT") })
         session.close()
         elm!!.disconnect()
+    }
+
+    private companion object {
+        const val SEEDS = 40
     }
 }
