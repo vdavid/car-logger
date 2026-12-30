@@ -14,7 +14,7 @@ const wish = (seconds: number, ...keys: string[]): Wishes =>
 
 /** What moves by the second, and whatever has a number on the screen. */
 const now = 3;
-/** The Car screen's temperatures and the fuel, which take minutes to change. They come from three computers of their own, and would make its charge and gear late. */
+/** Temperatures and the fuel, which take minutes to change. There are many, and they would make the power, the charge, and the gear late. */
 const calm = 5;
 /** Whole kilometers, a lamp, and the wheels in the picture. */
 const soon = 10;
@@ -44,7 +44,7 @@ export function showing(screen: ScreenName, inside: boolean, page?: Page): Wishe
 				...picture,
 				...(inside
 					? wish(
-							now,
+							calm,
 							'cabin_c',
 							'set_c',
 							'ac_fan_level',
@@ -62,8 +62,8 @@ export function showing(screen: ScreenName, inside: boolean, page?: Page): Wishe
 		case 'energy':
 			return {
 				...always,
-				...wish(now, 'rpm', 'hv_current_a', 'hv_soc_pct', 'coolant_c'),
-				...wish(now, 'mg1_c', 'mg2_c', 'inverter_c', 'hv_battery_c'),
+				...wish(now, 'rpm', 'hv_current_a', 'hv_soc_pct'),
+				...wish(calm, 'coolant_c', 'mg1_c', 'mg2_c', 'inverter_c', 'hv_battery_c'),
 				...wish(20, 'fuel_pct')
 			};
 		case 'service':

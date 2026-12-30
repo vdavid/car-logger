@@ -40,7 +40,7 @@ The Android foreground service is the core. It works with the screen off, with n
 
 The V-LINK answers about three questions a second in the car, at 183 ms each, and a setting takes 36 ms. A screen alone could use all of that, so the order decides (`Poller.next`):
 
-1. **Speed**, whenever it's due, every second. Once speed and rpm have both answered, they go out as one question, `010D0C`. Nobody knows yet whether this car takes that. If not, they're back to one each after two tries.
+1. **Speed**, whenever it's due, every second.
 2. **What the open screen shows**, and the `fast` and `quick` ones. The page says what it shows and how old each may get (`showing`, "UI bridge"). What it doesn't show waits a bit longer: the current every 2 s, or 3 s while the car stands.
 3. **Everything else that's known to work**, at its tier's pace. It may go ahead of 2 for a quarter of the time, a sixth while nobody looks, and always once it waited twice as long as it should.
 4. **Candidates**, for a small share of the time: 10% on the road, 25% while the car stands, 16% while nobody looks. Only right after a good speed answer, and only while nothing from 1 to 3 is late. Two turns of three go to
@@ -54,11 +54,11 @@ filter, like 7B0. An adapter that loses nothing gets its header only for another
 `ReplayTest` proves it with the times of a real record (`adapter-pace.tsv`: 243 questions, 747 settings, and 10 listens in 91 seconds of version 0.13.0, parked). How old a value is at any moment, as median and worst, in seconds:
 
 - In the record itself: speed 0.5 and 1.4, rpm 4.5 and 22, current 3.6 and 21. The charge wasn't asked for at all.
-- Now, on every screen: speed 0.6 and 2, everything else that's shown 1.2 and up to 4.2, and 19 of 20 moments are under 3. Exceptions are what the page wants less often: the Car screen's temperatures and fuel (5 s), whole kilometers, the parking brake, and
-  the steering wheel (10 s), and the coolant where it only matters for its warning (20 s).
-- The Car screen of a standing car is the hardest: its values come from seven computers, and the gear may take two questions. There, the worst moments reach 5 s, and 7 for what's wanted every 5 s.
+- Now, on every screen: speed 0.6 and 1.9, and rpm, current, charge, gear, and what Service shows 1.2 and up to 4.1. 19 of 20 moments are under 2.5. Exceptions are what the page wants less often: temperatures and the fuel (5 s, at worst 5.8), whole kilometers, the parking
+  brake, and the steering wheel (10 s), and the coolant where it only matters for its warning (20 s).
+- A standing car's gear may take two questions, and then the Car screen is no worse than that.
 
-`PaceTest` measures the rest, while nobody looks. On a copy of the V-LINK, 927 candidates have had their first try after 42 minutes of driving, speed and rpm go out every 1.05 s, and the current every 1.19 s. On a copy of David's first adapter, which
+`PaceTest` measures the rest, while nobody looks. On a copy of the V-LINK, 912 candidates have had their first try after 41 minutes of driving, the speed goes out every 1.06 s, and rpm and current every 1.26 s. On a copy of David's first adapter, which
 loses 6% of the answers, it's 47 minutes, 1.1 s for the speed, and 1.6 s for rpm and current. While the engine runs, the air flow (`7E0 0110`) goes out every 12 s or so, since the fuel counter needs it, and the engine load only every 40 s to make room.
 When an adapter goes deaf, a late answer is stored with the time of its question (android/CLAUDE.md, "Traps"), so a value can arrive up to 30 s after its `ts`.
 

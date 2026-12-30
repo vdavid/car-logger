@@ -2,11 +2,11 @@
 	{
 		"version": "0.14.0",
 		"notes": [
-			"The numbers on the open screen are fresh now: the app asks the car for those first. Speed, power, and the rest of them come about every one to three seconds. Before, some took 20 seconds and more, and the screen said “unknown” although the connection was fine.",
+			"The numbers on the open screen are fresh now: the app asks the car for those first. Speed, power, and the rest of them come every one to three seconds, temperatures every five. Before, some took 20 seconds and more, and the screen said “unknown” although the connection was fine.",
 			"What the app only tries out gets a small part of the time, and never makes the numbers on the screen wait.",
 			"An old number stays on the screen and gets dimmer, for as long as it still says something. Without the battery’s power, you still see whether the engine runs.",
 			"The status at the top left says “Connected” only while numbers come in. Otherwise it says for how long none did.",
-			"If the car can, it now tells speed and engine speed in one answer, which leaves more time for the others. The next drive will tell.",
+			"The app doesn’t ask for the 12 V battery’s voltage and the outside temperature any more, and for some values it was trying out. If the adapter ever lost one certain character of those questions, they would have cleared the fault codes. So the Car screen has no outside temperature for now, and the 12 V battery’s page has only the adapter’s own measurement and what’s from earlier drives.",
 			"The guides know more about this very car: 2.5 bar in all four tires, 6.9 liters of engine coolant, the oil filter’s part number, the cabin filter behind the lower glove box, and the A/C’s refrigerant."
 		]
 	},
