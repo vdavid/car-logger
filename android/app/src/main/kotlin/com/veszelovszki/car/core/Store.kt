@@ -260,6 +260,14 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         pending += readings.size
     }
 
+    /** One sample as it is, whether it changed or not: for [Discovery]. Nothing before the first trip, since every sample belongs to one. */
+    @Synchronized
+    fun note(ts: Long, key: String, text: String) {
+        val trip = trip ?: return
+        write("INSERT INTO samples (ts, trip, key, text) VALUES (?, ?, ?, ?)", ts, trip.id, key, text)
+        pending++
+    }
+
     /** What the car says about its 12 V system soon after the adapter did, both while it was on, tells how far off the adapter is. */
     private fun compareAdapter(ts: Long, readings: List<Reading>) {
         val check = check ?: return

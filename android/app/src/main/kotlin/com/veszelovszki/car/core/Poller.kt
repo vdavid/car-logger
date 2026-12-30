@@ -57,6 +57,8 @@ class Poller(
     private val voltage: AdapterVoltage = AdapterVoltage("fine"),
     /** What the open screen shows, by signal, and how old each may get, in ms. Empty while nobody looks. A change is a new map. From any thread. */
     private val showing: () -> Map<String, Long> = { emptyMap() },
+    /** While it's on, only what it says gets asked: [discovers]. */
+    private val discovery: Discovery? = null,
 ) {
     enum class End { ADAPTER_GONE, CAR_ASLEEP, NO_DATA, STOPPED }
 
@@ -284,6 +286,7 @@ class Poller(
                     events.log("No speed since the last listen or candidate, resetting the adapter")
                     reset()
                 }
+                if (discovery != null && discovers(discovery)) continue
                 if (capture != null && mayListen(capture)) {
                     listenUnproven = true
                     val start = clock.mono()
@@ -304,6 +307,20 @@ class Poller(
             session.close()
             return gone()
         }
+    }
+
+    /** One turn of [Discovery]. False if it's off, or if the car may be moving, and then everything goes on as usual. */
+    private fun discovers(discovery: Discovery): Boolean {
+        if (!discovery.isOn) return false
+        if (!live) discovery.lost()
+        if (!live || !isUntouched) return false
+        val now = clock.mono()
+        val stands = stillSince.let { it != null && now - it >= DISCOVERY_STANDS_MS } && now - lastSpeedAt <= DISCOVERY_SURE_MS
+        discovery.stands(stands)
+        if (!stands) return false
+        val requests = if (now - (schedules.getValue(catalog.speed).lastRun ?: 0) >= DISCOVERY_SPEED_MS) listOf(catalog.speed) else discovery.next(isParked(now)).filter(::mayGoOut)
+        if (requests.isEmpty()) clock.sleep(IDLE_MS) else ask(requests)
+        return true
     }
 
     private fun reset() {
@@ -861,6 +878,8 @@ class Poller(
 
     private fun took(request: Request, data: Answer.Data, ts: Long) {
         schedules.getValue(request).readAt = ts
+        // At the latest, since a batch has one time for all of its questions.
+        discovery?.heard(request, data.bytes, minOf(ts, clock.wall() - (clock.mono() - (schedules.getValue(request).lastRun ?: 0))))
         val readings = decode(request, data.bytes)
         if (request.isSpeed) speed(readings.singleOrNull()?.num)
         readings.find { it.key == "rpm" }?.num?.let { rpm = it }
