@@ -23,8 +23,8 @@ export default {
 		ask: [
 			{
 				name: 'Toyota Super Long Life Coolant, or one of the same kind',
-				spec: '6.5 l, or 6.9 l with exhaust heat recovery',
-				source: ['om-eu#385', 'om-eu#530']
+				spec: '6.9 l. This car has exhaust heat recovery, and one without it takes 6.5',
+				source: ['om-eu#385', 'om-eu#530', 'parts-catalog']
 			},
 			{
 				name: 'All the air let out, with the engine warm and in maintenance mode',

@@ -22,7 +22,7 @@ export default {
 		},
 		{
 			level: 'care',
-			text: 'Don’t spray into the fan or on plugs behind the glove box. Water there can also upset the airbags.',
+			text: 'Don’t spray into the fan or on plugs behind the lower glove box. Water there can also upset the airbags.',
 			source: ['om-eu#368']
 		}
 	],
@@ -144,6 +144,7 @@ export default {
 		}
 	],
 	lookUp: [
+		'Air that isn’t cold enough: foam doesn’t help with that, and a shop has to check the refrigerant. This car has R-1234yf. Older ones have R-134a, and the two must not mix, so ask the shop whether it does this one.',
 		'The best way in for the hose on this car. Toyota’s manuals don’t describe a foam cleaning, so ask the maker of the foam, or let a shop do it.'
 	]
 } satisfies Guide;

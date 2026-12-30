@@ -24,11 +24,11 @@ export default {
 				},
 				{
 					id: 'label',
-					do: 'Read the right pressure from the label in the driver’s door frame.',
+					do: 'Set the pump to 2.5 bar, for the front and the rear.',
 					detail:
-						'The manual has 2.5 bar all around for 16-inch wheels, and 2.3 bar for 17-inch ones, with cold tires. If the label says something else, it counts.',
+						'That’s what the label in the driver’s door frame says for cold tires, also with seven people in the car. It’s for tires of the size 205/60R16 92V. For another size, ask the tire shop.',
 					view: { camera: 'left', open: ['door-fl'] },
-					source: ['om-eu#533']
+					source: ['label-tires', 'om-eu#533']
 				},
 				{
 					id: 'wheels',
@@ -43,12 +43,12 @@ export default {
 							id: 'measure',
 							do: 'Take the valve’s cap off, press the gauge on, and read it.',
 							expect: {
-								good: 'As on the label.',
+								good: '2.5 bar, as on the label.',
 								otherwise:
 									'Add air, or let some out. One that’s always lower than the rest has a leak.'
 							},
 							view: { camera: 'left', near: 'tire-valve', highlight: ['tire-valve'] },
-							source: ['om-eu#409', 'om-eu#533']
+							source: ['label-tires', 'om-eu#409']
 						},
 						{
 							id: 'cap',

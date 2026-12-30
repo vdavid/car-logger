@@ -12,7 +12,7 @@ The data and its tests are in `ui/src/guides/`. The screens are in `ui/src/guide
 - **A step is one action** in one or two short sentences. `detail` is for whoever wants more. `torque` and `expect` (good, otherwise) get their own place on the screen, since they're what you come back to look up. `warn` stands above the action. `guide` leads to another guide.
 - **A round** repeats steps as a whole: all of them for cylinder 1, then for cylinder 2. Its views are told from the first place (the front left wheel, the left rear brake), and the screen turns them to the place of each turn.
 - **`view` is whole by itself**: what's off, open, and raised is said in every step, so the picture is right wherever you enter. `highlight` is lit and named, `ghost` is see-through, `near` fills the picture, and `move` shows a direction. A step without a view keeps the last picture.
-- **Sources**: every number cites one, by id (`rm-oil`) or page (`om-eu#404`). `this-car` means tried on the car, and is only good for what fits (a socket), never for a torque, an amount, or a limit.
+- **Sources**: every number cites one, by id (`rm-oil`) or page (`om-eu#404`). `this-car` means tried on the car, and is only good for what fits (a socket), never for a torque, an amount, or a limit. `label-tires`, `label-ac`, and `parts-catalog` (by the chassis number) are about this very car too, and good for amounts.
 - **`lookUp`** says openly what no good source told. **Never fill a gap from memory.**
 - `minutes` are our estimates, and the page should say "about".
 
@@ -20,9 +20,11 @@ The data and its tests are in `ui/src/guides/`. The screens are in `ui/src/guide
 
 1. The European owner's manual of the facelift (OM47B79E, 2017), for the seven-seater: its hybrid battery is lithium, between the front seats, with a vent under the right front seat. Page numbers are the PDF's. Older editions differ in values (tire pressure, 12 V, brake fluid, bulbs), so don't use them.
 2. Toyota's repair manual for the American Prius v 2012: same engine, transaxle, and body. **Not the same brakes, and another battery in another place.** See “American numbers” below.
-3. The repair manual for the Prius 2019, for the screw-on oil filter. The American Prius v has an insert in a plastic cap. The screw-on filter's torque isn't confirmed for this car, so the filter's own print counts.
+3. The repair manual for the Prius 2019, for the screw-on oil filter. This car has that one, 90915-10009, by the parts catalog. The American Prius v has an insert in a plastic cap. The screw-on filter's torque isn't confirmed for this car, so the filter's own print counts.
 4. A parts maker, for its part.
 5. Owners' sites, only where Toyota gives no number and the check is still worth doing (the 12 V readings on the car's display). The step's text says that they're from there. Never for a torque, a fluid, or anything that can hurt someone.
+
+**About this very car**: 2.5 bar front and rear, up to a full load of seven, with 205/60R16 92V (tire label). Exhaust heat recovery, so 6.9 l of engine coolant and not 6.5. The cabin filter is behind the lower of two glove boxes. The A/C has R-1234yf.
 
 The maintenance schedule is only known for the US, and each interval says so.
 

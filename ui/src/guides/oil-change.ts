@@ -47,8 +47,8 @@ export default {
 		},
 		{
 			name: 'Oil filter',
-			spec: 'the same kind as the one on the car: a metal can that screws on, or an insert in a plastic cap',
-			source: ['rm-oil-2019']
+			spec: 'a metal can that screws on, Toyota 90915-10009',
+			source: ['parts-catalog']
 		},
 		{ name: 'New gasket ring for the drain plug', source: ['rm-oil'] }
 	],
@@ -164,11 +164,11 @@ export default {
 			steps: [
 				{
 					id: 'filter-kind',
-					do: 'Look at the filter: is it a metal can, or a black plastic cap?',
+					do: 'Look at the filter: it should be a metal can, like the new one.',
 					expect: {
-						good: 'One closed, painted metal can that comes off whole. The next steps are for that.',
+						good: 'One closed, painted metal can that comes off whole.',
 						otherwise:
-							'A black plastic cap with ribs, and a paper insert inside. The next steps aren’t for that: it needs a new O-ring, and on the American car its cap takes 25 Nm. Look its steps up first, or leave it to a shop.'
+							'A black plastic cap with ribs, and a paper insert inside, as on the American car. The next steps aren’t for that: it needs a new O-ring, and on the American car its cap takes 25 Nm. Look its steps up first, or leave it to a shop.'
 					},
 					view: {
 						camera: 'under-front',
@@ -177,7 +177,7 @@ export default {
 						off: ['under-cover-flap'],
 						highlight: ['oil-filter']
 					},
-					source: ['rm-oil-2019', 'rm-oil']
+					source: ['parts-catalog', 'rm-oil-2019', 'rm-oil']
 				},
 				{
 					id: 'filter-off',

@@ -92,6 +92,11 @@ export const sources = {
 		title: 'Transportstyrelsen: winter tires',
 		url: 'https://www.transportstyrelsen.se/sv/vagtrafik/fordon/fordonsregler/dack/vinterdack/'
 	},
+	/** Both read in photos of this very car. */
+	'label-tires': { title: 'This car’s tire label, in the driver’s door frame', url: undefined },
+	'label-ac': { title: 'This car’s A/C label, under the hood', url: undefined },
+	/** By its chassis number, so it's about this car and not about the model. */
+	'parts-catalog': { title: 'Toyota’s parts catalog, for this very car', url: undefined },
 	/** What fits, found out on the car itself. Good enough for a socket's size, never for a torque, an amount, or a limit. */
 	'this-car': { title: 'Tried on this car', url: undefined }
 } as const satisfies Record<string, { title: string; url: string | undefined }>;

@@ -24,7 +24,8 @@ export default {
 				{ id: 'car-off', do: 'Turn the car off.', source: ['om-eu#413'] },
 				{
 					id: 'glove-box',
-					do: 'Open the glove box and take out the cover in it.',
+					do: 'Open the lower glove box and take out the cover in it.',
+					detail: 'There are two, one above the other. The filter is behind the lower one.',
 					view: {
 						camera: 'cabin',
 						near: 'glove-box',
@@ -76,7 +77,7 @@ export default {
 				},
 				{
 					id: 'close-up',
-					do: 'Click both covers back on, and close the glove box.',
+					do: 'Click both covers back on, and close the lower glove box.',
 					view: {
 						camera: 'cabin',
 						near: 'glove-box',
