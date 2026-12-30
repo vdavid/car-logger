@@ -1,6 +1,7 @@
 package com.veszelovszki.car
 
 import com.veszelovszki.car.core.CaptureLog
+import com.veszelovszki.car.core.Discovery
 import com.veszelovszki.car.core.Lab
 import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.elm.CommandGate
@@ -24,6 +25,7 @@ import kotlin.concurrent.thread
 /**
  * `RAW` hex goes to the header of the last `RAW ATSH…`, or to 7DF: the poller changes the adapter's header all the time.
  * `CANDIDATES` says how every untried request did so far. `REQX <sub-address> <hex>` asks an ECU behind 750 that the catalog has.
+ * `DISCOVERY` prints the last session in Discovery mode: marks, raw answers, and a summary per step. `DISCOVERY SUMMARY` leaves the answers out, and `DISCOVERY ALL` has every session.
  * `RECONNECT` does what the app's button does: a new Bluetooth connection, a reset adapter, and a question to the car. `STATUS` says how it goes.
  * `LAB` tries every way to talk to the adapter in up to two minutes, while the car is parked, and prints a table: [Lab]. `LAB PARKED` takes your word for
  * that, as long as no speed came through at all.
@@ -100,6 +102,7 @@ class DebugServer(
                 "CAPTURES" -> answer(*captures(argument))
                 "CAPTURE" -> answer(*if (argument.trim().uppercase() == "SUMMARY") captureSummary() else arrayOf("ERR usage: CAPTURE SUMMARY"))
                 "CANDIDATES" -> answer(*candidates())
+                "DISCOVERY" -> answer(*discoveries(argument.trim().uppercase()))
                 "RAW" -> answer(*ask(show) { raw(it, argument) })
                 "REQ" -> answer(*ask(show) { it.request(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
                 "REQX" -> answer(*ask(show) { it.requestBehind750(argument.substringBefore(' '), argument.substringAfter(' ', "")) })
@@ -166,6 +169,18 @@ class DebugServer(
         val captures = AppState.captures ?: return arrayOf("ERR not open yet")
         return try {
             (captures.summary().map { "< $it" } + "OK").toTypedArray()
+        } catch (e: IOException) {
+            arrayOf("ERR ${e.message}")
+        }
+    }
+
+    private fun discoveries(argument: String): Array<String> {
+        val log = AppState.discoveries ?: return arrayOf("ERR not open yet")
+        if (argument !in setOf("", "SUMMARY", "ALL")) return arrayOf("ERR usage: DISCOVERY [SUMMARY or ALL]")
+        return try {
+            val all = buildList { log.forEach(::add) }
+            val lines = if (argument == "ALL") all else Discovery.lastSession(all)
+            (lines.filter { argument != "SUMMARY" || !it.startsWith("{\"kind\":\"answer\"") }.map { "< $it" } + "OK").toTypedArray()
         } catch (e: IOException) {
             arrayOf("ERR ${e.message}")
         }

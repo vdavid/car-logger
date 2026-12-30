@@ -26,6 +26,8 @@ import androidx.webkit.WebViewAssetLoader
 import com.veszelovszki.car.core.CrmCopy
 import com.veszelovszki.car.core.SignalInfo
 import com.veszelovszki.car.core.Tile
+import org.json.JSONException
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import kotlin.concurrent.thread
 
@@ -242,6 +244,7 @@ class MainActivity : Activity() {
             readingsOpen = false
             historyOpen = false
             AppState.show("{}")
+            AppState.discovery?.run { isShown = false; leave() }
         }
 
         /** What's on the open screen, and how old it may get: see [AppState.showing]. */
@@ -307,6 +310,25 @@ class MainActivity : Activity() {
                 sendHistory(isRefreshed = true)
                 handler.postDelayed(showHistory, HISTORY_EVERY_MS)
             }
+        }
+
+        /** Discovery mode's page: [Discovery]. One method, so the mode is easy to take out. [json] has what the action needs. */
+        @JavascriptInterface fun discovery(action: String, json: String) {
+            val discovery = AppState.discovery ?: return
+            val more = try { JSONObject(json.ifEmpty { "{}" }) } catch (_: JSONException) { return }
+            when (action) {
+                "open" -> discovery.isShown = true
+                "close" -> { discovery.leave(); discovery.isShown = false }
+                "start" -> if (AppState.link.phase == Phase.LIVE) discovery.start()
+                "stop" -> discovery.leave()
+                "choose" -> discovery.choose(more.optString("id"), more.optString("title"), more.optInt("steps", 1), more.optLong("ms"), more.optBoolean("wide"))
+                "now" -> discovery.now()
+                "skip" -> discovery.skip()
+                "drop" -> discovery.drop()
+                "other" -> discovery.other(more.optString("text"))
+                "reset" -> discovery.reset()
+            }
+            AppState.touch()
         }
 
         @JavascriptInterface fun sendNow() = this@MainActivity.sendNow()

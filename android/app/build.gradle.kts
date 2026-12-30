@@ -77,8 +77,8 @@ android {
         applicationId = "com.veszelovszki.car"
         minSdk = 36
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.14.0"
+        versionCode = 26
+        versionName = "0.15.0"
         buildConfigField("String", "DEBUG_TOKEN", "\"$debugToken\"")
         buildConfigField("String", "BUILT", "\"${LocalDate.now()}\"")
         buildConfigField("String", "UPLOAD_TOKEN", "\"$uploadToken\"")
@@ -103,6 +103,7 @@ android {
 abstract class BundleSharedAssets : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val catalog: ConfigurableFileCollection
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val privateCatalog: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val privateDiscovery: ConfigurableFileCollection
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val ui: ConfigurableFileCollection
     @get:OutputDirectory abstract val output: DirectoryProperty
     @get:Inject abstract val files: FileSystemOperations
@@ -112,6 +113,7 @@ abstract class BundleSharedAssets : DefaultTask() {
             into(output)
             from(catalog)
             from(privateCatalog) { rename { "private-signals.json" } }
+            from(privateDiscovery) { rename { "private-discovery.json" } }
             from(ui) { into("ui") }
         }
         if (ui.none { it.name == "index.html" }) logger.warn("No ui/dist: the app shows its plain page")
@@ -121,6 +123,7 @@ abstract class BundleSharedAssets : DefaultTask() {
 val bundleSharedAssets = tasks.register<BundleSharedAssets>("bundleSharedAssets") {
     catalog.from(rootProject.file("../catalog/signals.json"))
     privateCatalog.from(rootProject.file("../catalog/private/signals.json"))
+    privateDiscovery.from(rootProject.file("../catalog/private/discovery.json"))
     ui.from(rootProject.fileTree("../ui/dist"))
 }
 

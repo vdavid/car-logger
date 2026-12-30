@@ -5,6 +5,8 @@ import com.veszelovszki.car.core.Capture
 import com.veszelovszki.car.core.CaptureLog
 import com.veszelovszki.car.core.Catalog
 import com.veszelovszki.car.core.CrmCopy
+import com.veszelovszki.car.core.Discovery
+import com.veszelovszki.car.core.JsonLog
 import com.veszelovszki.car.core.MapTiles
 import com.veszelovszki.car.core.Parking
 import com.veszelovszki.car.core.Reading
@@ -62,6 +64,8 @@ object AppState {
     @Volatile var candidates: Candidates? = null
     @Volatile var tuner: Tuner? = null
     @Volatile var parking: Parking? = null
+    @Volatile var discovery: Discovery? = null
+    @Volatile var discoveries: JsonLog? = null
     @Volatile var tiles: MapTiles? = null
 
     /** Private: only the page gets what's in it, through its own message. Never put it in [toJson] or [log]. */
@@ -175,8 +179,14 @@ object AppState {
      * The bridge's `CarState`. The parking spot is for the page only, so it takes asking for: nothing else may leave with it. The same goes for the fuel, which holds something of the CRM's.
      * [withRaw] is for All readings: a hundred undecoded answers, and when each value last changed.
      */
-    @Synchronized
     fun toJson(now: Long, withSpot: Boolean = false, withRaw: Boolean = false): String {
+        // Ahead of this object's lock: the poller holds that one of the mode while it calls [touch].
+        val discovered = discovery?.takeIf { withSpot && it.isShown }?.state()
+        return toJson(now, withSpot, withRaw, discovered)
+    }
+
+    @Synchronized
+    private fun toJson(now: Long, withSpot: Boolean, withRaw: Boolean, discovered: Map<String, Any>?): String {
         val store = store
         val uploader = uploader
         val refused = store?.refused ?: 0
@@ -203,6 +213,7 @@ object AppState {
                 autoStart?.let { "autoStart" to it.word },
                 canShowDot?.let { "canShowDot" to it },
                 location?.let { "location" to it.word },
+                discovered?.let { "discovery" to it },
                 parking?.parked?.let { parked ->
                     val spot = parked.spot?.takeIf { withSpot }
                     "parked" to present("at" to parked.at, "spot" to spot?.let { mapOf("lat" to it.lat, "lon" to it.lon, "radiusM" to it.radiusM) })

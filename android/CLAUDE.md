@@ -3,12 +3,12 @@
 The core: reads the car, stores every sample, uploads, and hosts the UI. Contracts are in [docs/architecture.md](../docs/architecture.md).
 
 - Build and test from `android/`: `./gradlew testDebugUnitTest assembleDebug lintDebug` (Java 21).
-- Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains every line), `upload-token.txt` (without it or the address, uploads are off and the state says so), `crmUrl` in `local.settings` with `crm-car-token.txt` (without both, nothing mentions the CRM), `../catalog/private/signals.json` (missing: the app asks only what the public catalog has), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
+- Gitignored inputs, all optional: `debug-token.txt` (missing: no debug server), `local.settings` with the server's address and the odometer baseline (`local.settings.example` explains every line), `upload-token.txt` (without it or the address, uploads are off and the state says so), `crmUrl` in `local.settings` with `crm-car-token.txt` (without both, nothing mentions the CRM), `../catalog/private/signals.json` (missing: the app asks only what the public catalog has), `../catalog/private/discovery.json` (missing: Discovery mode always searches widely), `../ui/dist` (missing: the app shows `assets/plain`). Build the UI first.
 - A new `versionName` needs notes at the top of `../ui/src/notes.json`, for the Software page. `pnpm test` in `ui/` fails without them.
 - The debug keystore signs the installed app. Another key can't update it, and an uninstall loses unsent samples.
 - Packages: `elm/` talks to the adapter, `core/` is catalog, decoder, poller, store, and upload, and the root is the Android shell. `core/` runs in tests on fake time.
 - `core/SignalInfo.kt` tells the page what each signal is, and which group of All readings it belongs to. A new ECU needs a line there, or its signals land in “Other”.
-- Talk to a running app with `scripts/car.sh` (over SSH to the phone, or `CAR_PHONE=adb` over USB): `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <sub-address> <hex>` (an ECU behind 750 that the catalog has), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. `RECONNECT` does what the app's button does. `LAB` needs a parked car and up to two minutes (`LAB PARKED` takes your word for it while no speed came through on this connection at all, so only say it when it's true): it tries every way to talk to the adapter and everything that may wake it up, prints a table, and keeps the best. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
+- Talk to a running app with `scripts/car.sh` (over SSH to the phone, or `CAR_PHONE=adb` over USB): `STATUS`, `STATE` (the UI's JSON), `LOG`, `RAW`, `REQ`, `LISTEN`, `REQX <sub-address> <hex>` (an ECU behind 750 that the catalog has), `JOURNAL <n>` (all traffic, the poller's too, which `LOG` leaves out), `CAPTURES <n>` (the last captured frames), and `CAPTURE SUMMARY` (per ID: how many, how many different, and which bytes changed). `CANDIDATES` prints how every untried request did, with the last raw answer. `DISCOVERY` prints the last session in Discovery mode, `DISCOVERY SUMMARY` without the raw answers. `RECONNECT` does what the app's button does. `LAB` needs a parked car and up to two minutes (`LAB PARKED` takes your word for it while no speed came through on this connection at all, so only say it when it's true): it tries every way to talk to the adapter and everything that may wake it up, prints a table, and keeps the best. It answers only while the service runs. The text log is also in the settings, and behind a long press on the app's icon.
 
 ## Safety
 
@@ -58,6 +58,16 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - Version 4 of the database added the trips' fuel and `fuel_by_km`. Its step runs ahead of `tripsFromSamples`, which saves trips the way they are now.
 - Version 3 of the database added `last_values` and `parking`, filled from the samples and trips that were there. `StoreTest` has version 2 as it shipped.
 - Version 2 built its first trips from the samples that hadn't been uploaded yet. The oldest of those may miss its beginning.
+
+## Discovery mode
+
+Temporary, and described in docs/architecture.md, "Discovery mode". `Discovery` has no thread of its own: `Poller.discovers` asks it what's next, and the page's calls come in between.
+
+- **It only chooses questions.** They go out through `Poller.ask` like all others, so the gate, the candidates' books, and the parked rule for 780 stay as they are.
+- `heard` takes the time when a question went out, or for a batch when its first one did. An answer that was asked for before the tap and came after it counts for neither side.
+- A value that changes twice without a tap moves by itself, and its lower bits are left out of what changed. Once doesn't count: that's David being early, or a window that's still on its way.
+- Never call `AppState.toJson` or anything that waits for its lock with `Discovery`'s lock held by the page: `toJson` takes the state first, and only then its own lock.
+- `DiscoveryTest` prints how long the items take with an adapter that needs 350 ms an answer, with the private list too if it's there.
 
 ## History
 

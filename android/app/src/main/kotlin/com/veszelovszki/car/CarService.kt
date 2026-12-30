@@ -289,7 +289,7 @@ class CarService : Service() {
                 onReady()
                 uploads?.now()
                 return Poller(
-                    session, car.catalog, PhoneClock, recorder, AppState.capture, car.candidates, car.tuner, splits = car.splits, voltage = car.voltage,
+                    session, car.catalog, PhoneClock, recorder, AppState.capture, car.candidates, car.tuner, splits = car.splits, voltage = car.voltage, discovery = car.discovery,
                     showing = { if (MainActivity.isVisible) AppState.showing else emptyMap() },
                 )
                     .run(stop = { stopAsked }, watching = { MainActivity.isVisible })

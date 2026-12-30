@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Discovery mode says that a step is done while David looks at the switch. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- For the upload, and Android needs it for any TCP socket, including the loopback-only debug server. -->
     <uses-permission android:name="android.permission.INTERNET" />

@@ -39,6 +39,7 @@ class Recorder(private val store: Store, private val parking: Parking) : PollerE
     /** The session is over. With [wasLost], the adapter went away by itself. */
     fun closed(wasLost: Boolean) {
         isLive = false
+        AppState.discovery?.lost()
         parking.gone(wasLost)
     }
 
