@@ -18,7 +18,7 @@ import puppeteer from 'puppeteer-core';
 const three = dirname(dirname(createRequire(import.meta.url).resolve('three')));
 const cache = join(homedir(), 'Library/Caches/ms-playwright');
 
-function browserPath() {
+export function browserPath() {
 	const newest = readdirSync(cache).filter((d) => d.startsWith('chromium_headless_shell-')).sort().at(-1);
 	const folder = join(cache, newest);
 	const inner = readdirSync(folder).find((d) => d.startsWith('chrome'));
