@@ -440,6 +440,11 @@ class Discovery(
         const val MARK_KEY = "discovery_mark"
         const val ANSWER_KEY = "discovery_answer"
         const val RESULT_KEY = "discovery_result"
+
+        /** How often the speed gets asked, how old the last one may be, and how long the car has to stand. */
+        const val SPEED_MS = 2_000L
+        const val SURE_MS = 8_000L
+        const val STANDS_MS = 3_000L
         private const val MARK = "{\"kind\":\"mark\""
         private const val IDLE_MS = 20 * 60_000L
 

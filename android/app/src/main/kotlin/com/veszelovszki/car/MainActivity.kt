@@ -235,6 +235,7 @@ class MainActivity : Activity() {
     private inner class Bridge {
         @JavascriptInterface fun ready() = runOnUiThread {
             pageReady = true
+            AppState.discovery?.run { isShown = false; leave() }
             pushedVersion = -1
             pushedTrips = null
             pushedCrm = null
@@ -244,7 +245,6 @@ class MainActivity : Activity() {
             readingsOpen = false
             historyOpen = false
             AppState.show("{}")
-            AppState.discovery?.run { isShown = false; leave() }
         }
 
         /** What's on the open screen, and how old it may get: see [AppState.showing]. */
