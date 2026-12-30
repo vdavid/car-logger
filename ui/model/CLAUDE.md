@@ -1,5 +1,7 @@
 # The 3D Prius, with doors that open
 
+The hybrid battery is a model of its own, made with Blender: see "The hybrid battery" at the end.
+
 Builds `prius-plus.glb` (2.2 MB, at most 2.6) from ["2012 Toyota Prius V" on Sketchfab](https://sketchfab.com/3d-models/2012-toyota-prius-v-5fe40140c80a44c2a14a2c7d2028cc22), with six nodes that turn: `door-fl`, `door-fr`, `door-rl`, `door-rr`, `tailgate`, `hood`. Meters, wheels on y = 0, front toward `+z`, the car's left `+x`. An own npm package, outside the UI's.
 
 ```
@@ -110,3 +112,40 @@ The European and Japanese seven-seater, from the Japanese owner's manual (August
 Toyota's 232, 784, and 1,750 liters go **up to the roof** and count the 60 liters under the floor. The Japanese 200, 505, and 1,035 are VDA figures. Up to where, no source says; the ADAC got 130, 320, and 685 by its own method. How Europe's were filled isn't published either, so `volumes()` stacks one-liter bricks of 20 × 10 × 5 cm, as the VDA does: 249, 793, and 1,744.
 
 **That agreement is partly made**: the unpublished shapes (the third row's lean, how the pillars and the pockets close in behind) were chosen within what photos show until the volumes came near. So it shows that the room is right as a whole, never that one spot is.
+
+## The hybrid battery
+
+`battery/battery.glb` (about 300 KB, under 60,000 triangles) is the pack alone, for the battery page: all drawn by `battery/build.py`, with nothing from the car's source model.
+
+```
+/opt/homebrew/bin/blender -b --factory-startup -P battery/build.py    # Blender 5.3.1; writes battery.glb through pack.mjs, the same bytes every time
+node battery/stills.mjs    # screenshots/battery/, loaded and lit the way the app does it; look at them after a build
+```
+
+- **Its frame** is the car's: meters, y up, front toward `+z`, the car's left `+x`. The origin is on the floor, in the middle of the 830 mm long case.
+- **`block-1`** … `block-8` hold `cell-<block>-1` … `-7` and `spacers-<block>`. A cell is one mesh with one material, and **all 56 share both**: clone the material before coloring one. Lower its `metalness` too (0.2), or the color looks dull.
+- **Which block is where is assumed.** No public source says. The table is `BLOCKS` in `build.py`, and `userData.blocks` of the node `battery`, beside `blocksAssumed`. Say so in the UI. That a block is seven cells in a row is likely, not proven.
+- **`case`** holds `case-top` (the lid), `case-front` (the nose's cover), `case-sides` with `case-side-left` and `-right`, and `case-base`. Then `frame` (end plates, straps, rails), `busbars` (with `busbar-lid`), `wiring`, `ecu`, `relays` (with the plug's socket), `service-plug`, `air-channels` (they hide the cells from the side), and `ducts`.
+- **`extras.out`** is the way a part comes off, in meters: add it to `position`, times 0 to 1. Lift the upper blocks, `frame-upper`, and the bus bars together. The wiring stays in one piece, so hide it for a full explosion if its loose ends bother you.
+- **`service-plug-handle`** turns like the doors: `hinge` and `openAngle`. Closed is folded flat.
+- **Only add to a node's `position`, never set its `scale`**: packing puts the size of a mesh into its node. What turns has a node of its own above its mesh, `look-…`.
+- A part with several materials becomes a group in three.js, so `traverse` it to fade or color it. Steel and black sheets are two-sided, since one looks into them.
+- No baked shadows: the parts come off and fade, and a shadow painted on would stay behind.
+
+### How sure it is
+
+Every size in `build.py` has a grade. **Published** by Toyota: 830 × 220 × 370 mm over all, the cell's 111 × 112 × 14, seven cells per monitoring chip. **Measured** off photos, good to about 10 mm: the outside, the two stacks' places, the 17.5 mm pitch, and the bolts. Three photos were fitted together with their cameras, which left the points about 7 pixels off on average (of 1,600 across), and the box's height, width, and front within 2 mm of what's drawn. **Guessed**:
+
+- The look of a bare cell, and its spacers. A photo of a cutaway shows more black and less metal than here; here the cells show more, since they carry the colors.
+- The inner end plates, the lower half of the wiring, the junction block's shape, and the depth of the air channels and of the rear ducts.
+- The cables' sleeve at the front sticks out of the 830 mm, as the ducts do at the rear. It might be part of them.
+- The labels only have the real ones' colors and places, no text. **No photo goes into git.**
+
+### Blender, compared with the scripts here
+
+Written down because the whole car may get rebuilt this way.
+
+- **Better**: beveled edges, triangulating any outline with holes, a normal per corner, shared meshes, and the glTF export come with it, where `solid.mjs` and `shapes.mjs` had to be written. A build takes seconds and repeats to the byte. The same script could bake, cut solids from each other, or smooth curved panels; the battery needed none of that, so it's untested here.
+- **No better**: the pressed sheets, corrugated tubes, and lofted ducts are still our own math, about as long as it would be in JavaScript. What made the model look right was measuring the photos, and `sheet()`: points only where the metal bends, and normals from the pressed heights.
+- **Worse**: a big program with its own Python, which the tests can't call, so they check the finished file. Its vectors have single precision: normals from differences of points showed as facets on flat steel. It ends with 0 even after an error, so `build.py` sets the code. Its export still needs `pack.mjs`.
+- **For the car**: use it for mechanical parts. A painted body is different work, curved panels that have to meet in smooth reflections, and this battery says nothing about how well that would go.
