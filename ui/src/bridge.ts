@@ -136,6 +136,19 @@ export interface Attention {
 	snoozed: Record<string, number>;
 }
 
+/**
+ * The batteries and the fault codes, drive by drive: docs/architecture.md, "History". `logic/history.ts` reads it, and nothing else does, so what's in
+ * a drive is only named there.
+ */
+export interface BatteryHistory {
+	/** When the server's part is from. Missing without one, and then it's only what's still on the phone. */
+	fetchedAt?: number;
+	/** Plain words for why the last try to reach the server failed. */
+	problem?: string;
+	drives?: unknown;
+	adapter?: unknown;
+}
+
 export interface CarNative {
 	ready(): void;
 	connect(): void;
@@ -151,6 +164,8 @@ export interface CarNative {
 	settingsOpen(open: boolean): void;
 	/** While All readings is open, the state also has the raw signals, and `changed`. */
 	readingsOpen(open: boolean): void;
+	/** One of the pages behind Service's battery and fault code rows is open: the phone sends the history now, and again while it changes. */
+	historyOpen(open: boolean): void;
 	/** For a day. Only what's due can be. */
 	snooze(id: string): void;
 	unsnooze(id: string): void;
@@ -183,6 +198,8 @@ declare global {
 			receiveProgress(progress: unknown): void;
 			/** Someone tapped the maintenance notification. */
 			openService(): void;
+			/** Only while `historyOpen`. */
+			receiveHistory(history: BatteryHistory): void;
 			/** Once, after `ready()`. */
 			receiveSignalInfo(info: Record<string, SignalInfo>): void;
 			back(): void;

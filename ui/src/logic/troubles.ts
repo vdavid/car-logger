@@ -9,8 +9,6 @@ import { liveNum, liveText, read } from './reading';
 export const hotCoolant = 110;
 /** Below this the 12 V battery is nearly empty, whether or not the car is charging it. */
 export const lowVolts = 11.8;
-/** Blocks this far apart are worth a look. */
-export const wideSpread = 0.3;
 /** Percent. An engine that corrects its mixture by more has a reason, like a vacuum leak or a tired sensor. */
 export const normalTrim = 10;
 
@@ -37,12 +35,6 @@ export function troublesOf(car: CarState | null, now: number): string[] {
 	const volts = liveNum(get('battery_12v'));
 	if (volts !== undefined && volts < lowVolts) list.push('12 V battery is low');
 	return list;
-}
-
-/** Rounded as it's shown, so “0.30 V apart” never gets two different verdicts. */
-export function spreadOf(low: number, high: number): { volts: number; wide: boolean } {
-	const volts = Math.round(Math.max(0, high - low) * 100) / 100;
-	return { volts, wide: volts > wideSpread };
 }
 
 /** What the engine has learned to add to its fuel, or take away. */

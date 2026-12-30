@@ -10,7 +10,12 @@
 	import { choose, screenNames, type ScreenName } from './logic/navigate';
 	import { partNotes } from './logic/parts';
 	import type { IconName } from './logic/icons';
+	import { readHistory } from './logic/history';
+	import BlocksPage from './history/BlocksPage.svelte';
+	import FaultsPage from './history/FaultsPage.svelte';
+	import TwelvePage from './history/TwelvePage.svelte';
 	import Readings from './Readings.svelte';
+	import type { Past } from './history/past';
 	import Car from './screens/Car.svelte';
 	import Drive from './screens/Drive.svelte';
 	import Energy from './screens/Energy.svelte';
@@ -32,6 +37,8 @@
 	let trip = $state<string | null>(null);
 	/** All readings lies over Service. */
 	let readings = $state(false);
+	/** What's open of the pages behind Service's battery and fault code rows. */
+	let past = $state<Past | null>(null);
 	/** The currency of the cost per km that's taken apart, in a page over Trips. */
 	let costs = $state<string | null>(null);
 	/** The maintenance item whose page is open, over Service. */
@@ -61,11 +68,13 @@
 			openService() {
 				settings = 'closed';
 				readings = false;
+				past = null;
 				costs = null;
 				task = null;
 				open('service');
 			},
 			receiveProgress: (progress) => (live.progress = readProgress(progress)),
+			receiveHistory: (history) => (live.history = readHistory(history)),
 			receiveSignalInfo: (info) => (live.info = info),
 			back() {
 				// A name that's still being typed counts.
@@ -74,6 +83,7 @@
 				else if (settings !== 'closed') settings = 'open';
 				else if (guides) guides.back();
 				else if (readings) readings = false;
+				else if (past) past = null;
 				else if (costs !== null) costs = null;
 				else trip = null;
 			}
@@ -82,6 +92,7 @@
 			const wanted = new URLSearchParams(location.search).get('screen') as ScreenName;
 			if (screenNames.includes(wanted)) live.nav = choose(wanted, Infinity);
 			dev = new URLSearchParams(location.search).get('task');
+			past = new URLSearchParams(location.search).get('past') as Past | null;
 		}
 		window.CarNative?.ready();
 		const timer = setInterval(() => live.tick(), 1000);
@@ -99,16 +110,24 @@
 		settings !== 'closed' ||
 			task !== null ||
 			readings ||
+			past !== null ||
 			costs !== null ||
 			(screen === 'trips' && trip !== null)
 	);
 	$effect(() => window.CarNative?.setKeepScreenOn(awake));
 	$effect(() => window.CarNative?.settingsOpen(detailsOpen));
+	const historyOpen = $derived(past !== null);
+	$effect(() => {
+		if (!historyOpen) return;
+		window.CarNative?.historyOpen(true);
+		return () => window.CarNative?.historyOpen(false);
+	});
 	// Setting off brings the speed back without a tap.
 	$effect(() => {
 		if (live.driving) {
 			settings = 'closed';
 			readings = false;
+			past = null;
 			costs = null;
 			task = null;
 		}
@@ -218,7 +237,12 @@
 		{:else if screen === 'trips'}
 			<Trips {live} bind:opened={trip} oncosts={(currency) => (costs = currency)} />
 		{:else}
-			<Service {live} onreadings={() => (readings = true)} ontask={(id) => (task = id)} />
+			<Service
+				{live}
+				onreadings={() => (readings = true)}
+				ontask={(id) => (task = id)}
+				onpast={(page) => (past = page)}
+			/>
 		{/if}
 	</main>
 
@@ -255,6 +279,9 @@
 	{/key}
 {/if}
 {#if readings}<Readings {live} onclose={() => (readings = false)} />{/if}
+{#if past === 'blocks'}<BlocksPage {live} onclose={() => (past = null)} />{/if}
+{#if past === 'faults'}<FaultsPage {live} onclose={() => (past = null)} />{/if}
+{#if past === 'twelve'}<TwelvePage {live} onclose={() => (past = null)} />{/if}
 {#if settings !== 'closed'}
 	<Settings
 		car={live.car}

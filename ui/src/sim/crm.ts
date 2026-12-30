@@ -174,6 +174,34 @@ function withGuides(car: ReturnType<typeof answer>, now: number) {
 	];
 	return { ...car, maintenance };
 }
+/** Checks of the 12 V battery in the two ways the app can read, and one it can't. One entry names a fault code. */
+function withChecks(car: ReturnType<typeof answer>, now: number) {
+	const check = (days: number, comment: string) => ({
+		on: iso(now - days * day),
+		km: undefined,
+		km_estimated: false,
+		category: 'service/12V battery check',
+		comment,
+		cost: 0,
+		currency: 'SEK'
+	});
+	const named = {
+		...check(30, 'Placeholder: a shop read the code P0A93 and topped up the coolant.'),
+		category: 'service/fixing',
+		cost: 450
+	};
+	const service = [
+		check(
+			9,
+			'Acc: 12.1 V. On: 11.8 V. Everything on: 11.2 V. READY: 14.5 V. Placeholder words about the cold.'
+		),
+		named,
+		check(130, '12.3v then 12.0v then 11.5v then 14.3v'),
+		check(290, 'Looked fine, 12 and something'),
+		...car.service
+	];
+	return { ...car, service };
+}
 /** An oil change, half done. */
 export const simProgress = (name: string, now: number) =>
 	name === 'crm-guides'
@@ -208,6 +236,10 @@ export function simCrm(name: string, now: number): Crm | undefined {
 			return { ...fresh, car: answer(now, { due: false }) };
 		case 'crm-long':
 			return { ...fresh, car: answer(now, { long: true }) };
+		case 'history-year':
+		case 'history-faults':
+		case 'history-one':
+			return { ...fresh, car: withChecks(answer(now, { due: false }), now) };
 		case 'crm-quiet':
 			return { ...fresh, car: answer(now, { comments: false }) };
 		case 'crm-guides':

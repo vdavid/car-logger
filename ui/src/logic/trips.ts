@@ -85,6 +85,12 @@ export function dayName(ts: number, now: number): string {
 	return `${weekdays[date.getDay()]} ${iso}`;
 }
 
+/** In the middle of a sentence: “today”, or the date alone. */
+export const dayInText = (ts: number, now: number) =>
+	dayName(ts, now)
+		.replace(/^\w+ (?=\d)/, '')
+		.toLowerCase();
+
 export interface Day {
 	name: string;
 	trips: Trip[];

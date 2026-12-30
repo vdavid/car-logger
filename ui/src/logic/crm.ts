@@ -34,6 +34,8 @@ export interface ServiceEntry extends Km {
 	comment?: string;
 	cost?: number;
 	currency: string;
+	/** What was measured, by the CRM's own keys. */
+	readings: { key: string; value: number }[];
 }
 export interface Fueling extends Km {
 	on: string;
@@ -125,6 +127,10 @@ export function crmCar(answer: unknown): CrmCar | undefined {
 				comment: text(entry.comment),
 				cost: num(entry.cost),
 				currency: currencyOf(entry),
+				readings: list(entry.readings).flatMap((reading) => {
+					const [key, value] = [text(reading.key), num(reading.value)];
+					return key && value !== undefined ? [{ key, value }] : [];
+				}),
 				...kmOf(entry)
 			};
 		}),

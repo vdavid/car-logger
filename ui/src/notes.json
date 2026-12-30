@@ -1,5 +1,16 @@
 [
 	{
+		"version": "0.13.0",
+		"notes": [
+			"On Service, tap “Battery blocks” to look into the hybrid battery: a 3D model of it, each block’s voltage, how they differ at rest, under load, and while charging, and how that changes over the months.",
+			"The car tells the voltage of eight blocks of seven cells each, and no single cells. So “per cell” is an average.",
+			"Tap “Fault codes” for every code the car had since the app started asking: when it was first and last seen, and whether it was cleared or went away by itself.",
+			"Tap “12 V battery” for its voltage over time with your drives behind it, its temperature, and your own checks from the service log.",
+			"How full the 12 V battery is shows only after it rested for four hours. To catch that, open the app next to the car before you switch it on. It takes a few starts until the app knows how exact the adapter measures.",
+			"Service doesn’t call the blocks “nicely even” any more. The limit behind that was for another kind of battery, and Toyota’s for this one isn’t public."
+		]
+	},
+	{
 		"version": "0.12.0",
 		"notes": [
 			"Drive shows the gear, next to the speed. If the app can’t be sure which of two it is, both light up.",

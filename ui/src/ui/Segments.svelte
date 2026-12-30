@@ -3,7 +3,7 @@
 	import Icon from './Icon.svelte';
 
 	interface Props {
-		options: readonly { value: T; label: string; icon: IconName }[];
+		options: readonly { value: T; label: string; icon?: IconName }[];
 		chosen: T;
 		onchoose: (value: T) => void;
 	}
@@ -14,7 +14,7 @@
 <div class="segments">
 	{#each options as { value, label, icon } (value)}
 		<button aria-pressed={chosen === value} onclick={() => onchoose(value)}>
-			<Icon name={icon} />{label}
+			{#if icon}<Icon name={icon} />{/if}{label}
 		</button>
 	{/each}
 </div>

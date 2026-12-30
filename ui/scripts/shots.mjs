@@ -37,7 +37,14 @@ const all = [
 	'living-parked@service living-parked@service+readings living-parked@service+row living-parked@service+find',
 	'crm-due@trips+first crm-empty@service crm-driving@service crm-driving@trips crm-due+settings crm-empty+settings',
 	'mode-eco mode-power mode-ev mode-eco-ev mode-power-ev fuel-road fuel-battery fuel-light fuel-light-engine fuel-light-fault fuel-heavy fuel-queue fuel-start fuel-new fuel-stale fuel-crowded fuel-parked fuel-away fuel-parked@trips fuel-parked@trips+first fuel-parked@trips+fuel',
-	'crm-snoozed@service crm-asleep@service crm-no-dot+settings'
+	'crm-snoozed@service crm-asleep@service crm-no-dot+settings',
+	'history-year@service',
+	...['year', 'month', 'one', 'offline', 'old', 'bare', 'constant', 'none', 'faults'].map((name) =>
+		['blocks', 'faults', 'twelve'].map((page) => `history-${name}@service+past=${page}`).join(' ')
+	),
+	...['blocks', 'twelve'].map((page) =>
+		['drive', 'all'].map((span) => `history-year@service+past=${page},span=${span}`).join(' ')
+	)
 ]
 	.flatMap((line) => line.split(' '))
 	.concat(
@@ -88,8 +95,12 @@ for (const [shape, width, height] of [
 		const guide =
 			action?.startsWith('task=') &&
 			new URLSearchParams(action.split(',').map((part) => part.split('=')));
+		/** `past=blocks,span=all` opens a page behind Service, and `span` picks how much of its history. */
+		const past =
+			action?.startsWith('past=') &&
+			new URLSearchParams(action.split(',').map((part) => part.split('=')));
 		await page.goto(
-			`http://127.0.0.1:${port}/?scene=${scene}&t=${seconds ?? at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}${guide ? `&${guide}` : ''}`
+			`http://127.0.0.1:${port}/?scene=${scene}&t=${seconds ?? at[scene] ?? 0}${screen ? `&screen=${screen}` : ''}${guide ? `&${guide}` : ''}${past ? `&past=${past.get('past')}` : ''}`
 		);
 		if (screen !== 'trips' && screen !== 'service') {
 			await page.waitForSelector('[data-ready=true]', { state: 'attached', timeout: 20_000 });
@@ -99,6 +110,23 @@ for (const [shape, width, height] of [
 		if (guide && guide.has('step')) {
 			await page.waitForSelector('[data-ready=true]', { timeout: 20_000 });
 			await page.waitForTimeout(1600);
+		}
+		if (past) {
+			await page.locator('dialog .history > *').first().waitFor();
+			const span = { drive: 'Drive', all: 'All' }[past.get('span')];
+			if (span)
+				await page.locator('dialog').getByRole('button', { name: span, exact: true }).click();
+			if (await page.locator('.battery').count())
+				await page.waitForSelector('.battery[data-ready=true]', { timeout: 20_000 });
+			await page.waitForTimeout(500);
+			// All of the page in one picture, however long it is. On its side, that would turn it upright.
+			const tall = await page.locator('dialog').evaluate((dialog) => dialog.scrollHeight);
+			if (shape === 'portrait')
+				await page.setViewportSize({ width, height: Math.max(height, tall) });
+			await page.waitForTimeout(400);
+			await page.screenshot({ path: `${out}/${shot.replace(/[^\w.-]+/g, '-')}-${shape}.png` });
+			await page.setViewportSize({ width, height });
+			continue;
 		}
 		// A blinking arrow could be caught while it's dark.
 		await page.addStyleTag({ content: '.arrow { animation: none !important }' });

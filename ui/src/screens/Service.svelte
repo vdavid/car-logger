@@ -3,8 +3,9 @@
 	import { parseFaults } from '../logic/faultNames';
 	import { ago, ageOf, faults, number, numberOr, upload } from '../logic/format';
 	import { clockTime, dayName } from '../logic/trips';
-	import { lowVolts, normalTrim, spreadOf, trimText, wideSpread } from '../logic/troubles';
+	import { lowVolts, normalTrim, trimText } from '../logic/troubles';
 	import { copyAge } from '../logic/crm';
+	import type { Past } from '../history/past';
 	import Icon from '../ui/Icon.svelte';
 	import Maintenance from '../ui/Maintenance.svelte';
 	import Row from '../ui/Row.svelte';
@@ -15,8 +16,9 @@
 		onreadings: () => void;
 		/** Opens a maintenance item's page. */
 		ontask: (id: string) => void;
+		onpast: (page: Past) => void;
 	}
-	let { live, onreadings, ontask }: Props = $props();
+	let { live, onreadings, ontask, onpast }: Props = $props();
 	const mil = $derived(live.last('mil'));
 	const faultCount = $derived(live.last('fault_count'));
 	const summary = $derived(faults(mil, faultCount));
@@ -38,13 +40,13 @@
 		low.kind === 'missing' || high.kind === 'missing'
 			? undefined
 			: {
-					...spreadOf(low.num ?? 0, high.num ?? 0),
+					volts: Math.max(0, (high.num ?? 0) - (low.num ?? 0)),
 					text: `${number(low.num ?? 0, 2)} and ${number(high.num ?? 0, 2)} V`,
 					age: ageOf(low) ?? ageOf(high)
 				}
 	);
-	/** The scale ends at twice the limit, so the limit is in the middle. */
-	const spreadShare = $derived(spread ? Math.min(1, spread.volts / (2 * wideSpread)) : 0);
+	/** Off the road only, like every button. */
+	const opens = $derived((page: Past) => (live.driving ? undefined : () => onpast(page)));
 
 	const volts = $derived(live.last('battery_12v'));
 	const weak = $derived(volts.kind === 'live' && (volts.num ?? 0) < lowVolts);
@@ -85,6 +87,7 @@
 					label="Fault codes"
 					icon="engine"
 					value={summary.bad ? summary.text : named.length ? String(named.length) : 'None'}
+					onopen={opens('faults')}
 					warn={bad}
 					old={!bad && checkedAt !== undefined}
 					note={[
@@ -97,31 +100,31 @@
 						.join('. ')}
 				/>
 			{:else if cleared.kind !== 'missing'}
-				<Row label="Fault codes cleared" icon="engine" value="{numberOr(cleared)} km ago" />
+				<Row
+					label="Fault codes cleared"
+					icon="engine"
+					value="{numberOr(cleared)} km ago"
+					onopen={opens('faults')}
+				/>
 			{/if}
 			{#if spread}
 				<Row
 					label="Battery blocks"
 					icon="battery-3"
+					onopen={opens('blocks')}
 					value="{number(spread.volts, 2)} V apart"
-					warn={spread.wide && !spread.age}
 					old={!!spread.age}
 					note="{count.kind === 'missing'
 						? 'All'
-						: `All ${numberOr(count)}`} between {spread.text}. {spread.age
-						? `Read ${spread.age}`
-						: spread.wide
-							? 'Worth a look'
-							: 'Nicely even'}"
-				>
-					<div class={['scale', { wide: spread.wide }]} aria-hidden="true">
-						<i style:width="{spreadShare * 100}%"></i>
-					</div>
-				</Row>
+						: `All ${numberOr(count)}`} between {spread.text}{spread.age
+						? `. Read ${spread.age}`
+						: ''}"
+				/>
 			{/if}
 			{#if volts.kind !== 'missing'}
 				<Row
 					label="12 V battery"
+					onopen={opens('twelve')}
 					icon="battery-automotive"
 					value="{numberOr(volts, 1)} V"
 					warn={weak}
@@ -219,32 +222,6 @@
 	p.all {
 		color: var(--quiet);
 	}
-	.scale {
-		position: relative;
-		grid-column: 1 / -1;
-		height: 8px;
-		margin-top: 10px;
-		border-radius: 4px;
-		background: var(--line);
-	}
-	/* The limit. */
-	.scale::after {
-		position: absolute;
-		inset: -3px auto -3px 50%;
-		width: 2px;
-		background: var(--quiet);
-		content: '';
-	}
-	.scale i {
-		display: block;
-		height: 100%;
-		border-radius: 4px;
-		background: var(--charge);
-	}
-	.wide i {
-		background: var(--warn);
-	}
-
 	@media (orientation: landscape) {
 		.service {
 			display: grid;

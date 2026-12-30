@@ -12,11 +12,23 @@
 		color?: string;
 		warn?: boolean;
 		children?: Snippet;
+		/** Makes it a button, which opens what's behind it. */
+		onopen?: () => void;
 	}
-	let { label, icon, value, note, color, old = false, warn = false, children }: Props = $props();
+	let {
+		label,
+		icon,
+		value,
+		note,
+		color,
+		old = false,
+		warn = false,
+		children,
+		onopen
+	}: Props = $props();
 </script>
 
-<div class={['row', { marked: icon }]}>
+<div class={['row', { marked: icon, opens: onopen }]}>
 	{#if icon}<Icon name={icon} />{/if}
 	<dt>{label}</dt>
 	<dd class={{ old, warn }} style:color>{value}</dd>
@@ -26,6 +38,10 @@
 		</dd>
 	{/if}
 	{@render children?.()}
+	{#if onopen}
+		<button onclick={onopen} aria-label={label}></button>
+		<span><Icon name="chevron-right" /></span>
+	{/if}
 </div>
 
 <style>
@@ -36,6 +52,27 @@
 		gap: 0 16px;
 		padding: 14px 0;
 		border-top: 1px solid var(--line);
+	}
+	.opens {
+		position: relative;
+		padding-right: 32px;
+	}
+	/* The whole row, without taking the list's meaning away. */
+	button {
+		position: absolute;
+		inset: 0 -8px;
+		min-height: 0;
+		border-radius: 6px;
+		background: none;
+	}
+	button:active {
+		background: rgb(255 255 255 / 5%);
+	}
+	span {
+		position: absolute;
+		top: 16px;
+		right: 0;
+		color: var(--quiet);
 	}
 	dt {
 		color: var(--quiet);

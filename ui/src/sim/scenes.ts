@@ -17,13 +17,20 @@ const tiers: Record<string, Tier> = {
 	coolant_c: 'medium',
 	fuel_trim_long_pct: 'medium',
 	battery_12v: 'slow',
-	hv_block_min_v: 'medium',
-	hv_block_max_v: 'medium',
+	hv_block_min_v: 'slow',
+	hv_block_max_v: 'slow',
 	outside_c: 'slow',
 	fuel_pct: 'slow',
 	engine_load_pct: 'medium',
 	odometer_km: 'once',
-	hv_block_count: 'medium',
+	hv_block_count: 'slow',
+	battery_12v_c: 'once',
+	...Object.fromEntries(
+		[1, 2, 3, 4, 5, 6, 7, 8].flatMap((block): [string, Tier][] => [
+			[`hv_block_${block}_v`, 'medium'],
+			[`hv_block_${block}_mohm`, 'once']
+		])
+	),
 	since_codes_cleared_km: 'slow',
 	mil: 'slow',
 	fault_count: 'slow',
@@ -111,6 +118,18 @@ const real: Values = {
 	since_codes_cleared_km: 1840,
 	mil: 'off',
 	fault_count: 0
+};
+/** Made up. Block 6 is a bit lower. */
+const liveBlocks: Values = {
+	...Object.fromEntries(
+		[25.672, 25.665, 25.669, 25.672, 25.665, 25.652, 25.675, 25.676].flatMap((volts, i) => [
+			[`hv_block_${i + 1}_v`, volts],
+			[`hv_block_${i + 1}_mohm`, 17 + (i === 2 ? 3 : i % 2)]
+		])
+	),
+	hv_block_min_v: 25.652,
+	hv_block_max_v: 25.676,
+	battery_12v_c: 7
 };
 /** The same with everything the contract knows, as if we'd found it all. */
 const ready: Values = { ...real, gear: 'P', fuel_pct: 64 };
@@ -687,6 +706,27 @@ export const scenes: Record<string, SceneMaker> = {
 			(_, now) =>
 				make(now, 'stopped', real, { ...away, age: 3 * hour, parked: square(now - 3 * hour) })
 		])
+	),
+	/** What the pages behind Service's battery and fault code rows show: `history.ts`, by the scene's name. */
+	...Object.fromEntries(
+		['year', 'month', 'one', 'offline', 'old', 'bare', 'constant', 'none', 'faults'].map(
+			(name): [string, SceneMaker] => [
+				`history-${name}`,
+				(t, now) => {
+					const values: Values = {
+						...(name === 'none' || name === 'bare' ? kmOnly : real),
+						...(name === 'none' ? {} : { fault_codes: '' })
+					};
+					return name === 'year'
+						? make(now, 'live', { ...values, ...liveBlocks }, { trip: trip(now, t, 23) })
+						: make(now, 'stopped', values, {
+								...away,
+								age: 9 * minute,
+								parked: square(now - 9 * minute)
+							});
+				}
+			]
+		)
 	),
 	/** Android doesn't allow the dot on the icon. */
 	'crm-no-dot': (t, now) => make(now, 'live', real, { trip: trip(now, t, 23), canShowDot: false }),

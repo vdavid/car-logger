@@ -57,6 +57,10 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **Energy's names carry live temperatures** (`notes`, from `logic/parts.ts`), and then show even while the part rests.
 - **Inside** is offered only when the car tells something about its inside, never on the road, and Car always opens on Outside.
 - **All readings** (`Readings.svelte`, `readings.ts`) leaves out what the car never told. Undecoded answers are only counted, and unfold.
+- **The pages behind Service's rows** (`src/history/`, [battery-history.md](../docs/specs/battery-history.md)): `logic/history.ts` reads what the phone sends, `blocks.ts`, `faultHistory.ts`, and `twelveVolts.ts` decide. They say what the car can't tell: no single cells, no percentage per block, no codes between two drives, no charge from a charging voltage.
+- **No limit for the battery blocks**: the 0.3 V that Service once had is for nickel packs. Never bring it back as this car's.
+- **`HistoryChart` is the one chart for them**: lines with gaps, dots, and tinted drives. It has one line in color and the others quiet, since eight colors tell nothing.
+- **The battery's picture is a second WebGL context**, only while its page is open, and drawn only on change. It loads apart from the rest (`import()`), or three.js would land in the first chunk.
 - **On the road nothing asks for a tap**: the settings lose their buttons, except Reconnect without data (the Software row only shows the version, and the acknowledgements' row goes) and keep their switches, and they close by themselves when the car sets off. Also, doors move without easing. A lost link keeps the driving screen for five minutes. What counts as parked is the next point.
 - **The adapter's name** (`AdapterField.svelte`, `adapter.ts`) is saved when the field loses the focus, also when Back closes the settings. The matching is the phone's `AdapterName.kt` again, so the two have to agree.
 - **A red light or parked** (`mode.ts`): P is parked at once, unless the car goes faster than 10 km/h, when the gear must be wrong. Standing for five seconds after reversing is parked too, since David backs into his spots. That takes forward driving before the R, so waiting while backing out of a spot isn't parking, and forward driving after it clears it (a three-point turn). In any other gear it's a red light for as long as it takes. Without a gear signal, 90 s decide, and also with `P/N`: a source may be unable to tell two gears apart, and then Drive lights up both.
@@ -89,7 +93,7 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 
 - **The 3D car draws only on change**: whatever changes the picture must call `invalidate()`. The loops are Energy's flows, camera flights, a guide's arrow (two strokes), the road's moves, and what's in `rhythm.ts`, at 30 frames a second at most, and `pnpm check-build` counts the frames.
 - **The power display is its own small 2D canvas**, so it never makes the 3D scene draw. 30 frames a second while light runs or the bar eases, eight while only the trace sinks, none once that's empty, hidden, or on another screen. What the battery gives a standing car doesn't run. Reduced motion: one still picture a second at most. `check-build` counts these too.
-- **One canvas moves between the screens** (`{@attach host}`), which keeps its WebGL context. A second `CarView` would be a second context.
+- **One canvas moves between the screens** (`{@attach host}`), which keeps its WebGL context. A second `CarView` would be another context, and `check-build` counts them.
 - **The glass car needs its draw order**: parts, flows, the skin's depth, the skin. Without the depth pass, dozens of sheets add up to fog.
 - **Hide a door's skin by material**: `visible = false` takes its children along.
 - **Leaving frees the WebGL context**, after removing the `webglcontextlost` listener, or leaving counts as a loss. A lost canvas can't be reused, hence `{#key attempt}`.

@@ -2,6 +2,7 @@ import type { Attention, CarState, Crm, SignalInfo, TripSummary } from './bridge
 import { beltWarning } from './logic/belts';
 import { nextMeter, noMeter, seasonScale, tankOf, type Meter } from './logic/consumption';
 import { crmCar } from './logic/crm';
+import type { History } from './logic/history';
 import type { Progress } from './logic/progress';
 import { modesOf } from './logic/driveMode';
 import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/energy';
@@ -33,6 +34,8 @@ export class Live {
 	records = $derived(crmCar(this.crm?.car));
 	/** What each signal is. Null until the phone has sent it, and without it there's no All readings. */
 	info = $state.raw<Record<string, SignalInfo> | null>(null);
+	/** The batteries and the fault codes, drive by drive. Null until one of their pages was open and the phone answered. */
+	history = $state.raw<History | null>(null);
 	now = $state(0);
 	mode = $state.raw<Mode>(parked);
 	nav = $state.raw<Navigation>(firstScreen);

@@ -44,7 +44,7 @@ await page.addInitScript(() => {
 	window.CarNative = Object.fromEntries(
 		[
 			'ready connect reconnect disconnect openBluetoothSettings setKeepScreenOn',
-			'saveSetting settingsOpen readingsOpen sendNow fixAutoStart openLog',
+			'saveSetting settingsOpen readingsOpen historyOpen sendNow fixAutoStart openLog',
 			'fixLocation openDirections openMapCredit openLink snooze unsnooze fixIconDot saveProgress'
 		]
 			.flatMap((names) => names.split(' '))
@@ -585,6 +585,67 @@ if (readingCalls !== 'readingsOpen true, readingsOpen false')
 	problems.push(`All readings called: ${readingCalls}`);
 await send('live', driving);
 
+// The pages behind Service's battery and fault code rows: only while parked. Their history comes on request, and the battery's picture stands still.
+const facts = {
+	hv_block_min_v: 25.6,
+	hv_block_max_v: 25.64,
+	hv_block_count: 8,
+	battery_12v: 14.6,
+	fault_codes: '',
+	fault_count: 0,
+	...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`hv_block_${n}_v`, 25.6 + n / 200]))
+};
+await send('live', { ...driving, ...facts });
+const pastRow = (name) => page.getByRole('button', { name, exact: true });
+if (await pastRow('Battery blocks').count()) problems.push('On the road, Service asks for a tap');
+await send('adapter-only', facts);
+const golden = JSON.parse(
+	await readFile(new URL('../../catalog/history-golden.json', import.meta.url), 'utf8')
+);
+const tell = (history) =>
+	page.evaluate(([history]) => window.car.receiveHistory(history), [history]);
+await pastRow('Battery blocks').click();
+if (!(await has('Getting the history')))
+	problems.push('The history page doesn’t say that it’s waiting');
+await tell({ fetchedAt: Date.now(), drives: [golden.drive, { id: 5 }], adapter: 'odd' });
+await page.waitForSelector('.battery[data-ready=true]');
+await page.locator('dialog').getByRole('button', { name: 'All', exact: true }).click();
+await page.locator('dialog').getByRole('button', { name: 'Block 2, 25.61 V' }).click();
+if (!(await has(/Block 2 is .* from the middle while the battery rested/)))
+	problems.push('The blocks aren’t compared');
+await page.waitForTimeout(500);
+const batteryFrames = await page.evaluate(() => window.frames3d);
+await page.waitForTimeout(2000);
+expect(
+	'The battery, untouched',
+	(await page.evaluate(() => window.frames3d)) - batteryFrames,
+	0,
+	0
+);
+await back();
+await page.waitForTimeout(100);
+await pastRow('Fault codes').click();
+await tell({ problem: 'Can’t reach the NAS right now.', drives: [] });
+if (!(await has('only what’s still on this phone')))
+	problems.push('A short history doesn’t say why');
+await tell({ fetchedAt: Date.now(), drives: [golden.drive] });
+for (const text of ['P0A80', 'P0420', 'The codes were cleared in between.'])
+	if (!(await page.locator('dialog').innerText()).includes(text))
+		problems.push(`Not on the fault codes’ page: ${text}`);
+await back();
+await page.waitForTimeout(100);
+await pastRow('12 V battery').click();
+await tell({ fetchedAt: Date.now(), drives: [], adapter: [[Date.now() - 9e6, 12600, 3e7, null]] });
+if (!(await has('12.6 V at rest'))) problems.push('A rested battery’s voltage is missing');
+await send('live', { ...driving, ...facts });
+await page.waitForTimeout(300);
+if (await dialogs.count()) problems.push('Setting off leaves a history page open');
+const historyCalls = await page.evaluate(() =>
+	window.calls.filter((call) => call.startsWith('historyOpen')).join(', ')
+);
+if (historyCalls !== Array(3).fill('historyOpen true, historyOpen false').join(', '))
+	problems.push(`The history pages called: ${historyCalls}`);
+
 // A maintenance guide: only while parked, one step at a time, its ticks go to the phone, and a picture that stands still draws nothing.
 const oil = (on) =>
 	page.evaluate(
@@ -708,7 +769,8 @@ for (const phase of ['adapter-only', 'connecting', 'car-silent', 'stopped'])
 			problems.push(`${screen}, ${phase}: no Reconnect, or more than one`);
 	}
 const contexts = await page.evaluate(() => window.contexts);
-if (contexts !== 1) problems.push(`${contexts} WebGL contexts`);
+// One for the car, and the battery page's own while it was open.
+if (contexts !== 2) problems.push(`${contexts} WebGL contexts`);
 const expected =
 	'ready, setKeepScreenOn false, settingsOpen false, openDirections, openMapCredit, reconnect, openBluetoothSettings, setKeepScreenOn true, settingsOpen true, ' +
 	'sendNow, fixAutoStart, fixLocation, openLog, disconnect, saveSetting keepScreenOn false, openLink https://svelte.dev, settingsOpen false';

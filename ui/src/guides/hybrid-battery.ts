@@ -80,11 +80,11 @@ export default {
 				},
 				{
 					id: 'blocks',
-					do: 'In All readings, compare the highest and the lowest block voltage while the car stands.',
+					do: 'On Service, open “Battery blocks”, and look at how the blocks differ at rest and over the last months.',
 					expect: {
-						good: 'Close together, and no further apart than last time.',
+						good: 'The lines stay level: no block moves away from the others.',
 						otherwise:
-							'A gap that grows from check to check points to an aging block. Have the fault codes read.'
+							'A block that moves away from the others over months may be aging. Have the hybrid battery checked.'
 					}
 				},
 				{
