@@ -51,6 +51,8 @@ class Poller(
     private val tuner: Tuner = Tuner(),
     private val listenMs: Long = 300,
     private val splits: Splits = Splits(catalog),
+    /** By default, one that's known to be fine. */
+    private val voltage: AdapterVoltage = AdapterVoltage("fine"),
 ) {
     enum class End { ADAPTER_GONE, CAR_ASLEEP, NO_DATA, STOPPED }
 
@@ -172,6 +174,9 @@ class Poller(
     private var unproven = emptyList<Request>()
     private var resetDue = false
 
+    /** Nothing answered after the adapter measured the voltage, and only a reset shows whether that's why: [AdapterVoltage]. */
+    private var voltageResetDue = false
+
     /** Reset because of a listen or a candidate. If the speed is back now, that was the reason. */
     private var blamesListen = false
     private var blamed = emptyList<Request>()
@@ -213,10 +218,16 @@ class Poller(
                     if (isCarOn != true && silentFor >= ASLEEP_AFTER_MS) return End.CAR_ASLEEP
                     if (silentFor >= GIVE_UP_AFTER_MS) return End.NO_DATA
                 }
+                if (voltageResetDue) {
+                    voltageResetDue = false
+                    reset()
+                    // The very next question decides.
+                    schedules.getValue(catalog.speed).lastRun = null
+                }
                 if (resetDue) {
                     resetDue = false
                     events.log("No speed since the last listen or candidate, resetting the adapter")
-                    session.initialize()
+                    reset()
                 }
                 if (capture != null && mayListen(capture)) {
                     listenUnproven = true
@@ -226,7 +237,7 @@ class Poller(
                 val next = next()
                 if (next == null) idle() else {
                     ask(batch(next))
-                    if (!live) askVoltage()
+                    if (!live && !voltageResetDue) askVoltage()
                 }
             }
         } catch (e: IOException) {
@@ -234,6 +245,11 @@ class Poller(
             session.close()
             return gone()
         }
+    }
+
+    private fun reset() {
+        session.initialize()
+        voltage.wasReset()
     }
 
     private fun gone(): End {
@@ -248,7 +264,7 @@ class Poller(
      */
     private fun askVoltage() {
         // Someone works on the adapter by hand, so it gets only the speed, and a filter of theirs may be all that's silent.
-        if (session.manualSetups > 0) return events.silent(null)
+        if (session.manualSetups > 0 || !voltage.mayAsk) return events.silent(null)
         if (isCarOn != null && clock.mono() - voltageAt < VOLTAGE_EVERY_MS) return
         val volts = measure(isFirst = false)
         val isCharging = volts != null && volts >= CHARGING_V
@@ -262,8 +278,18 @@ class Poller(
         events.silent(isOn)
     }
 
+    /** Null for no voltage, and for one that no 12 V system has: with its first character lost, 12.8 is a tidy 2.8. */
     private fun measure(isFirst: Boolean): Double? {
-        val volts = session.send("ATRV").lines.singleOrNull()?.let(VOLTAGE::matchEntire)?.groupValues?.get(1)?.toDouble()
+        if (!voltage.mayAsk) return null
+        voltage.asking()
+        val reply = try {
+            session.send("ATRV")
+        } catch (e: IOException) {
+            voltage.lost()
+            throw e
+        }
+        if (reply.timedOut) voltage.lost() else voltage.returned(clock.mono())
+        val volts = reply.lines.singleOrNull()?.let(VOLTAGE::matchEntire)?.groupValues?.get(1)?.toDouble()?.takeIf { it in POSSIBLE_V }
         if (volts != null) events.adapterVolts(clock.wall(), volts, isFirst)
         return volts
     }
@@ -369,7 +395,7 @@ class Poller(
         lastSearch = now
         if (++searches % RESET_EVERY_SEARCHES == 0 && isCarOn == true) {
             events.log("The car is on and silent for long, resetting the adapter")
-            session.initialize()
+            reset()
             return
         }
         val reply = session.search()
@@ -522,7 +548,7 @@ class Poller(
         if (setups == 0) return false
         if (now < handsOffAt) return true
         events.log("Resetting the adapter after manual setup")
-        session.initialize()
+        reset()
         return false
     }
 
@@ -706,6 +732,9 @@ class Poller(
         }
         val answer = Decoder.answer(ask, reply.lines)
         val spoke = Decoder.carSpoke(reply.lines)
+        if (reply.maybeOf == null) {
+            if (spoke) voltage.carAnswered() else if (voltage.carWasSilent(clock.mono())) voltageResetDue = true
+        }
         if (spoke) heard(ts) else missed(request, silence = raw.takeIf { answer == Answer.Silence })
 
         if (request.isSpeed) speedAnswered(answer is Answer.Data)
@@ -902,6 +931,8 @@ class Poller(
          * least, shows 14.7 V or more, mostly over 15. An exact adapter would make a running car look off, which is what the app always said.
          */
         const val CHARGING_V = 14.8
+        /** A battery that still runs the car's electronics, up to a charging one on an adapter that reads 1.5 V too much. */
+        val POSSIBLE_V = 8.0..17.5
         val VOLTAGE = Regex("([0-9]{1,2}\\.[0-9])V")
         const val MAX_BACKOFF_MS = 600_000L
         const val HANDS_ON_MS = 60_000L

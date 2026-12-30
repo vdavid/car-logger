@@ -27,7 +27,7 @@ David's wish (2026-12-30): the Service screen's rows “Battery blocks”, “Fa
 
 ## The 12 V battery at rest
 
-- **The adapter measures it for free**: `ATRV` asks the adapter, not the car. The poller already sends it while a connected car is silent. Those readings are kept now, at most one every five minutes, with how long ago the car last answered. There's one more at the start of each connection, before the first question to the car: that one is new. The car isn't woken up, no connection lasts longer, and nothing connects more often.
+- **The adapter measures it for free**: `ATRV` asks the adapter, not the car. The poller already sends it while a connected car is silent. Those readings are kept now, at most one every five minutes, with how long ago the car last answered. There's one more at the start of each connection, before the first question to the car: that one is new. The car isn't woken up, no connection lasts longer, and nothing connects more often. An adapter that goes quiet over it is reset once and never asked for it again (`AdapterVoltage`); then there are no rested readings.
 - So a rested reading comes when the app connects before the car is switched on. The page says how: open the app next to the car first.
 - **The adapter may be off by a volt or more.** When the car was already on at that first reading, its own 12 V value follows within two minutes. The middle of at least three such pairs corrects the adapter. Until then there's no percentage.
 - **Percent, as a range, only after four hours of rest**, from two battery makers' tables for AGM batteries: East Penn (form 0004: 12.8, 12.6, 12.3, 12.0, 11.8 V for 100, 75, 50, 25, 0%) and EnerSys (Odyssey manual: 12.9, 12.6, 12.2, 11.9, 11.5 V), with 0.1 V of doubt either way, since the adapter counts in tenths. Four hours is EnerSys' number.
@@ -42,7 +42,7 @@ The phone deletes samples once the server has them, so the server sums them up.
 - The phone fetches it when one of the pages opens, and after the uploads that follow a drive. It keeps the last good one for offline.
 - `through` is the highest `seq` the server has from this phone. The phone adds what it has above that, summed up by the same rules (`DriveHistory.kt` and `history.go`, held together by `catalog/history-golden.json`). So nothing is missing and nothing counts twice.
 - **Everything is whole numbers and sums**: millivolts, tenths of a degree. So two halves of one drive add up exactly.
-- **The phone's key may read this one route.** It holds when the car was in use, voltages, temperatures, and codes. No odometer, no place, no raw sample.
+- **The phone's key may read this route**, which holds when the car was in use, voltages, temperatures, codes, and the km since the codes were cleared, so also about how far each drive went. That's fine: it's David's data on his NAS and his phone (AGENTS.md).
 - An older server answers 404. Then the pages show what's still on the phone, and say that the rest isn't there. An older phone never asks.
 
 ## The pages

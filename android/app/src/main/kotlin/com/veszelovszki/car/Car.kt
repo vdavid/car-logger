@@ -2,6 +2,7 @@ package com.veszelovszki.car
 
 import android.content.Context
 import android.database.SQLException
+import com.veszelovszki.car.core.AdapterVoltage
 import com.veszelovszki.car.core.Baseline
 import com.veszelovszki.car.core.Candidates
 import com.veszelovszki.car.core.CaptureLog
@@ -43,6 +44,11 @@ class Car private constructor(context: Context) {
     val splits = File(context.filesDir, "splits.json").let { Splits(catalog, read(it), AppState::log, save = write(it)) }
     internal val lastAdapter = context.getSharedPreferences("adapter", Context.MODE_PRIVATE)
 
+    /** Whether that adapter's own voltmeter is safe to use. Kept at once: a crash in the middle of it is an answer too. */
+    val voltage = lastAdapter.let { prefs ->
+        AdapterVoltage(prefs.getString("voltage", null), AppState::log) { prefs.edit().putString("voltage", it).commit() }
+    }
+
     private fun read(file: File) = try { file.readText() } catch (_: IOException) { null }
     private fun write(file: File): (String) -> Unit = {
         try { file.writeText(it) } catch (e: IOException) { AppState.log("Couldn't keep ${file.name}: ${e.message}") }
@@ -58,6 +64,7 @@ class Car private constructor(context: Context) {
         // Last, so whatever goes wrong before it is tried again next time.
         if (!candidates.startOver()) return false
         tuner.startOver()
+        voltage.startOver()
         lastAdapter.edit().putString("address", address).putInt("asking", ASKING).apply()
         AppState.log("Another adapter, or another way to ask: what stayed silent gets asked again")
         return true
