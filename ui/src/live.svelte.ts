@@ -2,6 +2,7 @@ import type { Attention, CarState, Crm, SignalInfo, TripSummary } from './bridge
 import { beltWarning } from './logic/belts';
 import { nextMeter, noMeter, seasonScale, tankOf, type Meter } from './logic/consumption';
 import { crmCar } from './logic/crm';
+import { findings, readHealth, type Health } from './logic/health';
 import type { History } from './logic/history';
 import type { Progress } from './logic/progress';
 import { modesOf } from './logic/driveMode';
@@ -36,6 +37,8 @@ export class Live {
 	info = $state.raw<Record<string, SignalInfo> | null>(null);
 	/** The batteries and the fault codes, drive by drive. Null until one of their pages was open and the phone answered. */
 	history = $state.raw<History | null>(null);
+	/** What the drives say about the car's health. Null until Service was open and the phone answered. */
+	health = $state.raw<Health | null>(null);
 	now = $state(0);
 	mode = $state.raw<Mode>(parked);
 	nav = $state.raw<Navigation>(firstScreen);
@@ -65,6 +68,16 @@ export class Live {
 	/** What the 3D car shows of itself. */
 	life = $derived(livingCar(this.car, this.now, this.driving));
 	road = $derived(roadOf(this.car, this.now));
+	/** What Service's Health page says, the worst first. */
+	findings = $derived(
+		findings(this.health ?? readHealth({}), this.history, {
+			codes: this.last('fault_codes'),
+			pending: this.last('fault_codes_pending'),
+			lamp: this.last('mil'),
+			volts: this.last('system_12v'),
+			now: this.now
+		})
+	);
 	belts = $derived(beltWarning(this.life.seats));
 	/** ECO, PWR, and EV, while they're on. */
 	modes = $derived(modesOf(this.car, this.now));

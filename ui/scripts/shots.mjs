@@ -42,6 +42,11 @@ const all = [
 	...['year', 'month', 'one', 'offline', 'old', 'bare', 'constant', 'none', 'faults'].map((name) =>
 		['blocks', 'faults', 'twelve'].map((page) => `history-${name}@service+past=${page}`).join(' ')
 	),
+	'health-mixed@service health-early@service',
+	...['mixed', 'fine', 'early', 'offline', 'none'].map(
+		(name) => `health-${name}@service+past=health`
+	),
+	'health-mixed@service+past=egr',
 	...['blocks', 'twelve'].map((page) =>
 		['drive', 'all'].map((span) => `history-year@service+past=${page},span=${span}`).join(' ')
 	)
@@ -106,7 +111,11 @@ for (const [shape, width, height] of [
 			await page.waitForSelector('[data-ready=true]', { state: 'attached', timeout: 20_000 });
 			// Drive's road view takes its time.
 			await page.waitForTimeout(3200);
-		} else await page.waitForSelector('main > *');
+		} else {
+			await page.waitForSelector('main > *');
+			// The health comes a moment later.
+			if (scene.startsWith('health-')) await page.waitForTimeout(300);
+		}
 		if (guide && guide.has('step')) {
 			await page.waitForSelector('[data-ready=true]', { timeout: 20_000 });
 			await page.waitForTimeout(1600);

@@ -14,10 +14,12 @@
 	import BlocksPage from './history/BlocksPage.svelte';
 	import FaultsPage from './history/FaultsPage.svelte';
 	import TwelvePage from './history/TwelvePage.svelte';
+	import HealthPage from './health/HealthPage.svelte';
 	import Discovery from './Discovery.svelte';
 	import { closesAbove } from './logic/discovery';
 	import Readings from './Readings.svelte';
-	import type { Past } from './history/past';
+	import { isHealth, type Health, type Past } from './history/past';
+	import { readHealth } from './logic/health';
 	import Car from './screens/Car.svelte';
 	import Drive from './screens/Drive.svelte';
 	import Energy from './screens/Energy.svelte';
@@ -44,6 +46,16 @@
 	let readings = $state(false);
 	/** What's open of the pages behind Service's battery and fault code rows. */
 	let past = $state<Past | null>(null);
+	/** The Health page that it was opened from, which comes back when it closes. */
+	let under = $state<Health | null>(null);
+	function closePast() {
+		past = under;
+		under = null;
+	}
+	/** Nothing of it. */
+	function leavePast() {
+		past = under = null;
+	}
 	/** The currency of the cost per km that's taken apart, in a page over Trips. */
 	let costs = $state<string | null>(null);
 	/** The maintenance item whose page is open, over Service. */
@@ -73,13 +85,14 @@
 			openService() {
 				settings = 'closed';
 				readings = false;
-				past = null;
+				leavePast();
 				costs = null;
 				task = null;
 				open('service');
 			},
 			receiveProgress: (progress) => (live.progress = readProgress(progress)),
 			receiveHistory: (history) => (live.history = readHistory(history)),
+			receiveHealth: (health) => (live.health = readHealth(health)),
 			receiveSignalInfo: (info) => (live.info = info),
 			back() {
 				// A name that's still being typed counts.
@@ -88,7 +101,7 @@
 				else if (settings !== 'closed') settings = 'open';
 				else if (guides) guides.back();
 				else if (readings) readings = false;
-				else if (past) past = null;
+				else if (past) closePast();
 				else if (costs !== null) costs = null;
 				else trip = null;
 			}
@@ -137,6 +150,13 @@
 		window.CarNative?.historyOpen(true);
 		return () => window.CarNative?.historyOpen(false);
 	});
+	/** Service has its result in a row. */
+	const healthOpen = $derived(screen === 'service' && !live.driving);
+	$effect(() => {
+		if (!healthOpen) return;
+		window.CarNative?.healthOpen(true);
+		return () => window.CarNative?.healthOpen(false);
+	});
 	const discovering = $derived(settings === 'discovery');
 	$effect(() => {
 		if (!discovering) return;
@@ -155,7 +175,7 @@
 		if (live.driving) {
 			if (!untrack(() => discovering)) settings = 'closed';
 			readings = false;
-			past = null;
+			leavePast();
 			costs = null;
 			task = null;
 		}
@@ -307,9 +327,20 @@
 	{/key}
 {/if}
 {#if readings}<Readings {live} onclose={() => (readings = false)} />{/if}
-{#if past === 'blocks'}<BlocksPage {live} onclose={() => (past = null)} />{/if}
-{#if past === 'faults'}<FaultsPage {live} onclose={() => (past = null)} />{/if}
-{#if past === 'twelve'}<TwelvePage {live} onclose={() => (past = null)} />{/if}
+{#if isHealth(past)}
+	<HealthPage
+		{live}
+		first={past === 'egr' ? 'egr' : undefined}
+		onpast={(page) => {
+			under = 'health';
+			past = page;
+		}}
+		onclose={closePast}
+	/>
+{/if}
+{#if past === 'blocks'}<BlocksPage {live} onclose={closePast} />{/if}
+{#if past === 'faults'}<FaultsPage {live} onclose={closePast} />{/if}
+{#if past === 'twelve'}<TwelvePage {live} onclose={closePast} />{/if}
 {#if settings !== 'closed'}
 	<Settings
 		car={live.car}

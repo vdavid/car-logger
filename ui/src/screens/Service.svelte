@@ -5,6 +5,7 @@
 	import { clockTime, dayName } from '../logic/trips';
 	import { lowVolts, normalTrim, trimText } from '../logic/troubles';
 	import { copyAge } from '../logic/crm';
+	import { summary as healthOf } from '../logic/health';
 	import type { Past } from '../history/past';
 	import Icon from '../ui/Icon.svelte';
 	import Maintenance from '../ui/Maintenance.svelte';
@@ -48,6 +49,9 @@
 	/** Off the road only, like every button. */
 	const opens = $derived((page: Past) => (live.driving ? undefined : () => onpast(page)));
 
+	const health = $derived(healthOf(live.findings));
+	const egr = $derived(live.findings.find(({ id }) => id === 'egr'));
+
 	const volts = $derived(live.last('battery_12v'));
 	/** The adapter may be off by a volt, so the car's own number decides. */
 	const own = $derived(live.last('system_12v'));
@@ -84,6 +88,28 @@
 
 	<div>
 		<dl>
+			<Row
+				label="Health"
+				icon="list-check"
+				value={live.health || health.state !== 'fine' ? health.text : 'Not known yet'}
+				warn={health.state === 'bad'}
+				onopen={opens('health')}
+				note={live.health
+					? 'From all drives so far, with what to do next'
+					: 'Getting it from the drives…'}
+			/>
+			{#if egr}
+				<Row
+					label="EGR flow"
+					icon="engine"
+					value={egr.value}
+					warn={egr.state === 'bad'}
+					onopen={opens('egr')}
+					note="{egr.verdict}. The car’s own test{egr.at
+						? `, ${ago(Math.max(0, live.now - egr.at))}`
+						: ''}"
+				/>
+			{/if}
 			{#if bad || clean}
 				<Row
 					label="Fault codes"

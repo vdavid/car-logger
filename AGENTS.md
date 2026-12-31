@@ -12,6 +12,7 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
 - [docs/specs/guides.md](docs/specs/guides.md): the step-by-step guides for maintenance: their format, their sources, and how the screen should work.
 - [docs/specs/fuel-counter.md](docs/specs/fuel-counter.md): how the phone counts what the engine burns, and how good that is.
 - [docs/specs/battery-history.md](docs/specs/battery-history.md): the pages about the hybrid battery, the fault codes, and the 12 V battery: what the car can tell, what it can't, and where the history comes from.
+- [docs/specs/health.md](docs/specs/health.md): the Health page: what it judges by, where each limit comes from, and the car's own self-tests.
 - [docs/architecture.md](docs/architecture.md): the contracts between the pieces. **Read it before changing any of them.**
 
 ## Rules

@@ -198,6 +198,19 @@ export interface BatteryHistory {
 	adapter?: unknown;
 }
 
+/**
+ * What each drive says about the car's health: docs/architecture.md, "Health". `logic/health.ts` reads it, and nothing else does. `tests` are the self-tests' results that
+ * the phone read itself, which may be newer than the server's part.
+ */
+export interface CarHealth {
+	/** When the server's part is from. Missing until the first good answer. */
+	fetchedAt?: number;
+	/** Plain words for why the last try to reach the server failed. */
+	problem?: string;
+	drives?: unknown;
+	tests?: unknown;
+}
+
 export interface CarNative {
 	ready(): void;
 	connect(): void;
@@ -217,6 +230,8 @@ export interface CarNative {
 	showing(wishes: string): void;
 	/** One of the pages behind Service's battery and fault code rows is open: the phone sends the history now, and again while it changes. */
 	historyOpen(open: boolean): void;
+	/** Service or its Health page is open: the phone sends the car's health now, and again when the server answered. */
+	healthOpen(open: boolean): void;
 	/** For a day. Only what's due can be. */
 	snooze(id: string): void;
 	unsnooze(id: string): void;
@@ -253,6 +268,8 @@ declare global {
 			openService(): void;
 			/** Only while `historyOpen`. */
 			receiveHistory(history: BatteryHistory): void;
+			/** Only while `healthOpen`. */
+			receiveHealth(health: CarHealth): void;
 			/** Once, after `ready()`. */
 			receiveSignalInfo(info: Record<string, SignalInfo>): void;
 			back(): void;

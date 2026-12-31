@@ -1,11 +1,12 @@
 /**
  * Dev only: plays the Android half. `?scene=city`, `&t=8` to hold it still at eight seconds in, `&from=60` to start there, `&screen=energy` to open a
- * screen and stay there, `&past=blocks` (or `faults`, `twelve`) for a page behind Service, `&trips=none` for a phone without any, and
+ * screen and stay there, `&past=blocks` (or `faults`, `twelve`, `health`, `egr`) for a page behind Service, `&trips=none` for a phone without any, and
  * `&info=none` for one that doesn't say what its signals are.
  */
 import type { CarState } from '../bridge';
 import { simBad, simCrm, simProgress, simSnoozed } from './crm';
 import { simDiscovery } from './discovery';
+import { simHealth } from './health';
 import { simHistory } from './history';
 import { simInfo, withRaw } from './info';
 import { scenes, simTrips } from './scenes';
@@ -107,6 +108,10 @@ export function install() {
 		historyOpen(open) {
 			console.info(`CarNative.historyOpen(${open})`);
 			if (open) setTimeout(() => window.car?.receiveHistory(simHistory(name, Date.now())), 60);
+		},
+		healthOpen(open) {
+			console.info(`CarNative.healthOpen(${open})`);
+			if (open) setTimeout(() => window.car?.receiveHealth(simHealth(name, Date.now())), 60);
 		},
 		snooze(id) {
 			snoozed[id] = tomorrow();

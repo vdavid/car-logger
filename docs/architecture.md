@@ -46,6 +46,8 @@ The V-LINK answers about three questions a second in the car, at 183 ms each, an
 4. **Candidates**, for a small share of the time: 10% on the road, 25% while the car stands, 16% while nobody looks. Only right after a good speed answer, and only while nothing from 1 to 3 is late. Two turns of three go to
    those that never answered, the least tried first, then what the open screen could show, then the `medium` ones. The third goes to the proven one that has waited the most of its intervals.
 
+**The car's own self-tests** (service 06) that it's known to have go out in 4's time, though they're no candidates: only from 60 °C of coolant on, every ten minutes, or after three if the answer says that the test hasn't run yet.
+
 3 and 4, and listening, go out only if everything in 1 and 2 can still be asked in time after it (`Poller.room`).
 
 **Setup is what differs only.** Questions behind 750 go out together, up to eight, also to different sub-addresses: going to another one takes four settings, and a fresh start takes twelve. The same goes for ECUs that need a
@@ -81,7 +83,7 @@ A reading that breaks either is kept as `odometer_km_rejected`.
 ## Server API
 
 Base: `https://car.example.com:18446`, or whatever `serverUrl` in `android/local.settings` says. HTTPS only. JSON, UTF-8, `Authorization: Bearer`. Two tokens: `write`, the phone's, can post samples and read `/v1/history`; `read`
-can only read. The phone may read all of the car's data (AGENTS.md), and gets a route once one of its pages needs it. Otherwise each is refused on the other's routes.
+can only read. The phone may read all of the car's data (AGENTS.md), and gets a route once one of its pages needs it: `/v1/history` and `/v1/health`. Otherwise each is refused on the other's routes.
 
 - `POST /v1/samples` (write): `{ "device": "<install uuid>", "samples": [...] }`, at most 5,000 and 4 MB unpacked, gzip accepted. All or
   nothing, idempotent on `(device, seq)`. A 200 means every sample in that request is committed,
@@ -99,7 +101,8 @@ can only read. The phone may read all of the car's data (AGENTS.md), and gets a 
 - `GET /v1/trips?from&to` (read): start, end, first and last odometer.
 - `GET /v1/samples?key&from&to&limit&after` (read): raw samples, paged.
 - `GET /v1/history?device=<uuid>` (read or write): the batteries and the fault codes, one record per drive, oldest first: see "History".
-- `GET /healthz`: no token, no data.
+- `GET /v1/health` (read or write): facts about the car's health, one record per drive, oldest first: see "Health".
+- `GET /healthz`: no token, no data. This one is about the server.
 
 ### History
 
@@ -129,6 +132,33 @@ interface States { n: number; v: number[]; off: number[]; low: number[] }   // e
 type Answer = [ts: number, deciAmps: number | null, percent: number | null, ...mv: number[]]
 ```
 
+### Health
+
+What Service's Health page is made of. Why, and what the limits are: [health.md](specs/health.md). Facts only, and the page judges. The server works them out from the stored samples and keeps them in memory, like the history. Anything may be missing.
+
+```ts
+interface CarHealth { drives: HealthDrive[] }     // one per trip, also those that told nothing
+interface HealthDrive {
+  id: string; from: number; to: number
+  movingS: number; engineS: number                // seconds that the car moved and the engine ran, as far as anybody saw it
+  outside?: Average                               // °C
+  coolant?: { n; first; max; steady?; to60?; to80?; laterS; laterColdS; points? }  // steady: the highest it kept for two minutes; to60: seconds from the engine's start;
+                                                  // laterS: seconds known from ten minutes on, laterColdS: of those, below 80 °C; points: [seconds, °C][], the newest 40 drives
+  trim?: { n; short; long }                       // percent, in closed loop from 60 °C on
+  lambda?: Average; idle?: { n; gs; rpm }         // idle: standing, engine warm and running
+  blocks?: { rest?: Average; work?: Average; max } // mV from the lowest to the highest block
+  milliohm?: number[]                             // eight, by the car
+  v12?: { n; min; max; avg; start? }              // the car's own number; start: the lowest of the first two minutes
+  heat?: { battery?; inverter?; mg1?; mg2?; inverterCoolant?; fan?; pump?: [answers, stoodStill] }  // the highest of each
+  ready?: { ts; done: string[]; open: string[] }  // the car's own checks since the codes were cleared
+  cleared?: [ts, km]; warmUps?: number
+  misfires?: number[]                             // the highest running counts, by cylinder
+  tests?: SelfTest[]                              // without those that only repeat the one before
+}
+interface Average { n: number; avg: number }
+interface SelfTest { ts; monitor: string; test: string; scale: string; unit?; value; min?; max?; passed? }  // IDs in hex; no unit: a scale nobody here knows; no `passed`: it hasn't run
+```
+
 ## UI bridge
 
 The page is served from the APK (`https://appassets.androidplatform.net/`), with all other network requests blocked. `tiles/{z}/{x}/{y}.png` on that address
@@ -147,6 +177,8 @@ app is on the screen. Otherwise it's a 404.
   notification settings.
 - From the pages behind Service's battery and fault code rows: `.historyOpen(bool)`. While one is open, the phone sends `window.car.receiveHistory(history)`: at once with what it has,
   again when the server answered, and every 30 seconds. `history` is `{ fetchedAt?, problem?, drives, adapter }`, with the drives and the adapter as in "History", and what isn't uploaded yet added.
+- From Service and its Health page: `.healthOpen(bool)`. When one opens, and when the app comes back to it, the phone sends `window.car.receiveHealth(health)`: at once with what it has, and again when the server
+  answered. `health` is `{ fetchedAt?, problem?, drives, tests }`, with the drives as in "Health", and in `tests` the self-tests that are still on the phone, in the same format.
 - From All readings: `.readingsOpen(bool)`. While it's open, the state has more in it, see "All readings".
 - From every screen: `.showing(json)`, with every change: what's on it, and how many seconds old each value may get, `{ "speed_kmh": 3, "odometer_km": 10 }`. Empty while another page covers the numbers. The phone asks the car for those first, and forgets them on
   `ready()` and while the app isn't visible. `ui/src/logic/showing.ts` has the list, and `catalog/showing-golden.json` a copy that both sides' tests use: change them together.
@@ -347,7 +379,7 @@ interface TripSummary {
 }
 ```
 
-`fault_codes` is a text signal: the codes, comma-separated (`P0A80,P0420`), empty text for none.
+`fault_codes` is a text signal: the codes, comma-separated (`P0A80,P0420`), empty text for none. `fault_codes_pending` has those of them that the car isn't sure about yet.
 
 More optional keys, none of them confirmed on the car yet. The 3D car shows most of them (`ui/src/logic/living.ts`), and only while they're live:
 

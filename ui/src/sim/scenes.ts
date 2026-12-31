@@ -728,6 +728,19 @@ export const scenes: Record<string, SceneMaker> = {
 			]
 		)
 	),
+	/** What Service's Health page shows: `health.ts`, by the scene's name. */
+	...Object.fromEntries(
+		['mixed', 'fine', 'early', 'offline', 'none'].map((name): [string, SceneMaker] => [
+			`health-${name}`,
+			(_, now) =>
+				make(
+					now,
+					'stopped',
+					{ ...(name === 'none' ? kmOnly : { ...real, fault_codes: '' }) },
+					{ ...away, age: 9 * minute, parked: square(now - 9 * minute) }
+				)
+		])
+	),
 	/** Android doesn't allow the dot on the icon. */
 	'crm-no-dot': (t, now) => make(now, 'live', real, { trip: trip(now, t, 23), canShowDot: false }),
 	'crm-driving': (t, now) => make(now, 'live', { ...real, ...city(t) }, { trip: trip(now, t, 6) }),

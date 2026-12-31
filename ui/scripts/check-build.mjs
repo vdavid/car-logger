@@ -44,7 +44,7 @@ await page.addInitScript(() => {
 	window.CarNative = Object.fromEntries(
 		[
 			'ready connect reconnect disconnect openBluetoothSettings setKeepScreenOn',
-			'saveSetting settingsOpen readingsOpen historyOpen sendNow fixAutoStart openLog',
+			'saveSetting settingsOpen readingsOpen historyOpen healthOpen sendNow fixAutoStart openLog',
 			'fixLocation openDirections openMapCredit openLink snooze unsnooze fixIconDot saveProgress showing'
 		]
 			.flatMap((names) => names.split(' '))

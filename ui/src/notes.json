@@ -1,5 +1,16 @@
 [
 	{
+		"version": "0.16.0",
+		"notes": [
+			"Service has a new page, “Health”: what the drives so far say about the engine, the hybrid battery, and the rest, with the worst first. Each card has the latest value, what’s normal and who says so, how it changed, and what to check next.",
+			"The exhaust gas recirculation’s (EGR) flow has a row of its own on Service. The car tests it by itself on the road, and a falling number means that soot builds up.",
+			"The app now reads the results of the car’s own tests: EGR, catalyst, oxygen sensors, and misfires per cylinder. It looks at them again on each drive once the engine is warm, and only when nothing on the screen has to wait for it. It never starts a test, and it never clears a code.",
+			"“Engine temperature” draws how each drive warmed up. After three longer drives, it can tell whether the thermostat closes.",
+			"One odd value isn’t a fault, so every card says how many readings it’s based on, and “Not sure yet” when that’s too few.",
+			"Old drives count too: the NAS works it out from everything it has. Without a connection, the page shows the phone’s last copy and how old it is."
+		]
+	},
+	{
 		"version": "0.15.0",
 		"notes": [
 			"Discovery mode, in the settings, finds out which value belongs to which door, window, or switch. Pick an item in the parked car, tap, and do it within two seconds. The phone buzzes when it’s done.",
