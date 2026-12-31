@@ -73,6 +73,7 @@ func (a *api) routes() []route {
 		{"GET", "/v1/trips", accessRead, a.getTrips},
 		{"GET", "/v1/samples", accessRead, a.getSamples},
 		{"GET", "/v1/history", accessEither, a.getHistory},
+		{"GET", "/v1/health", accessEither, a.getCarHealth},
 		{"GET", "/healthz", accessOpen, a.getHealth},
 	}
 }
@@ -376,7 +377,6 @@ func (a *api) getSamples(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, http.StatusOK, res)
 }
 
-// getHistory is zipped if the client likes that: years of it are a few megabytes, and mostly digits.
 func (a *api) getHistory(w http.ResponseWriter, r *http.Request) error {
 	q, err := parseQuery(r, "device")
 	if err != nil {
@@ -390,14 +390,31 @@ func (a *api) getHistory(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	return writeZipped(w, r, h)
+}
+
+// getCarHealth is about the car. The server's own is getHealth.
+func (a *api) getCarHealth(w http.ResponseWriter, r *http.Request) error {
+	if _, err := parseQuery(r); err != nil {
+		return err
+	}
+	drives, err := a.store.driveHealth(r.Context())
+	if err != nil {
+		return err
+	}
+	return writeZipped(w, r, map[string]any{"drives": drives})
+}
+
+// writeZipped zips if the client likes that: years of drives are a few megabytes, and mostly digits.
+func writeZipped(w http.ResponseWriter, r *http.Request, body any) error {
 	w.Header().Set("Vary", "Accept-Encoding")
 	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-		return writeJSON(w, http.StatusOK, h)
+		return writeJSON(w, http.StatusOK, body)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Encoding", "gzip")
 	zw := gzip.NewWriter(w)
-	if err := errors.Join(json.NewEncoder(zw).Encode(h), zw.Close()); err != nil {
+	if err := errors.Join(json.NewEncoder(zw).Encode(body), zw.Close()); err != nil {
 		slog.Warn("response not delivered", "err", err)
 	}
 	return nil

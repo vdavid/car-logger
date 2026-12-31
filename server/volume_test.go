@@ -79,5 +79,8 @@ func TestVolume(t *testing.T) {
 	for _, name := range []string{"history", "history again"} {
 		timed(name, func() (int, error) { h, err := s.driveHistory(t.Context(), deviceA); return len(h.Drives), err })
 	}
+	for _, name := range []string{"health", "health again"} {
+		timed(name, func() (int, error) { d, err := s.driveHealth(t.Context()); return len(d), err })
+	}
 	timed("backup", func() (int, error) { return 1, backup(t.Context(), path, path+".backup") })
 }

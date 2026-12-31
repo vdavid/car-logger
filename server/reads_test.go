@@ -23,10 +23,10 @@ func TestAuthOnEveryRoute(t *testing.T) {
 		if r.access == accessWrite {
 			right, wrong = wrong, right
 		}
-		// The phone may read this one, and nothing else.
+		// The phone may read these two, and nothing else.
 		otherToken := http.StatusForbidden
 		if r.access == accessEither {
-			if r.path != "/v1/history" {
+			if r.path != "/v1/history" && r.path != "/v1/health" {
 				t.Errorf("the phone may read %s", r.path)
 			}
 			otherToken = http.StatusOK

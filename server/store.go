@@ -45,7 +45,9 @@ type store struct {
 	write *sql.DB
 	read  *sql.DB
 
-	history historyCache
+	uploads uploadCounts
+	history driveCache[driveHistory]
+	health  driveCache[healthDrive]
 }
 
 func dsn(path string, params url.Values) string {
@@ -195,7 +197,7 @@ func (s *store) ingest(ctx context.Context, device string, samples []sample) (in
 			return ingestResult{}, err
 		}
 	}
-	defer s.history.begin(b.trips)()
+	defer s.uploads.begin(b.trips)()
 	if err := tx.Commit(); err != nil {
 		return ingestResult{}, err
 	}

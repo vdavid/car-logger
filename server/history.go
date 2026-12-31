@@ -327,34 +327,22 @@ type history struct {
 	Adapter [][]*int64 `json:"adapter"`
 }
 
-// historyCache keeps each drive's record until an upload adds to that drive. Nothing of it is ever stored, so a better way of counting
-// applies to every drive there ever was, and no migration can hurt one.
-type historyCache struct {
-	// One request at a time, so a record is never newer than the request's own view of the database.
-	building sync.Mutex
-	mu       sync.Mutex
-	uploads  map[int64]uploadCount
-	// drives is only for whoever holds building.
-	drives map[int64]cachedDrive
-	// onSnapshot is for tests: it runs once a request has its view of the database.
-	onSnapshot func()
+// uploadCounts tells a driveCache which drives got more samples.
+type uploadCounts struct {
+	mu      sync.Mutex
+	uploads map[int64]uploadCount
 }
 
 // uploadCount counts the uploads that touched a drive, from before their commit, and those that aren't through with it.
 type uploadCount struct{ begun, running int64 }
 
-type cachedDrive struct {
-	begun   int64
-	history driveHistory
-}
-
 // begin is called before an upload's commit, and what it returns after it.
-func (c *historyCache) begin(trips map[string]*tripSpan) (end func()) {
+func (c *uploadCounts) begin(trips map[string]*tripSpan) (end func()) {
 	c.count(trips, uploadCount{1, 1})
 	return func() { c.count(trips, uploadCount{0, -1}) }
 }
 
-func (c *historyCache) count(trips map[string]*tripSpan, by uploadCount) {
+func (c *uploadCounts) count(trips map[string]*tripSpan, by uploadCount) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.uploads == nil {
@@ -366,30 +354,48 @@ func (c *historyCache) count(trips map[string]*tripSpan, by uploadCount) {
 	}
 }
 
-func (c *historyCache) counts() map[int64]uploadCount {
+func (c *uploadCounts) counts() map[int64]uploadCount {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return maps.Clone(c.uploads)
 }
 
-func (s *store) driveHistory(ctx context.Context, device string) (history, error) {
-	s.history.building.Lock()
-	defer s.history.building.Unlock()
-	h := history{Drives: []driveHistory{}, Adapter: [][]*int64{}}
+// driveCache keeps each drive's record of one kind until an upload adds to that drive. Nothing of it is ever stored, so a better way of
+// counting applies to every drive there ever was, and no migration can hurt one.
+type driveCache[T any] struct {
+	// One request at a time, so a record is never newer than the request's own view of the database.
+	building sync.Mutex
+	// drives is only for whoever holds building.
+	drives map[int64]cachedDrive[T]
+	// onSnapshot is for tests: it runs once a request has its view of the database.
+	onSnapshot func()
+}
+
+type cachedDrive[T any] struct {
+	begun  int64
+	record T
+}
+
+// driveRecords returns a record of every drive, the oldest first, made by reduce from the samples of keys. In the same view of the database, first
+// runs before that and last after it.
+func driveRecords[T any](ctx context.Context, s *store, cache *driveCache[T], keys []string,
+	reduce func(id string, from, to int64, samples map[string][]point) T, first, last func(*sql.Tx) error) ([]T, error) {
+	cache.building.Lock()
+	defer cache.building.Unlock()
+	records := []T{}
 	// What a record made from this request's view surely has: every upload that ended before the view, so counted before it. A record
 	// is kept under that count only, and never while an upload was running.
-	before := s.history.counts()
+	before := s.uploads.counts()
 	err := s.readTx(ctx, func(tx *sql.Tx) error {
-		var through sql.NullInt64
-		if err := tx.QueryRowContext(ctx, sqlThrough, device).Scan(&through); err != nil {
+		// The first query is what takes the view.
+		if err := first(tx); err != nil {
 			return err
 		}
-		h.Through = through.Int64
-		if s.history.onSnapshot != nil {
-			s.history.onSnapshot()
+		if cache.onSnapshot != nil {
+			cache.onSnapshot()
 		}
 		// What this view may have: every upload that began before it, so counted after it. An old record has to match that.
-		after := s.history.counts()
+		after := s.uploads.counts()
 		trips, err := queryAll(ctx, tx, sqlDrives, func(rows *sql.Rows) (t struct {
 			id, from, to int64
 			uuid         string
@@ -399,12 +405,12 @@ func (s *store) driveHistory(ctx context.Context, device string) (history, error
 		if err != nil {
 			return err
 		}
-		for i, t := range trips {
-			cached, ok := s.history.drives[t.id]
-			d := cached.history
+		for _, t := range trips {
+			cached, ok := cache.drives[t.id]
+			record := cached.record
 			if !ok || cached.begun != after[t.id].begun {
 				samples := map[string][]point{}
-				for _, key := range historyKeys {
+				for _, key := range keys {
 					samples[key], err = queryAll(ctx, tx, sqlDriveSamples, func(rows *sql.Rows) (p point, err error) {
 						var num sql.NullFloat64
 						var text sql.NullString
@@ -416,20 +422,30 @@ func (s *store) driveHistory(ctx context.Context, device string) (history, error
 						return err
 					}
 				}
-				d = reduceDrive(t.uuid, t.from, t.to, samples)
-				delete(s.history.drives, t.id)
+				record = reduce(t.uuid, t.from, t.to, samples)
+				delete(cache.drives, t.id)
 				if n := before[t.id]; n.running == 0 {
-					if s.history.drives == nil {
-						s.history.drives = map[int64]cachedDrive{}
+					if cache.drives == nil {
+						cache.drives = map[int64]cachedDrive[T]{}
 					}
-					s.history.drives[t.id] = cachedDrive{n.begun, d}
+					cache.drives[t.id] = cachedDrive[T]{n.begun, record}
 				}
 			}
-			if i < len(trips)-detailedDrives {
-				d = d.withoutDetails()
-			}
-			h.Drives = append(h.Drives, d)
+			records = append(records, record)
 		}
+		return last(tx)
+	})
+	return records, err
+}
+
+func (s *store) driveHistory(ctx context.Context, device string) (history, error) {
+	h := history{Adapter: [][]*int64{}}
+	drives, err := driveRecords(ctx, s, &s.history, historyKeys, reduceDrive, func(tx *sql.Tx) error {
+		var through sql.NullInt64
+		err := tx.QueryRowContext(ctx, sqlThrough, device).Scan(&through)
+		h.Through = through.Int64
+		return err
+	}, func(tx *sql.Tx) error {
 		texts, err := queryAll(ctx, tx, sqlAdapter, func(rows *sql.Rows) (text string, err error) { return text, rows.Scan(&text) })
 		for _, text := range texts {
 			if row, ok := parseAdapter(text); ok {
@@ -439,6 +455,12 @@ func (s *store) driveHistory(ctx context.Context, device string) (history, error
 		slices.SortFunc(h.Adapter, func(a, b []*int64) int { return int(*a[0] - *b[0]) })
 		return err
 	})
+	for i := range drives {
+		if i < len(drives)-detailedDrives {
+			drives[i] = drives[i].withoutDetails()
+		}
+	}
+	h.Drives = drives
 	return h, err
 }
 

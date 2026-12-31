@@ -23,6 +23,8 @@ The Go backend: one binary, one SQLite file. The contract is `../docs/architectu
   harm a stored drive, and a better way of counting applies to all of them. The first request after a start takes the longest (under a second for two million samples on a Mac).
 - **`history.go` and the phone's `DriveHistory.kt` are the same rules twice**, and `../catalog/history-golden.json` holds them together. Whole numbers and sums only, since the
   phone adds its own part of a drive to the server's. Change both, and the golden file, in one commit.
+- **`/v1/health` works the same way** (`health.go`, in the same kind of cache, `driveCache`), but only the server does it, so its rules may change freely. It gives facts and no verdicts. Why each is counted the way it is: `../docs/specs/health.md`.
+- **`selftests.go` and the phone's `SelfTests.kt` are the same table twice**, held together by `../catalog/self-tests-golden.json`.
 - "Latest" goes by `ts`, since a reinstall starts `seq` over.
 
 ## Traps
