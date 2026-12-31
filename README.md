@@ -86,7 +86,7 @@ That's a full app without accounts, tokens, or a server. These files are optiona
 
 ## Make it yours
 
-I wrote zero lines of this by hand, so I'd do the same with your version: clone it, open it with your AI agent, and tell it which car, adapter, and phone you have. It'll find [AGENTS.md](AGENTS.md) by itself. Start with these:
+**Please [ask me](https://veszelovszki.com/contact) before you do**, see [the license](LICENSE). I wrote zero lines of this by hand, so I'd do the same with your version: clone it, open it with your AI agent, and tell it which car, adapter, and phone you have. It'll find [AGENTS.md](AGENTS.md) by itself. Start with these:
 
 1. **The adapter's name**: type or pick it in the app's settings, if yours isn't `VLINK`.
 2. **The signals**: [`catalog/CLAUDE.md`](catalog/CLAUDE.md) says what my car answered and which cars are close relatives. Set everything Toyota-specific in `signals.json` back to `candidate`, since your car hasn't answered anything yet.
