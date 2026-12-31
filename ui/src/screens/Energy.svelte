@@ -1,14 +1,17 @@
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
 	import type { Anchor } from '../car/labels';
+	import { detailed } from '../car/detailed';
 	import type { Live } from '../live.svelte';
 	import { kilowatts } from '../logic/energy';
 	import { ago, number, numberOr } from '../logic/format';
 	import { partTemperatures } from '../logic/parts';
 	import { freshness } from '../logic/trace';
 	import { hotCoolant } from '../logic/troubles';
+	import Machinery from '../ui/Machinery.svelte';
 	import Notice from '../ui/Notice.svelte';
 	import PowerBar from '../ui/PowerBar.svelte';
+	import Segments from '../ui/Segments.svelte';
 	import Tile from '../ui/Tile.svelte';
 
 	interface Props {
@@ -16,8 +19,10 @@
 		host?: Attachment<HTMLElement>;
 		/** The parts whose names the picture can show. */
 		places: Anchor[];
+		/** The picture shows only what turns. A tap on it changes that too. */
+		alone: boolean;
 	}
-	let { live, host, places }: Props = $props();
+	let { live, host, places, alone = $bindable() }: Props = $props();
 	const power = $derived(live.power);
 	const known = $derived(live.energy.state !== 'unknown');
 	const speed = $derived(live.get('speed_kmh'));
@@ -56,26 +61,40 @@
 				</p>
 				{#if known}<PowerBar {power} />{/if}
 			</section>
-			<dl>
-				<Tile label="Charge" icon="battery-3" reading={live.get('hv_soc_pct')} unit="%" />
-				<Tile
-					label="Engine"
-					icon="engine"
-					reading={rpm}
-					value={rpm.kind !== 'missing' && rpm.num ? number(Math.round(rpm.num / 10) * 10) : 'Off'}
-					unit={turning ? 'rpm' : undefined}
+			{#if detailed && !live.driving}
+				<Segments
+					options={[
+						{ value: 'car', label: 'Whole car', icon: 'car' },
+						{ value: 'drivetrain', label: 'Drivetrain', icon: 'engine' }
+					]}
+					chosen={alone ? 'drivetrain' : 'car'}
+					onchoose={(what) => (alone = what === 'drivetrain')}
 				/>
-				<Tile
-					label="Coolant"
-					icon="temperature"
-					reading={coolant}
-					unit="°C"
-					warn={coolant.kind !== 'missing' && (coolant.num ?? 0) >= hotCoolant}
-				/>
-				{#each temperatures as { key, part, icon } (key)}
-					<Tile label={part} {icon} reading={live.get(key)} unit="°C" />
-				{/each}
-			</dl>
+			{/if}
+			{#if detailed && alone}<Machinery {live} />{:else}
+				<dl>
+					<Tile label="Charge" icon="battery-3" reading={live.get('hv_soc_pct')} unit="%" />
+					<Tile
+						label="Engine"
+						icon="engine"
+						reading={rpm}
+						value={rpm.kind !== 'missing' && rpm.num
+							? number(Math.round(rpm.num / 10) * 10)
+							: 'Off'}
+						unit={turning ? 'rpm' : undefined}
+					/>
+					<Tile
+						label="Coolant"
+						icon="temperature"
+						reading={coolant}
+						unit="°C"
+						warn={coolant.kind !== 'missing' && (coolant.num ?? 0) >= hotCoolant}
+					/>
+					{#each temperatures as { key, part, icon } (key)}
+						<Tile label={part} {icon} reading={live.get(key)} unit="°C" />
+					{/each}
+				</dl>
+			{/if}
 		{/if}
 	</div>
 </div>

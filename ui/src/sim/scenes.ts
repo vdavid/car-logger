@@ -5,6 +5,7 @@ import { releases } from '../logic/notes';
 import { littleDrive } from './drive';
 import { counted, summedUp, withFuel } from './fuel';
 import { liveScenes } from './living';
+import { withShafts } from './shafts';
 
 type Values = Record<string, number | string>;
 
@@ -39,6 +40,11 @@ const tiers: Record<string, Tier> = {
 	inverter_c: 'slow',
 	mg1_c: 'slow',
 	mg2_c: 'slow',
+	mg1_rpm: 'medium',
+	mg2_rpm: 'medium',
+	mg1_nm: 'medium',
+	mg2_nm: 'medium',
+	engine_nm: 'medium',
 	cabin_c: 'slow',
 	lights: 'slow',
 	belt_driver: 'slow',
@@ -78,14 +84,16 @@ function make(
 ): CarState {
 	const { age = 0, detail, reconnecting, ...rest } = more;
 	const signals = Object.fromEntries(
-		Object.entries(values).map(([key, value]): [string, Signal] => [
-			key,
-			{
-				...(typeof value === 'number' ? { num: value } : { text: value }),
-				ts: now - age,
-				tier: tiers[key] ?? 'fast'
-			}
-		])
+		Object.entries(phase === 'live' ? withShafts(values) : values).map(
+			([key, value]): [string, Signal] => [
+				key,
+				{
+					...(typeof value === 'number' ? { num: value } : { text: value }),
+					ts: now - age,
+					tier: tiers[key] ?? 'fast'
+				}
+			]
+		)
 	);
 	return {
 		now,
@@ -538,6 +546,19 @@ export const scenes: Record<string, SceneMaker> = {
 			{ ...real, speed_kmh: 50, rpm: 1500, hv_current_a: 2 + 2.2 * Math.sin(Math.floor(t) * 1.7) },
 			{ trip: trip(now, t, 6) }
 		),
+	/** The generator claims a speed that the gears can't have. */
+	'energy-doubtful': (t, now) => {
+		const state = make(now, 'live', { ...real, ...energies.engine }, { trip: trip(now, t, 6) });
+		state.signals.mg1_rpm.num! += 4000;
+		return state;
+	},
+	/** Nobody has heard the engine's speed for a while. */
+	'energy-waiting': (t, now) => {
+		const state = make(now, 'live', { ...real, ...energies.engine }, { trip: trip(now, t, 6) });
+		state.signals.rpm.ts -= 9000;
+		state.signals.mg1_rpm.ts -= 9000;
+		return state;
+	},
 	'energy-stale': (t, now) => {
 		const state = make(now, 'live', { ...real, ...energies.electric }, { trip: trip(now, t, 6) });
 		state.signals.hv_current_a.ts -= 20_000;

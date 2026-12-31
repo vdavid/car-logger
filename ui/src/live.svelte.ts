@@ -6,6 +6,7 @@ import { findings, readHealth, type Health } from './logic/health';
 import type { History } from './logic/history';
 import type { Progress } from './logic/progress';
 import { modesOf } from './logic/driveMode';
+import { nextDrivetrain, noMemory, type Drivetrain, type Memory } from './logic/drivetrain';
 import { describe, inputsOf, nextEnergy, noEnergy, type Energy } from './logic/energy';
 import { livingCar } from './logic/living';
 import { nextMode, parked, type Mode } from './logic/mode';
@@ -43,6 +44,9 @@ export class Live {
 	mode = $state.raw<Mode>(parked);
 	nav = $state.raw<Navigation>(firstScreen);
 	energy = $state.raw<Energy>(noEnergy);
+	/** What engine, generator, and motor do, and the last readings that it stands on. */
+	drivetrain = $state.raw<Drivetrain>({ state: 'waiting', kw: {}, missing: ['speed', 'engine'] });
+	#readings: Memory = noMemory;
 	view = $state.raw<DriveView>(closeView);
 	signs = $state.raw<Signs>(noSigns);
 	/** What the engine burned in the last half minute. */
@@ -140,6 +144,9 @@ export class Live {
 			liveNum(this.get('rpm'))
 		);
 		this.energy = nextEnergy(this.energy, inputsOf(this.car, this.now));
+		const { memory, drivetrain } = nextDrivetrain(this.#readings, this.car, this.now);
+		this.#readings = memory;
+		this.drivetrain = drivetrain;
 		this.trace = remember(this.trace, momentOf(this.energy, this.power, this.measuredAt), this.now);
 	}
 

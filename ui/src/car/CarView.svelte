@@ -1,16 +1,16 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { openings, type Openness, type OpeningNode } from '../logic/doors';
 	import type { Picture } from '../logic/guide';
 	import type { LivingCar } from '../logic/living';
 	import type { Road } from '../logic/road';
-	import { cabinView, drivingView, energyView, roadView, viewOf } from './camera';
+	import type { Drivetrain } from '../logic/drivetrain';
+	import { cabinView, drivetrainView, drivingView, energyView, roadView, viewOf } from './camera';
 	import type { EnergyPicture } from './hybrid';
 	import { headerOverlap, placeLabels, type Anchor } from './labels';
-	import type { CarScene } from './scene';
-
-	export type Pose = 'drive' | 'car' | 'cabin' | 'energy' | 'guide';
+	import type { CarScene, Pose } from './scene';
+	import { createDetailedScene, detailed } from './detailed';
 
 	interface Props {
 		pose: Pose;
@@ -24,7 +24,10 @@
 		/** Drive looks down the road, and not just at the car. */
 		far: boolean;
 		energy: EnergyPicture;
-		/** What a maintenance guide shows, in the pose `guide`. */
+		/** What the shafts do right now, and whether Energy shows only them. Only the detailed car has any. */
+		drivetrain: Drivetrain;
+		alone: boolean;
+		/** A maintenance guide's step, in the pose `guide`. */
 		guide?: Picture;
 		/** The light on the floor. */
 		floor?: string;
@@ -41,6 +44,8 @@
 		road,
 		far,
 		energy,
+		drivetrain,
+		alone = $bindable(),
 		guide,
 		floor,
 		notes,
@@ -60,6 +65,8 @@
 	/** A lost canvas can't be used again, so each attempt gets a new one. */
 	let attempt = $state(0);
 	let losses = 0;
+	/** The detailed car failed. */
+	let plain = false;
 	/** Energy: a tap moves the camera to the front, and back. */
 	let near = $state(false);
 	let wide = $state(false);
@@ -132,7 +139,9 @@
 				? viewOf(doors, living.windows)
 				: pose === 'cabin'
 					? cabinView(wide)
-					: energyView(near, wide)
+					: alone && detailed
+						? drivetrainView
+						: energyView(near, wide)
 	);
 	const home = $derived(
 		wantedView ? { ...usual, azimuth: wantedView[0], elevation: wantedView[1] } : usual
@@ -191,7 +200,17 @@
 	let hosted: Pose | undefined;
 	let leftAt = -Infinity;
 	let place: DOMRect | undefined;
-	const show = () => scene?.setVisible(!document.hidden && !away);
+	const show = () => {
+		const seen = !document.hidden && !away;
+		scene?.setVisible(seen);
+		clearTimeout(leaving);
+		if (seen) dropped = false;
+		else leaving = window.setTimeout(() => (dropped = true), sleepsAfter);
+	};
+	/** Not looked at for a while, all of it goes: a car takes a lot of memory. It comes back in a second or two. */
+	let dropped = $state(false);
+	let leaving = 0;
+	const sleepsAfter = 3 * 60_000;
 	function measure(same = false) {
 		if (!box.clientWidth) return;
 		wide = box.clientWidth > box.clientHeight * 1.15;
@@ -215,22 +234,28 @@
 		canvas.addEventListener('webglcontextlost', lost);
 		void (async () => {
 			try {
-				const { createCarScene } = await import('./scene');
+				// The box around it isn't bound yet.
+				await tick();
 				if (abort.signal.aborted) return;
-				made = await createCarScene({
+				const options = {
 					canvas,
+					pose: untrack(() => pose),
 					plate,
 					view: home,
 					width: box.clientWidth,
 					height: box.clientHeight,
 					signal: abort.signal,
-					onmove: (next, about) => {
+					onmove: (next: Anchor[], about: boolean) => {
 						approximate = about;
 						anchors = next;
 						drawn = untrack(() => pose);
 					},
 					hold: held === null ? undefined : Number(held)
-				});
+				};
+				made =
+					detailed && !plain
+						? await createDetailedScene(options)
+						: await (await import('./scene')).createCarScene(options);
 				if (abort.signal.aborted) return made.dispose();
 				scene = made;
 				measure();
@@ -238,7 +263,11 @@
 			} catch (error) {
 				if (abort.signal.aborted) return;
 				console.error(error);
-				failed = true;
+				// The plain car needs less, so it may still work. Its canvas has to be a new one.
+				if (detailed && !plain) {
+					plain = true;
+					attempt++;
+				} else failed = true;
 			}
 		})();
 		return () => {
@@ -260,6 +289,17 @@
 	);
 	const lifeKey = $derived(JSON.stringify(life));
 	const guideKey = $derived(pose === 'guide' ? JSON.stringify(guide) : '');
+	// Before all else, since it decides what gets loaded.
+	$effect(() => scene?.setPose?.(pose));
+	const drivetrainKey = $derived(JSON.stringify(drivetrain));
+	$effect(() => {
+		void drivetrainKey;
+		scene?.setDrivetrain?.(
+			untrack(() => drivetrain),
+			alone && pose === 'energy',
+			reduced()
+		);
+	});
 	// First, since a guide decides about everything that the next ones set, until it's over.
 	$effect(() => {
 		void guideKey;
@@ -332,6 +372,7 @@
 		document.addEventListener('visibilitychange', show);
 		return () => {
 			resize.disconnect();
+			clearTimeout(leaving);
 			document.removeEventListener('visibilitychange', show);
 		};
 	});
@@ -352,7 +393,11 @@
 	}
 	function up(event: PointerEvent) {
 		if (finger?.id !== event.pointerId) return;
-		if (event.type === 'pointerup' && finger.moved <= 10 && pose === 'energy') near = !near;
+		if (event.type === 'pointerup' && finger.moved <= 10 && pose === 'energy') {
+			// The plain car has nothing that turns, so it only comes closer.
+			if (detailed) alone = !alone;
+			else near = !near;
+		}
 		finger = null;
 	}
 </script>
@@ -386,9 +431,11 @@
 				{/if}
 			</div>
 		{:else}
-			{#key attempt}
-				<canvas {@attach start}></canvas>
-			{/key}
+			{#if !dropped}
+				{#key attempt}
+					<canvas {@attach start}></canvas>
+				{/key}
+			{/if}
 			{#if labels.length}
 				<svg class="lines" aria-hidden="true">
 					{#each labels as { text, part, kind, to, atX, atY }, i (part + i)}

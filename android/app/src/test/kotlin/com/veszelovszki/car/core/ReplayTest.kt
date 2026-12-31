@@ -78,6 +78,8 @@ class ReplayTest {
             request.signals.any { it.key == "lamp_heat" } -> if (isAmbiguous && kmh == 0) "C8" else "11"
             request.signals.any { it.key == "steering_deg" } -> "0000008000000000"
             command == "213C" -> "00".repeat(8)
+            // Speeds and torques of the motors and the engine. Their zero is in the middle, so other bytes would be out of range, and dropped.
+            command in setOf("2161", "2162", "2167", "2168", "2149") -> "80".repeat(8)
             command == "2181" -> "5200".repeat(9)
             else -> (0 until 24).joinToString("") { "%02X".format(0x20 + it) }
         }

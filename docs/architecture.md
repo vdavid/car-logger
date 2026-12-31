@@ -58,6 +58,7 @@ filter, like 7B0. An adapter that loses nothing gets its header only for another
 - In the record itself: speed 0.5 and 1.4, rpm 4.5 and 22, current 3.6 and 21. The charge wasn't asked for at all.
 - Now, on every screen: speed 0.6 and 1.9, and rpm, current, charge, gear, and what Service shows 1.2 and up to 4.1. 19 of 20 moments are under 2.5. Exceptions are what the page wants less often: temperatures and the fuel (5 s, at worst 6), whole kilometers, the outside temperature, the parking
   brake, and the steering wheel (10 s), and the coolant where it only matters for its warning (20 s).
+- Energy's drivetrain asks for the torque of both motors every 3 s and the engine's every 5 s, all from the catalog, and leaves out the temperatures for that. The motors' own speeds only check the others, every 10 s.
 - A standing car's gear may take two questions, and then the Car screen is no worse than that.
 
 `PaceTest` measures the rest, while nobody looks. On a copy of the V-LINK, 912 candidates have had their first try after 41 minutes of driving, the speed goes out every 1.06 s, and rpm and current every 1.26 s. On a copy of David's first adapter, which

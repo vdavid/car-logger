@@ -10,9 +10,10 @@
 		"noUnusedParameters": true,
 		"verbatimModuleSyntax": true,
 		"isolatedModules": true,
+		"allowImportingTsExtensions": true,
 		"skipLibCheck": true,
 		"noEmit": true
 	},
 	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
-	"include": ["src"]
+	"include": ["src", "car"]
 }

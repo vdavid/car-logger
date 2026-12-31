@@ -33,7 +33,7 @@ import { ease } from './camera';
 
 /** As `--fuel`, `--use`, and `--charge` in `app.css`. */
 export const colors = { fuel: '#ffb547', out: '#6fb0ff', in: '#4fd1a1' };
-const colorsOf = (paint: Paint): [string, string] =>
+export const colorsOf = (paint: Paint): [string, string] =>
 	paint === 'both' ? [colors.fuel, colors.out] : [colors[paint], colors[paint]];
 
 export interface EnergyPicture extends Picture {
@@ -164,9 +164,10 @@ function flowMaterial(uniforms: FlowUniforms, halo: boolean, ghost: boolean) {
 	});
 }
 
-type Points = [number, number, number][];
+export type Points = [number, number, number][];
+export type Paths = Record<Path, { points: Points; hidden?: boolean }[]>;
 /** `hidden` ones never show through what's in front. */
-const paths: Record<Path, { points: Points; hidden?: boolean }[]> = {
+const paths: Paths = {
 	'tank-engine': [
 		{
 			hidden: true,
@@ -260,19 +261,13 @@ interface FlowTubes {
 
 export type Hybrid = ReturnType<typeof createHybrid>;
 
-export function createHybrid() {
+/** The energy between the parts, along these ways. */
+export function createFlows(paths: Paths) {
 	const group = new Group();
 	const owned: { dispose(): void }[] = [];
 	const own = <T extends { dispose(): void }>(item: T): T => (owned.push(item), item);
-	const mesh = (geometry: BufferGeometry, material: Material, parent = group) => {
-		const made = new Mesh(own(geometry), material);
-		parent.add(made);
-		return made;
-	};
-	const parts = createParts(mesh, own);
-
 	const flows = new Map<Path, FlowTubes>();
-	for (const [name, tubes] of Object.entries(paths) as [Path, (typeof paths)[Path]][]) {
+	for (const [name, tubes] of Object.entries(paths) as [Path, Paths[Path]][]) {
 		const uniforms: FlowUniforms = {
 			a: { value: new Color() },
 			b: { value: new Color() },
@@ -290,15 +285,16 @@ export function createHybrid() {
 				'centripetal'
 			);
 			const own_ = { ...uniforms, length: { value: curve.getLength() } };
-			const core = new TubeGeometry(curve, 64, 0.022, 10);
-			const halo = new TubeGeometry(curve, 64, 0.075, 12);
+			const core = own(new TubeGeometry(curve, 64, 0.022, 10));
+			const halo = own(new TubeGeometry(curve, 64, 0.075, 12));
 			for (const ghost of hidden ? [false] : [true, false])
 				for (const [geometry, isHalo] of [
 					[halo, true],
 					[core, false]
 				] as const) {
-					const tube = mesh(geometry, own(flowMaterial(own_, isHalo, ghost)), flow.group);
+					const tube = new Mesh(geometry, own(flowMaterial(own_, isHalo, ghost)));
 					tube.renderOrder = ghost ? order.ghost : order.flow;
+					flow.group.add(tube);
 				}
 		}
 		group.add(flow.group);
@@ -326,7 +322,6 @@ export function createHybrid() {
 				if (jump) flow.uniforms.strength.value = flow.goal;
 				flow.group.visible = flow.uniforms.strength.value > 0 || flow.goal > 0;
 			}
-			parts.light(picture);
 		},
 		/** One frame further. True while a flow is still fading. */
 		step(elapsed: number): boolean {
@@ -344,6 +339,29 @@ export function createHybrid() {
 		},
 		/** Whether anything moves in the picture. */
 		flowing: () => [...flows.values()].some(({ goal }) => goal > 0),
+		dispose() {
+			for (const item of owned) item.dispose();
+		}
+	};
+}
+
+export function createHybrid() {
+	const flows = createFlows(paths);
+	const { group } = flows;
+	const owned: { dispose(): void }[] = [flows];
+	const own = <T extends { dispose(): void }>(item: T): T => (owned.push(item), item);
+	const mesh = (geometry: BufferGeometry, material: Material, parent = group) => {
+		const made = new Mesh(own(geometry), material);
+		parent.add(made);
+		return made;
+	};
+	const parts = createParts(mesh, own);
+	return {
+		...flows,
+		set(picture: EnergyPicture, jump: boolean) {
+			flows.set(picture, jump);
+			parts.light(picture);
+		},
 		dispose() {
 			for (const item of owned) item.dispose();
 		}

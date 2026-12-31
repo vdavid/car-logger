@@ -77,8 +77,8 @@ android {
         applicationId = "com.veszelovszki.car"
         minSdk = 36
         targetSdk = 36
-        versionCode = 27
-        versionName = "0.16.0"
+        versionCode = 28
+        versionName = "0.17.0"
         buildConfigField("String", "DEBUG_TOKEN", "\"$debugToken\"")
         buildConfigField("String", "BUILT", "\"${LocalDate.now()}\"")
         buildConfigField("String", "UPLOAD_TOKEN", "\"$uploadToken\"")
@@ -90,6 +90,9 @@ android {
     }
 
     buildFeatures { buildConfig = true }
+
+    // Packed already, and read many times faster if nobody packs them again.
+    androidResources { noCompress += "pack" }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21

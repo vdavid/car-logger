@@ -5,9 +5,6 @@
  */
 import {
 	ACESFilmicToneMapping,
-	BoxGeometry,
-	CanvasTexture,
-	Color,
 	DirectionalLight,
 	Group,
 	Mesh,
@@ -16,8 +13,6 @@ import {
 	MeshStandardMaterial,
 	PerspectiveCamera,
 	Plane,
-	PlaneGeometry,
-	PMREMGenerator,
 	PointLight,
 	Scene,
 	Vector3,
@@ -43,17 +38,20 @@ import {
 } from './camera';
 import { anchors, createHybrid, glass, type EnergyPicture, type Hybrid } from './hybrid';
 import type { Anchor } from './labels';
+import type { Drivetrain } from '../logic/drivetrain';
 import type { Picture } from '../logic/guide';
 import { createGuide } from './guide';
 import { createLamps } from './lamps';
 import { createPeople } from './people';
 import { createPlaces } from './places';
 import { createRoad } from './road';
+import { createGround, createStudio } from './studio';
 import type { Road } from '../logic/road';
 import { createPlates } from './plate';
 import modelUrl from '../../model/prius-plus.glb?url';
 
-/** What the model file says about its author. The license wants it shown. */
+export type Pose = 'drive' | 'car' | 'cabin' | 'energy' | 'guide';
+
 export interface CarScene {
 	/** `same` keeps the car as big as it was, for a flight that starts from there. */
 	setSize(width: number, height: number, same?: boolean): void;
@@ -74,6 +72,10 @@ export interface CarScene {
 	setEnergy(picture: EnergyPicture, still: boolean): void;
 	/** The light on the floor; without a color it's the studio's own. */
 	setFloor(color: string | undefined): void;
+	/** Only the detailed car: which screen it's on, since that decides what gets loaded. */
+	setPose?(pose: Pose): void;
+	/** Only the detailed car: what its shafts do right now, and whether they're all that shows. */
+	setDrivetrain?(drivetrain: Drivetrain | undefined, alone: boolean, still: boolean): void;
 	/** A step of a maintenance guide, camera and all. `null` ends it. `still`: no way there, and no moving arrow. */
 	setGuide(picture: Picture | null, wide: boolean, still: boolean): void;
 	turn(dx: number, dy: number): void;
@@ -87,7 +89,7 @@ const guideMs = 1000;
 
 export type Look = 'painted' | 'glass';
 
-interface Options {
+export interface Options {
 	canvas: HTMLCanvasElement;
 	/** What's on the license plates; '' leaves them blank. */
 	plate: string;
@@ -97,6 +99,8 @@ interface Options {
 	signal: AbortSignal;
 	/** After each frame that moved the camera or a door: where the glass look's parts are in the picture, or the car's places. */
 	onmove: (anchors: Anchor[], approximate: boolean) => void;
+	/** Only the detailed car: the screen it starts on. */
+	pose?: Pose;
 	/** Holds everything that repeats at this many seconds in, for stills. */
 	hold?: number;
 }
@@ -130,7 +134,7 @@ function folding(seat: Object3D) {
 	return (t: number) => parts.forEach((part) => part(t));
 }
 
-const noLife: LivingCar = {
+export const noLife: LivingCar = {
 	windows: {},
 	lamps: {},
 	turn: 'off',
@@ -819,102 +823,4 @@ function createMaterials() {
 		lightFront: new MeshStandardMaterial({ color: '#62696e', roughness: 0.3 }),
 		lightRear: new MeshStandardMaterial({ color: '#8f1015', roughness: 0.3 })
 	} satisfies Record<Kind, unknown>;
-}
-
-/** A dark photo studio with long soft lights: a black car is drawn by what it reflects. */
-function createStudio(renderer: WebGLRenderer) {
-	const room = new Scene();
-	const box = new BoxGeometry();
-	const made: MeshBasicMaterial[] = [];
-	const add = (color: string, power: number, size: number[], at: number[]) => {
-		const material = new MeshBasicMaterial({ color: new Color(color).multiplyScalar(power) });
-		material.side = 2;
-		made.push(material);
-		const mesh = new Mesh(box, material);
-		mesh.scale.fromArray(size);
-		mesh.position.fromArray(at);
-		room.add(mesh);
-	};
-	add('#1c2126', 1, [24, 12, 24], [0, 4, 0]);
-	add('#0c0e10', 1, [24, 0.1, 24], [0, -1.9, 0]);
-	// Two long strips over the car draw its shoulders and roof, the low ones its flanks and both ends.
-	add('#ffffff', 9, [1.1, 0.1, 11], [3.4, 7.5, 0]);
-	add('#ffffff', 9, [1.1, 0.1, 11], [-3.4, 7.5, 0]);
-	add('#dfeaff', 5, [0.1, 1.1, 14], [11, 2.6, 0]);
-	add('#dfeaff', 5, [0.1, 1.1, 14], [-11, 2.6, 0]);
-	// Seen from above, upright panels mirror what's below the horizon: without these the flanks are a black hole.
-	add('#c8d6e6', 1.1, [0.1, 1.7, 16], [10, -0.9, 0]);
-	add('#c8d6e6', 1.1, [0.1, 1.7, 16], [-10, -0.9, 0]);
-	add('#c8d6e6', 0.8, [14, 1.7, 0.1], [0, -0.9, 10]);
-	add('#c8d6e6', 0.8, [14, 1.7, 0.1], [0, -0.9, -10]);
-	add('#ffffff', 5, [9, 1.2, 0.1], [0, 3, 11]);
-	add('#ffffff', 5, [9, 1.2, 0.1], [0, 3, -11]);
-	const pmrem = new PMREMGenerator(renderer);
-	const target = pmrem.fromScene(room, 0.02);
-	pmrem.dispose();
-	box.dispose();
-	for (const material of made) material.dispose();
-	return target;
-}
-
-/** A pool of light on the floor, so a black car has an outline, and a soft shadow under it. */
-function createGround() {
-	const patch = (
-		width: number,
-		length: number,
-		color: string,
-		stops: [number, number][],
-		order: number
-	) => {
-		const canvas = document.createElement('canvas');
-		canvas.width = canvas.height = 256;
-		const context = canvas.getContext('2d')!;
-		const gradient = context.createRadialGradient(128, 128, 0, 128, 128, 128);
-		for (const [at, alpha] of stops) gradient.addColorStop(at, `rgb(255 255 255 / ${alpha})`);
-		context.fillStyle = gradient;
-		context.fillRect(0, 0, 256, 256);
-		const map = new CanvasTexture(canvas);
-		const geometry = new PlaneGeometry(width, length);
-		const material = new MeshBasicMaterial({
-			map,
-			color,
-			transparent: true,
-			depthWrite: false,
-			toneMapped: false
-		});
-		const mesh = new Mesh(geometry, material);
-		mesh.rotation.x = -Math.PI / 2;
-		mesh.position.y = 0.001 * order;
-		mesh.renderOrder = order - 10;
-		return { mesh, owned: [map, geometry, material] };
-	};
-	const pool = patch(
-		9,
-		11,
-		'#56616b',
-		[
-			[0, 0.75],
-			[0.45, 0.42],
-			[0.75, 0.12],
-			[1, 0]
-		],
-		1
-	);
-	const shadow = patch(
-		2.9,
-		5.9,
-		'#000000',
-		[
-			[0, 0.95],
-			[0.6, 0.75],
-			[1, 0]
-		],
-		2
-	);
-	const own = pool.mesh.material.color.clone();
-	const paint = (color?: string) => {
-		if (color) pool.mesh.material.color.set(color);
-		else pool.mesh.material.color.copy(own);
-	};
-	return { paint, meshes: [pool.mesh, shadow.mesh], owned: [...pool.owned, ...shadow.owned] };
 }

@@ -3,6 +3,7 @@
 	import Acknowledgements from './Acknowledgements.svelte';
 	import CarView from './car/CarView.svelte';
 	import type { Anchor } from './car/labels';
+	import { detailed } from './car/detailed';
 	import { Live } from './live.svelte';
 	import { openness } from './logic/doors';
 	import { pictureOf } from './logic/energy';
@@ -65,6 +66,8 @@
 	let picture = $state.raw<Picture>();
 	/** Car shows its inside. It always opens on the outside. */
 	let inside = $state(false);
+	/** Energy shows only what turns. It stays that way until a tap changes it. */
+	let alone = $state(false);
 	let view = $state<{ host(slot: HTMLElement): () => void }>();
 
 	/** For stills: `&task=oil change` opens that page, once the CRM's copy is there. */
@@ -110,6 +113,7 @@
 			const wanted = new URLSearchParams(location.search).get('screen') as ScreenName;
 			if (screenNames.includes(wanted)) live.nav = choose(wanted, Infinity);
 			dev = new URLSearchParams(location.search).get('task');
+			alone = new URLSearchParams(location.search).has('drivetrain');
 			past = new URLSearchParams(location.search).get('past') as Past | null;
 		}
 		window.CarNative?.ready();
@@ -142,7 +146,7 @@
 		return detailsOpen ? 'other' : undefined;
 	});
 	/** A string, so it goes out only when something changed. */
-	const wishes = $derived(JSON.stringify(showing(screen, inside, page)));
+	const wishes = $derived(JSON.stringify(showing(screen, inside, page, alone && detailed)));
 	$effect(() => window.CarNative?.showing(wishes));
 	const historyOpen = $derived(past !== null);
 	$effect(() => {
@@ -247,6 +251,8 @@
 	notes={partNotes(live.get)}
 	onplaces={(anchors) => (places = anchors)}
 	{energy}
+	drivetrain={live.drivetrain}
+	bind:alone
 	guide={picture}
 	{floor}
 	driving={live.driving}
@@ -281,7 +287,7 @@
 				}}
 			/>
 		{:else if screen === 'energy'}
-			<Energy {live} host={view?.host} {places} />
+			<Energy {live} host={view?.host} {places} bind:alone />
 		{:else if screen === 'trips'}
 			<Trips {live} bind:opened={trip} oncosts={(currency) => (costs = currency)} />
 		{:else}

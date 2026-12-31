@@ -92,5 +92,18 @@
 		"coolant_c": 20,
 		"battery_12v": 5,
 		"battery_12v_c": 3
+	},
+	"energy, drivetrain": {
+		"speed_kmh": 3,
+		"gear": 3,
+		"coolant_c": 20,
+		"rpm": 3,
+		"hv_current_a": 3,
+		"mg1_nm": 3,
+		"mg2_nm": 3,
+		"engine_nm": 5,
+		"hv_soc_pct": 5,
+		"mg1_rpm": 10,
+		"mg2_rpm": 10
 	}
 }

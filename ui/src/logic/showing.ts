@@ -26,7 +26,13 @@ const picture = wish(soon, 'parking_brake', 'steering_deg', 'odometer_km');
 /** Of the pages over a screen, only those about the batteries have live values that somebody watches. */
 export type Page = 'blocks' | 'twelve' | 'other';
 
-export function showing(screen: ScreenName, inside: boolean, page?: Page): Wishes {
+/** `drivetrain`: Energy shows only what turns, with its numbers. */
+export function showing(
+	screen: ScreenName,
+	inside: boolean,
+	page?: Page,
+	drivetrain = false
+): Wishes {
 	if (page === 'other') return {};
 	if (page === 'blocks')
 		return {
@@ -62,6 +68,14 @@ export function showing(screen: ScreenName, inside: boolean, page?: Page): Wishe
 						})
 			};
 		case 'energy':
+			if (drivetrain)
+				return {
+					...always,
+					// Speed and engine speed give all three speeds. The generator's own and the motor's, which come with their temperatures, only check that.
+					...wish(now, 'rpm', 'hv_current_a', 'mg1_nm', 'mg2_nm'),
+					...wish(calm, 'engine_nm', 'hv_soc_pct'),
+					...wish(soon, 'mg1_rpm', 'mg2_rpm')
+				};
 			return {
 				...always,
 				...wish(now, 'rpm', 'hv_current_a', 'hv_soc_pct'),

@@ -1,10 +1,18 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vitest/config';
 import { placeholderTile } from './src/sim/tiles.ts';
 
-// `wasm-unsafe-eval` is for the model's meshopt decoder, a small WebAssembly module inside the bundle.
+// `wasm-unsafe-eval` is for the model's meshopt decoder, a small WebAssembly module inside the bundle, and `blob:` for the pictures of the
+// detailed car's labels, which come out of its files.
 const policy =
-	"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'";
+	"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'self' blob:; base-uri 'none'; form-action 'none'";
+
+/** The detailed car isn't in this repo (`src/car/detailed.ts`). Where it is, it says what it needs. */
+const detailed = join(import.meta.dirname, 'car/app/vite.mjs');
+const more = existsSync(detailed) ? [(await import(pathToFileURL(detailed).href)).default] : [];
 
 export default defineConfig({
 	base: './',
@@ -12,6 +20,7 @@ export default defineConfig({
 	test: { include: ['src/**/*.test.ts'] },
 	plugins: [
 		svelte(),
+		...more,
 		{
 			name: 'plate',
 			apply: 'build',

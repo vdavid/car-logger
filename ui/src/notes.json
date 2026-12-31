@@ -1,5 +1,14 @@
 [
 	{
+		"version": "0.17.0",
+		"notes": [
+			"The 3D car is a much more detailed one now, with its real parts: seats, dashboard, engine bay, brakes, and what’s under the floor. Doors, windows, lamps, wipers, and people work on it as before.",
+			"Energy shows the car’s real engine, motors, inverter, battery, and tank. A tap on the picture, or “Drivetrain” while parked, leaves only what turns, moving by the car’s own readings and 200 times slower.",
+			"Next to it stand the speed and the power of the engine, the generator, and the motor. The app asks the car for those first while they’re on the screen. When the readings are too old or contradict each other, everything stands still and the app says why.",
+			"The maintenance guides point at the real parts, and those move the way they do on the car: a plug unscrews, and a wiper folds up."
+		]
+	},
+	{
 		"version": "0.16.0",
 		"notes": [
 			"Service has a new page, “Health”: what the drives so far say about the engine, the hybrid battery, and the rest, with the worst first. Each card has the latest value, what’s normal and who says so, how it changed, and what to check next.",

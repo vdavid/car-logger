@@ -55,6 +55,7 @@ keeps the history on his NAS, where his other tools read it on demand. The sourc
 - **One git worktree per piece of work**, merged to `main` after a review and green checks. Reading the diff matters most for `CommandGate`, `ElmSession`, `Store`, and `Uploader`: they can touch the car or lose readings.
 - **Checks**: in `ui/`, `pnpm check && pnpm test && pnpm build && pnpm check-build`. Then in `android/`, `./gradlew --parallel testDebugUnitTest lintDebug assembleDebug`, since the APK takes `ui/dist`. `catalog/` and `server/` have Go tests.
 - **A release** is a new `versionName` and `versionCode`, plus notes in `ui/src/notes.json`. Then it goes on David's phone right away, without asking. The way there is private (his infra repo, `phone/install-car-app.sh`).
+- **The detailed 3D car is private**, in David's repo `prius-v-model`, and this one is public. ❌ None of it may get in here: no shape, no code, and no name of a part. Before a build for his phone, run `node scripts/car.mjs` in `ui/`, which puts it into the gitignored `ui/car/`. Without it, the app has the plain car, and all checks pass.
 - **The APK holds private values**, so never attach one to a GitHub release. A build from a fresh worktree lacks them, and would switch his uploads off: copy the gitignored files over first, or build in the main clone.
 - **Commit messages** say what got better and why. No AI attribution.
 - **Texts that people read** (README, UI, notes) are drafts until David has seen them.

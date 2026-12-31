@@ -8,6 +8,7 @@ it('asks for what the phone’s tests have measured', () => {
 	const all = {
 		...Object.fromEntries(screenNames.map((name) => [name, showing(name, false)])),
 		'car, inside': showing('car', true),
+		'energy, drivetrain': showing('energy', false, undefined, true),
 		blocks: showing('service', false, 'blocks'),
 		twelve: showing('service', false, 'twelve')
 	};

@@ -67,6 +67,15 @@ export function energyView(near: boolean, wide: boolean): View {
 			};
 }
 
+/** Only what turns, from in front and a little above, as wide as the half shafts reach. */
+export const drivetrainView: View = {
+	azimuth: 16 * degrees,
+	elevation: 19 * degrees,
+	zoom: 1,
+	at: [0, 0.5, 1.5],
+	span: [1.72, 1]
+};
+
 /** Into the open cabin, from above and ahead, so every seat shows its front. A wide box gets the car lying across it. */
 export function cabinView(wide: boolean): View {
 	return wide

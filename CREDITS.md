@@ -23,6 +23,8 @@ Changes:
 - Doors, tailgate, and hood cut free, so they open
 - The parts of the hybrid system you see inside the glass car aren't from the model. Our own code draws them.
 
+David's own build has a more detailed car, which isn't in this repo. Its outside comes from the same model, smoothed, fitted to photos of the Prius Plus, with a new front and rear bumper, and cut into panels that open. Everything inside is his own.
+
 The app shows this credit under Settings > Acknowledgements. If you reuse the model, show it too.
 
 ## The icons

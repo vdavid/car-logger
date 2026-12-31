@@ -22,7 +22,7 @@ const white = '#e6f0ff';
 const red = '#ff1a1a';
 const amber = '#ff8a10';
 
-interface Kind {
+export interface Kind {
 	color: string;
 	/** The haze's size in meters, and how strong it is. */
 	haze: [number, number];
@@ -33,7 +33,7 @@ interface Kind {
 }
 const on = (value: boolean | undefined, level = 1) => (value ? level : 0);
 /** By the model's names, `lamp-<kind>-l`. */
-const kinds: Record<string, Kind> = {
+export const kinds: Record<string, Kind> = {
 	position: { color: white, haze: [0.17, 0.42], level: (l) => on(l.position, 0.95) },
 	low: { color: white, haze: [0.3, 0.48], level: (l) => on(l.low, l.high ? 1.15 : 1) },
 	high: { color: white, haze: [0.36, 0.3], level: (l) => on(l.high, 1.2) },
@@ -104,7 +104,7 @@ const adding = {
 	blendDstAlpha: OneFactor
 } as const;
 
-function hazeMaterial({ color, haze: [size], wide = 1 }: Kind, facing: Vector3) {
+export function hazeMaterial({ color, haze: [size], wide = 1 }: Kind, facing: Vector3) {
 	return new ShaderMaterial({
 		...adding,
 		uniforms: {
@@ -204,6 +204,37 @@ const sideOf = (name: string) =>
 export const blinks = (turn: Turn, side: string) =>
 	turn === 'hazard' || (turn !== 'off' && turn === side);
 
+/** One patch on the floor with all the light that lands there. */
+export function createFloorLight() {
+	const material = floorMaterial();
+	const geometry = new PlaneGeometry(floorWidth, floorLength);
+	const mesh = new Mesh(geometry, material);
+	mesh.rotation.x = -Math.PI / 2;
+	mesh.position.y = 0.004;
+	mesh.renderOrder = -7;
+	return {
+		mesh,
+		light({ lamps, turn }: Pick<LivingCar, 'lamps' | 'turn'>, blink: number, shown: boolean) {
+			const levels = {
+				low: on(lamps.low),
+				high: on(lamps.high),
+				position: on(lamps.position),
+				fog: on(lamps.fogFront),
+				tail: lamps.brake ? 1 : on(lamps.position, 0.3) + on(lamps.fogRear, 0.4),
+				reverse: on(lamps.reverse),
+				left: blinks(turn, 'left') ? blink : 0,
+				right: blinks(turn, 'right') ? blink : 0
+			};
+			for (const [name, level] of Object.entries(levels)) material.uniforms[name].value = level;
+			mesh.visible = shown && Object.values(levels).some((level) => level > 0);
+		},
+		dispose() {
+			geometry.dispose();
+			material.dispose();
+		}
+	};
+}
+
 export type Lamps = ReturnType<typeof createLamps>;
 
 /** Takes the `lamp-…` meshes of the model, which has to stand closed. */
@@ -252,13 +283,10 @@ export function createLamps(car: Object3D, meshes: Mesh[]) {
 		return [{ mesh, material, haze, kind, side }];
 	});
 
-	const floor = new Mesh(own(new PlaneGeometry(floorWidth, floorLength)), own(floorMaterial()));
-	floor.rotation.x = -Math.PI / 2;
-	floor.position.y = 0.004;
-	floor.renderOrder = -7;
+	const floor = own(createFloorLight());
 
 	return {
-		floor,
+		floor: floor.mesh,
 		/** `blink` is where the turn signals are in their rhythm, 0 to 1. */
 		set({ lamps, turn }: Pick<LivingCar, 'lamps' | 'turn'>, blink: number, shown: boolean) {
 			for (const { mesh, material, haze, kind, side } of lit) {
@@ -267,19 +295,7 @@ export function createLamps(car: Object3D, meshes: Mesh[]) {
 				material.uniforms.level.value = level;
 				haze.material.uniforms.level.value = level * kind.haze[1];
 			}
-			const levels = {
-				low: on(lamps.low),
-				high: on(lamps.high),
-				position: on(lamps.position),
-				fog: on(lamps.fogFront),
-				tail: lamps.brake ? 1 : on(lamps.position, 0.3) + on(lamps.fogRear, 0.4),
-				reverse: on(lamps.reverse),
-				left: blinks(turn, 'left') ? blink : 0,
-				right: blinks(turn, 'right') ? blink : 0
-			};
-			for (const [name, level] of Object.entries(levels))
-				floor.material.uniforms[name].value = level;
-			floor.visible = shown && Object.values(levels).some((level) => level > 0);
+			floor.light({ lamps, turn }, blink, shown);
 		},
 		dispose() {
 			for (const item of owned) item.dispose();

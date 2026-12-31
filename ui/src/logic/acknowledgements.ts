@@ -38,7 +38,7 @@ export const acknowledgements: { title: string; credits: Credit[] }[] = [
 			{
 				name: '2012 Toyota Prius V',
 				by: 'Nieve5677 / iori308408',
-				note: 'The 3D car. Simplified, recolored, and reshaped into the 2015 facelift, with new rims, and with doors that open. The parts inside the see-through car are the app’s own.',
+				note: 'The outside of the 3D car. Smoothed, recolored, and reshaped into the 2015 facelift, with new rims, and cut into doors and panels that open. Everything inside is the app’s own.',
 				license: 'CC BY 4.0',
 				links: [
 					'sketchfab.com/3d-models/2012-toyota-prius-v-5fe40140c80a44c2a14a2c7d2028cc22',

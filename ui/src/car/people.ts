@@ -11,8 +11,9 @@ import {
 } from 'three';
 import { seats, type LivingCar, type Seat, type SeatState } from '../logic/living';
 
+export type SeatPlaces = Record<Seat, { at: [number, number, number]; size: number }>;
 /** The middle of the hips, in meters, and the figure's size. The third row is a small one. */
-export const places: Record<Seat, { at: [number, number, number]; size: number }> = {
+export const places: SeatPlaces = {
 	driver: { at: [0.374, 0.59, 0.13], size: 1 },
 	passenger: { at: [-0.374, 0.59, 0.13], size: 1 },
 	'2l': { at: [0.435, 0.65, -0.885], size: 0.94 },
@@ -77,7 +78,7 @@ function createStrap(loose: number[][], worn: number[][]) {
 export type People = ReturnType<typeof createPeople>;
 
 /** `figure` is the model's `person`, which stays out of the car itself. */
-export function createPeople(figure: Mesh) {
+export function createPeople(figure: Mesh, seatPlaces = places) {
 	const owned: { dispose(): void }[] = [];
 	const own = <T extends { dispose(): void }>(item: T): T => (owned.push(item), item);
 	const { worn, loose } = figure.userData as { worn: number[][]; loose: number[][] };
@@ -100,7 +101,7 @@ export function createPeople(figure: Mesh) {
 	const group = new Group();
 	const made = new Map<Seat, { place: Group; belt: Mesh; strap: ReturnType<typeof createStrap> }>();
 	const sit = (seat: Seat) => {
-		const { at, size } = places[seat];
+		const { at, size } = seatPlaces[seat];
 		const place: Object3D & Group = new Group();
 		place.position.set(...at);
 		place.scale.setScalar(size);

@@ -8,7 +8,9 @@ const types = {
 	html: 'text/html',
 	js: 'text/javascript',
 	css: 'text/css',
-	glb: 'model/gltf-binary'
+	glb: 'model/gltf-binary',
+	// The detailed car, if this build has it.
+	pack: 'application/octet-stream'
 };
 const browser = await chromium.launch({
 	executablePath:

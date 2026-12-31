@@ -13,3 +13,6 @@ debug-token.txt
 upload-token.txt
 crm-car-token.txt
 ui/model/screenshots/battery/
+
+# The detailed car, from a private repo (ui/scripts/car.mjs). ❌ Never commit any of it.
+ui/car/
