@@ -4,18 +4,18 @@ An Android app that shows what my 2019 Prius Plus (Prius v in the US) is up to, 
 
 <img src="docs/images/screens.webp" alt="Four phone screens side by side. Drive: 70 km/h next to a 70 sign, the Prius from behind with a car ahead, and a glowing bar for the 5.6 kW going into the battery. Car: the parked black Prius in 3D with a rear door open and its tire pressures. Energy: a see-through Prius with the engine and the battery both driving the wheels. Trips: a chart of the fuel consumption, higher each winter.">
 
-_Drive, Car, Energy, and Trips. All the pictures come from the simulator: the numbers are made up, and the license plate is blank on purpose. My real car doesn't tell all of this yet, see below._
+_Drive, Car, Energy, and Trips. All the pictures come from the simulator: the numbers are made up, and the license plate is blank on purpose. My real car doesn't tell all of this yet, see below. The detailed 3D car comes from [prius-v-model](https://github.com/vdavid/prius-v-model), which has its own license. What's in here builds with a plainer one._
 
 I built this for one car, one adapter, and one phone: mine. It's not in any app store. You're welcome to read the source and learn from it. All rights are reserved, though: if you'd like to make your own version, or work on it together, please [write to me](https://veszelovszki.com/contact) first. I'd love to hear from fellow Prius folks. :)
 
 <p align="center">
 <img width="24%" src="docs/images/inside.webp" alt="The Car screen's Inside view: the Prius from above without its roof, with four people in it, all with their belts on, and the seat and cabin temperatures.">
-<img width="24%" src="docs/images/hybrid-close-up.webp" alt="Close-up of the see-through car's front half: engine, generator, motor, inverter, and battery, with orange lines for the engine's power and green ones for power going into the battery.">
+<img width="24%" src="docs/images/hybrid-close-up.webp" alt="Close-up of what turns: the engine's crankshaft, pistons, and valves in orange, the generator and the motor in green, and the shafts to the wheels, with the speed and power of each below.">
 <img width="24%" src="docs/images/costs.webp" alt="Cost per km: 2.14 kr, split into fuel, tires, service and repairs, insurance, parking, cleaning, vehicle tax, tolls, and inspection, each with an icon and its share.">
-<img width="24%" src="docs/images/service.webp" alt="The Service screen: an overdue inspection, an oil change and a filter check coming up, no fault codes, eight battery blocks 0.20 V apart, and the 12 V battery at 14.7 V.">
+<img width="24%" src="docs/images/service.webp" alt="The Service screen: an overdue inspection, an oil change and a filter check coming up, the car's health, its EGR flow, no fault codes, eight battery blocks 0.20 V apart, and the 12 V battery at 14.7 V.">
 </p>
 
-_The car's inside, a close-up of the hybrid system, what a km costs, and Service. The fuel chart, the costs, and the maintenance need [a server of your own](#build-it)._
+_The car's inside, a close-up of what turns in the hybrid system, what a km costs, and Service. The fuel chart, the costs, and the maintenance need [a server of your own](#build-it)._
 
 <img src="docs/images/landscape.webp" alt="The Drive screen in landscape, slowing down: 43 km/h and a 70 sign on the left, with a green bar for the 23 kW that braking puts into the battery. On the right, the Prius from behind with its brake lights on and a green glow under it, and a car ahead.">
 
