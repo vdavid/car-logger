@@ -57,8 +57,9 @@ object SignalInfo {
         }
         // Not in the catalog, since it can't express a list.
         val codes = "fault_codes" to mapOf("name" to "Fault codes", "group" to ENGINE, "request" to FaultCodes.requests.joinToString())
+        val pending = "fault_codes_pending" to mapOf("name" to "Fault codes, not sure yet", "group" to ENGINE, "request" to "7E0 07, 7E2 07")
         // The adapter's own, which asks the car nothing.
         val volts = "battery_12v" to mapOf("name" to "12 V battery, at the OBD port", "unit" to "V", "group" to BATTERY, "request" to "ATRV")
-        return Json.obj(*(known + heard + codes + volts).toTypedArray())
+        return Json.obj(*(known + heard + codes + pending + volts).toTypedArray())
     }
 }

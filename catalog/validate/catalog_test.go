@@ -47,11 +47,11 @@ func TestGoldenDecodes(t *testing.T) {
 		{key: "engine_load_pct", answer: "41 04 FF", num: 100},
 		{key: "fuel_loop", answer: "41 03 02 00", text: "closed"},
 		{key: "fuel_loop", answer: "41 03 01 00", text: "open, cold"},
-		{key: "fuel_trim_short_pct", answer: "41 06 80", num: 0},       // 128 * 100 / 128 - 100
-		{key: "fuel_trim_short_pct", answer: "41 06 7A", num: -4.6875}, // 122
-		{key: "fuel_trim_long_pct", answer: "41 07 8C", num: 9.375},    // 140
-		{key: "coolant_c", answer: "41 05 66", num: 62},                // 102 - 40
-		{key: "outside_c", answer: "61 01 80 00 00 26 00 5A 00 00 00 00 00 00 00 00 00 00 00 00 00 39 1C 80", num: -2},      // 38 - 40
+		{key: "fuel_trim_short_pct", answer: "41 06 80", num: 0},                                                           // 128 * 100 / 128 - 100
+		{key: "fuel_trim_short_pct", answer: "41 06 7A", num: -4.6875},                                                     // 122
+		{key: "fuel_trim_long_pct", answer: "41 07 8C", num: 9.375},                                                        // 140
+		{key: "coolant_c", answer: "41 05 66", num: 62},                                                                    // 102 - 40
+		{key: "outside_c", answer: "61 01 80 00 00 26 00 5A 00 00 00 00 00 00 00 00 00 00 00 00 00 39 1C 80", num: -2},     // 38 - 40
 		{key: "system_12v", answer: "61 01 80 00 00 26 00 5A 00 00 00 00 00 00 00 00 00 00 00 00 00 39 1C 80", num: 14.62}, // 14620 / 1000
 		{key: "since_codes_cleared_km", answer: "41 31 07 01", num: 1793},
 		{key: "mil", answer: "41 01 00 07 E5 00", text: "off"},
@@ -153,6 +153,13 @@ func TestGoldenDecodes(t *testing.T) {
 		{key: "torque_demand_pct", answer: "41 61 7D", num: 0},               // 125 - 125
 		{key: "torque_actual_pct", answer: "41 62 AF", num: 50},              // 175 - 125
 		{key: "obd_standard", answer: "41 1C 06", num: 6},
+		{key: "egr_flow_kpa", answer: "46 31 BD 17 07 D0 00 64 FF FF", num: 20}, // 2000 / 100
+		{key: "egr_flow_min_kpa", answer: "46 31 BD 17 07 D0 00 64 FF FF", num: 1},
+		{key: "egr_flow_kpa", answer: "46 31 BD 17 00 00 00 00 00 00", dropped: "null"}, // the test hasn't run
+		{key: "catalyst_storage", answer: "46 21 A9 86 03 E8 03 20 7F FF", num: 0.305},  // 1000 * 0.000305
+		{key: "catalyst_storage_min", answer: "46 21 A9 86 03 E8 03 20 7F FF", num: 0.244},
+		{key: "inverter_pump_rpm", answer: "61 75 20 0B B8 46 00 00", num: 3000},
+		{key: "inverter_coolant_c", answer: "61 75 20 0B B8 46 00 00", num: 30}, // 70 - 40
 		{key: "mil_on_km", answer: "41 21 00 00", num: 0},
 		{key: "warmups_since_cleared", answer: "41 30 FF", num: 255},
 		{key: "air_pressure_kpa", answer: "41 33 65", num: 101},

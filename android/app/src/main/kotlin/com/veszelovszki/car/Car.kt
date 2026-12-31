@@ -10,6 +10,7 @@ import com.veszelovszki.car.core.Catalog
 import com.veszelovszki.car.core.CrmCopy
 import com.veszelovszki.car.core.Discovery
 import com.veszelovszki.car.core.DiscoveryPlan
+import com.veszelovszki.car.core.HealthCopy
 import com.veszelovszki.car.core.HistoryCopy
 import com.veszelovszki.car.core.JsonLog
 import com.veszelovszki.car.core.MapTiles
@@ -32,6 +33,7 @@ class Car private constructor(context: Context) {
     val store = Store.open(File(context.filesDir, "samples.db"), baseline, AppState::log)
     val uploader = Uploader(store, BuildConfig.SERVER_URL, BuildConfig.UPLOAD_TOKEN, PhoneClock, AppState::log)
     val history = HistoryCopy(File(context.filesDir, "history.json"), BuildConfig.SERVER_URL, BuildConfig.UPLOAD_TOKEN, store, PhoneClock, AppState::log)
+    val health = HealthCopy(File(context.filesDir, "health.json"), BuildConfig.SERVER_URL, BuildConfig.UPLOAD_TOKEN, store, PhoneClock, AppState::log)
     val captures = CaptureLog(File(context.filesDir, "captures.jsonl"), AppState::log)
     val catalog = Catalog.parse(
         context.assets.open("signals.json").use { it.readBytes().decodeToString() },

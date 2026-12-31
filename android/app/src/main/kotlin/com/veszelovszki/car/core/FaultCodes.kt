@@ -28,6 +28,13 @@ class FaultCodes {
         return if (said.size < requests.size) null else text()
     }
 
+    /** Those that the car has seen once and isn't sure about yet, or null while that's unknown. They're in the other text too. */
+    val pendingText: String? get() {
+        val answers = pending.map { said[it] }
+        val codes = answers.filterIsInstance<Codes>()
+        return if (answers.any { it == null || it == Nothing } || codes.isEmpty()) null else codes.flatMap { it.codes }.distinct().take(MAX_CODES).joinToString(",")
+    }
+
     private fun text(): String? {
         val codes = requests.flatMap { (said[it] as? Codes)?.codes.orEmpty() }.distinct()
         val allSaid = requests.all { said[it] is Codes || said[it] == Refused && it in pending }

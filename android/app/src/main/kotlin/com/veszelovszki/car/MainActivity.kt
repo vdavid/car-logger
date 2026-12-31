@@ -54,6 +54,7 @@ class MainActivity : Activity() {
 
     /** One of the pages behind Service's battery and fault code rows is open. */
     private var historyOpen = false
+    private var healthOpen = false
     private val showHistory = object : Runnable {
         override fun run() {
             if (!historyOpen || !isVisible) return
@@ -166,6 +167,7 @@ class MainActivity : Activity() {
         web?.onResume()
         handler.post(push)
         if (historyOpen) handler.postDelayed(showHistory, HISTORY_EVERY_MS)
+        if (healthOpen) sendHealth()
     }
 
     override fun onStop() {
@@ -246,6 +248,7 @@ class MainActivity : Activity() {
             pushedTicks = false
             readingsOpen = false
             historyOpen = false
+            healthOpen = false
             AppState.show("{}")
         }
 
@@ -314,6 +317,12 @@ class MainActivity : Activity() {
             }
         }
 
+        /** Service, or its Health page, is open. The facts change only with an upload, so once is enough. */
+        @JavascriptInterface fun healthOpen(open: Boolean) = runOnUiThread {
+            healthOpen = open
+            if (open) sendHealth()
+        }
+
         /** Discovery mode's page: [Discovery]. One method, so the mode is easy to take out. [json] has what the action needs. */
         @JavascriptInterface fun discovery(action: String, json: String) {
             val discovery = AppState.discovery ?: return
@@ -375,6 +384,20 @@ class MainActivity : Activity() {
                 if (isRefreshed && history.refresh()) send(history.page())
             } catch (e: Exception) { // Also a database or JSON error: the page then keeps what it has.
                 AppState.log("History: ${e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    /** Like [sendHistory]: what's on the phone at once, and again when the server answered. */
+    private fun sendHealth() {
+        thread(name = "health") {
+            try {
+                val health = Car.get(this).health
+                fun send(json: String) = runOnUiThread { if (healthOpen) web?.evaluateJavascript("window.car?.receiveHealth?.($json)", null) }
+                send(health.page())
+                if (health.refresh()) send(health.page())
+            } catch (e: Exception) {
+                AppState.log("Health: ${e.javaClass.simpleName}")
             }
         }
     }

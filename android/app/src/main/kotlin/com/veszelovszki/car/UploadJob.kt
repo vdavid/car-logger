@@ -16,7 +16,10 @@ class UploadJob : JobService() {
                 val car = Car.get(this)
                 val isDone = car.uploader.sendAll()
                 // What's uploaded leaves the phone an hour later, so the pages need the server's word on it, also offline.
-                if (isDone) car.history.refresh()
+                if (isDone) {
+                    car.history.refresh()
+                    car.health.refresh()
+                }
                 car.uploader.isOn && !isDone
             } catch (e: RuntimeException) {
                 AppState.log("Upload job: ${e.message}")

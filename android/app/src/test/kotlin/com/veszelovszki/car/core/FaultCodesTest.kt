@@ -39,4 +39,14 @@ class FaultCodesTest {
         for ((request, answer) in FaultCodes.requests.zip(List(4) { none })) codes.heard(request, answer)
         assertEquals("", codes.heard(engine, none))
     }
+
+    @Test fun `codes that the car isn't sure about are known apart`() {
+        val codes = FaultCodes()
+        assertNull(codes.pendingText)
+        round(data("010A80"), none, data("010420"), refused, codes = codes)
+        assertEquals("P0420", codes.pendingText)
+        assertEquals("", FaultCodes().also { round(data("010A80"), none, none, none, codes = it) }.pendingText)
+        assertNull("nobody can say", FaultCodes().also { round(none, none, refused, refused, codes = it) }.pendingText)
+        assertNull(FaultCodes().also { round(none, none, none, Answer.Silence, codes = it) }.pendingText)
+    }
 }

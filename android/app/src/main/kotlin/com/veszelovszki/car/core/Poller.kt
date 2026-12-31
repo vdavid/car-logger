@@ -35,7 +35,7 @@ interface PollerEvents {
  * 1. Speed goes first whenever it's due: its answers say that the adapter is fine.
  * 2. [steady]: what the open screen shows ([showing]), each as fresh as the page wants it, and the fast and quick ones, which the trips live on.
  * 3. The rest of what's known to work. It may go ahead of 2 for a share of the time ([background]), so a busy screen never dries it up.
- * 4. Candidates, however many there are, get a small share of the time ([spare]), and only right after a good speed answer.
+ * 4. Candidates, however many there are, get a small share of the time ([spare]), and only right after a good speed answer. The car's [selfTests] go out in it too.
  *
  * Whatever isn't in 2 goes out only if everything in there can still be asked in time after it: [room]. Questions to ECUs that take more setup than a header
  * go out together: [batch].
@@ -117,7 +117,17 @@ class Poller(
         }
     }
 
-    private val everyday = (catalog.requests + FaultCodes.requests).filter { !it.isSpeed && !it.isCandidate }
+    /**
+     * The car's own tests that it's known to have. A result changes about once a drive, so they aren't [everyday] ones: they go out in the candidates' time, once the engine is
+     * warm, and never make anything on the screen wait.
+     */
+    private val selfTests = catalog.requests.filterTo(HashSet()) { it.isSelfTest && !it.isCandidate }
+
+    /** Those whose last answer said that the test hasn't run since the car was switched on. */
+    private val unrun = HashSet<Request>()
+    private var coolant: Double? = null
+
+    private val everyday = (catalog.requests + FaultCodes.requests).filter { !it.isSpeed && !it.isCandidate && it !in selfTests }
     private val untried = catalog.requests.filter { it.isCandidate }
 
     private val fast = everyday.filter { it.tier == Tier.fast }
@@ -628,6 +638,7 @@ class Poller(
         // After a silent one, the next answer shows whether it was the adapter. Several in a row would leave that open, and count for nothing.
         if (!spare.isOpen || speedMisses > 0 || suspects.isNotEmpty() || now - lastSpeed > FRESH_SPEED_MS) return null
         val room = room(now)
+        selfTests.filter { schedules.getValue(it).costMs <= room && waited(it, now) >= 1 }.maxByOrNull { waited(it, now) }?.let { return it }
         val due = untried.filter { schedules.getValue(it).costMs <= room && !isShown(it) && !(it == airFlow && countsAir()) && mayAsk(it) && waited(it, now) >= 1 }
         due.firstOrNull { it.onlyStandingStill }?.let { return it } // Its chances are rare.
         val (proven, open) = due.partition(::isProven)
@@ -671,10 +682,12 @@ class Poller(
     /** In intervals. */
     private fun waited(request: Request, now: Long): Double {
         if (request.onlyStandingStill && !isParked(now) || !mayGoOut(request)) return 0.0
+        if (request in selfTests && coolant.let { it == null || it < WARM_C }) return 0.0
         val schedule = schedules.getValue(request)
         val base = when {
             !request.isSpeed && (isShown(request) || request in everyday && tierOf(request) <= Tier.quick) -> pace(request, now)
             request in FaultCodes.requests -> if (schedule.failures > 0) FAULT_CODES_RETRY_MS else FAULT_CODES_EVERY_MS
+            request in selfTests -> if (request in unrun) SELF_TEST_RETRY_MS else SELF_TEST_EVERY_MS
             request == airFlow && countsAir() -> Tier.medium.intervalMs
             request == engineLoad && countsAir() -> 4 * Tier.medium.intervalMs
             // Those that wait for the car to stand have too few chances for that.
@@ -767,7 +780,7 @@ class Poller(
             lastEcu = ecu(requests.last())
             val steady = steady()
             // What [Discovery] asks is nobody's share, or minutes of it would keep the candidates waiting for an hour.
-            if (discovery?.isOn != true) for (request in requests) if (request !in steady && !request.isSpeed) (if (request.isCandidate) spare else background).spend(took / requests.size)
+            if (discovery?.isOn != true) for (request in requests) if (request !in steady && !request.isSpeed) (if (request.isCandidate || request in selfTests) spare else background).spend(took / requests.size)
             if (requests.size == 1) {
                 first.costMs = learned(first.costMs, took)
                 first.usualMs += (took - first.usualMs) / 4
@@ -888,7 +901,7 @@ class Poller(
     }
 
     /** One that keeps failing while the speed answers says nothing about the adapter any more. Otherwise [Tuner] would look for another way to talk to it. */
-    private fun isKnown(request: Request) = !request.isCandidate && schedules.getValue(request).let { it.hasAnswered && !it.isFailing }
+    private fun isKnown(request: Request) = !request.isCandidate && request !in selfTests && schedules.getValue(request).let { it.hasAnswered && !it.isFailing }
 
     private fun took(request: Request, data: Answer.Data, ts: Long) {
         schedules.getValue(request).readAt = ts
@@ -898,6 +911,11 @@ class Poller(
         val readings = decode(request, data.bytes)
         if (request.isSpeed) speed(readings.singleOrNull()?.num)
         readings.find { it.key == "rpm" }?.num?.let { rpm = it }
+        readings.find { it.key == "coolant_c" }?.num?.let { coolant = it }
+        if (request in selfTests) {
+            val results = SelfTests.read((request.ask as Ask.Query).command.drop(2).toInt(16), data.bytes)
+            if (results.any { it.passed == null }) unrun += request else unrun -= request
+        }
         show(splits.took(ts, readings), ts, request)
     }
 
@@ -967,7 +985,7 @@ class Poller(
 
     private fun faults(ts: Long, request: Request, answer: Answer) {
         val codes = faultCodes.heard(request, answer)
-        if (codes != null) events.readings(ts, Tier.once, listOf(Reading(FAULT_CODES, text = codes)))
+        if (codes != null) events.readings(ts, Tier.once, listOfNotNull(Reading(FAULT_CODES, text = codes), faultCodes.pendingText?.let { Reading("fault_codes_pending", text = it) }))
         val missing = faultCodes.missing
         if (lastDrops.put(FAULT_CODES, missing.orEmpty()).orEmpty() != missing.orEmpty() && missing != null) {
             events.log("Fault codes stay unknown: $missing")
@@ -1017,6 +1035,8 @@ class Poller(
             live = true
             liveSince = lastHeard
             faultCodes = FaultCodes()
+            coolant = null
+            unrun.clear()
             for ((request, schedule) in schedules) {
                 schedule.failures = 0
                 schedule.fruitless = 0
@@ -1051,6 +1071,11 @@ class Poller(
         const val FAULT_CODES_EVERY_MS = 600_000L
         const val FAULT_CODES_RETRY_MS = 60_000L
         const val RELIABLE_AFTER_MS = 60_000L
+
+        /** A few of a drive's minutes in winter. The car runs most of its tests on a warm engine. */
+        const val WARM_C = 60.0
+        const val SELF_TEST_EVERY_MS = 600_000L
+        const val SELF_TEST_RETRY_MS = 180_000L
 
         /** Different questions to one ECU. */
         const val MUTE_AFTER = 3

@@ -322,6 +322,11 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
         return spans.map { (trip, from, to) -> DriveSamples(trip, from, to, points[trip].orEmpty()) }
     }
 
+    /** The self-tests' raw answers that are still on this phone, oldest first: when, the key, and the hex. The server has the others. */
+    fun selfTestAnswers(): List<Triple<Long, String, String>> = db.rawQuery(
+        "SELECT ts, key, text FROM samples WHERE key GLOB 'raw_7e0_06[0-9a-f][0-9a-f]' AND text IS NOT NULL ORDER BY ts, seq", null,
+    ).use { row -> buildList { while (row.moveToNext()) add(Triple(row.getLong(0), row.getString(1), row.getString(2))) } }
+
     /** It never goes down, and never gains more than 700 km in a day, against every reading of the last day. */
     private fun odometerFits(ts: Long, km: Double): Boolean =
         db.rawQuery("SELECT ts, km FROM odometer", null).use { cursor ->

@@ -304,9 +304,13 @@ class StickingTest {
     }
 
     @Test fun `talking like version 0_2 leaves out what needs more than a header`() {
-        tuner = Tuner("""{"talk": "everything as in version 0.2", "rate": 5}""")
-        candidates = Candidates()
-        assertTrue(drive(300, 1, { 0.03 }) > 200)
+        // One drive is luck: over 80 of them, 0.15.0 and 0.16.0 both got 225 on average, with about ten under 200.
+        val speeds = (12 downTo 1).map { seed ->
+            tuner = Tuner("""{"talk": "everything as in version 0.2", "rate": 5}""")
+            candidates = Candidates()
+            drive(300, seed, { 0.03 })
+        }
+        assertTrue("$speeds", speeds.average() > 210)
         val sent = elm!!.sent.map { it.second }
         assertEquals(setOf("ATZ", "ATE0", "ATL0", "ATS0", "ATH1", "ATCAF1", "ATSP0", "ATSH7E0", "ATSH7E2"), sent.drop(8).filter { it.startsWith("AT") }.toSet())
         assertTrue(elm!!.typed.drop(8).none { it.startsWith(" ") })

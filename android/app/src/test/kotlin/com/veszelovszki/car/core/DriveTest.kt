@@ -400,7 +400,7 @@ class DriveTest {
             assertTrue("listens ${asked("ATMA")}", asked("ATMA") in 330..500)
             assertTrue("coolant ${asked("0105")}", asked("0105") >= 100)
             assertEquals("", elm.filter)
-            assertTrue(store.unconfirmed(100_000).all { it.key in setOf("speed_kmh", "rpm", "coolant_c", "odometer_km", "hv_block_min_v", "door_bits", "fault_codes") })
+            assertTrue(store.unconfirmed(100_000).all { it.key in setOf("speed_kmh", "rpm", "coolant_c", "odometer_km", "hv_block_min_v", "door_bits", "fault_codes", "fault_codes_pending") })
             val byId = captures.summary().map(::JSONObject).associateBy { it.getString("id") }
             assertEquals(setOf("0B0", "0B4", "127", "3B6", "620", "200"), byId.keys)
             assertEquals("[5]", byId.getValue("620").getJSONArray("changedBytes").toString())
@@ -779,7 +779,7 @@ class DriveTest {
         assertEquals("no reading under two seqs", arrived.size, arrived.map { it.getLong("ts") to it.getString("key") }.toSet().size)
         for (sample in arrived) {
             val key = sample.getString("key")
-            if (key in setOf("hv_block_min_v", "door_bits", "fault_codes")) continue
+            if (key in setOf("hv_block_min_v", "door_bits", "fault_codes", "fault_codes_pending")) continue
             assertTrue("invented $sample", key to sample.getDouble("num") in said)
         }
         // Everything the store took is there: as itself, or as the same value less than a minute earlier.

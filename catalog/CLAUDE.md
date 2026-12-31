@@ -11,6 +11,7 @@
 - A service 06 request asks for one self-test. Its answer is records of nine bytes (monitor, test, and unit ID, then value, minimum, and maximum, two bytes
   each) in no promised order, so a decoded signal names its record: `"record": "0B24"` is test 0B in unit 24 (a count), and bit offsets start at the value.
   The decoder gives nothing unless the answer's length adds up and exactly one record fits.
+- What an answer of service 06 means, with every scale, is in `../docs/specs/health.md`, "Self-tests". The app and the server read all of its records. A decoded signal here is only for All readings and for a live number.
 - A Toyota-specific request becomes `tried` once this car answered it (the debug server's `CANDIDATES` says so), and `verified` only after its value matched this car. Say in `source` when and against what.
 - The odometer stays the last request: a Go test counts on it.
 - An answer with an unsure layout is a `raw` signal, under a key the UI doesn't know: `raw_<ecu>_<command>`. Those need no golden decode, one test covers them all.
@@ -59,6 +60,13 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 
 - **ECUs behind 750 answer now**, with `ATTA` set: the tire pressure ECU at 2A, and the body at 40. What the body's answers mean isn't known, so no screen shows any of it. `7C0 2112` and `7C0 2129` answer too.
 - Every one of 243 questions in 91 seconds got an answer or a clear refusal, at 183 ms on average. That's slower than on the first evening (135 ms). `android/app/src/test/resources/adapter-pace.tsv` has the times, for the tests.
+
+## Self-tests and health (answers up to 2026-12-30)
+
+- **Its masks list the self-tests 01, 02, 21, 31, and A1 to A5**, and all of them answer. The others in the catalog stay candidates until they're refused often enough.
+- Service 01's masks have no oil temperature (`015C`) and no `0141`. `7E0 2106` starts with the same four bytes as `0101`.
+- 7E2 `2175` answers, and the inverter pump's speed and its coolant's temperature are plausible by OBDb's layout. It takes another drive to make it `tried`.
+- 7C0 `2112` is six bytes long here, and OBDb's bits for it don't fit: see health.md, "Left out".
 
 ## Batteries (answers up to 2026-12-30)
 

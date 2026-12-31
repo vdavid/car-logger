@@ -78,7 +78,8 @@
       "source": "SAE J1979. OBDb has it recorded on the 2012 Prius v at 7E0. Covers the engine ECU's emission codes only: the hybrid, brake, and body ECUs keep their own.",
       "signals": [
         { "key": "mil", "name": "Check engine light", "unit": "", "bit_offset": 0, "bit_length": 1, "signed": false, "mul": 1, "div": 1, "add": 0, "map": { "0": "off", "1": "on" } },
-        { "key": "fault_count", "name": "Engine fault codes", "unit": "", "bit_offset": 1, "bit_length": 7, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 127 }
+        { "key": "fault_count", "name": "Engine fault codes", "unit": "", "bit_offset": 1, "bit_length": 7, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 127 },
+        { "key": "raw_7e0_0101", "name": "Engine light, codes, and which self-checks are through", "raw": true }
       ]
     },
     {
@@ -550,8 +551,8 @@
       ]
     },
     {
-      "header": "7E0", "command": "06A1", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "header": "7E0", "command": "06A1", "tier": "once", "status": "tried",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. This car answers it: catalog/CLAUDE.md.",
       "signals": [
         { "key": "misfires_all_avg", "name": "Misfires, all cylinders, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
         { "key": "misfires_all_last", "name": "Misfires, all cylinders, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
@@ -559,8 +560,8 @@
       ]
     },
     {
-      "header": "7E0", "command": "06A2", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "header": "7E0", "command": "06A2", "tier": "once", "status": "tried",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. This car answers it: catalog/CLAUDE.md.",
       "signals": [
         { "key": "misfires_cyl1_avg", "name": "Misfires, cylinder 1, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
         { "key": "misfires_cyl1_last", "name": "Misfires, cylinder 1, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
@@ -568,8 +569,8 @@
       ]
     },
     {
-      "header": "7E0", "command": "06A3", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "header": "7E0", "command": "06A3", "tier": "once", "status": "tried",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. This car answers it: catalog/CLAUDE.md.",
       "signals": [
         { "key": "misfires_cyl2_avg", "name": "Misfires, cylinder 2, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
         { "key": "misfires_cyl2_last", "name": "Misfires, cylinder 2, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
@@ -577,8 +578,8 @@
       ]
     },
     {
-      "header": "7E0", "command": "06A4", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "header": "7E0", "command": "06A4", "tier": "once", "status": "tried",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. This car answers it: catalog/CLAUDE.md.",
       "signals": [
         { "key": "misfires_cyl3_avg", "name": "Misfires, cylinder 3, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
         { "key": "misfires_cyl3_last", "name": "Misfires, cylinder 3, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
@@ -586,8 +587,8 @@
       ]
     },
     {
-      "header": "7E0", "command": "06A5", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. Whether this car has it is open: 0600 and the lists after it say so.",
+      "header": "7E0", "command": "06A5", "tier": "once", "status": "tried",
+      "source": "SAE J1979, on-board monitor results. Test 0B is the average of the last ten driving cycles, 0C the count of the current or last one. This car answers it: catalog/CLAUDE.md.",
       "signals": [
         { "key": "misfires_cyl4_avg", "name": "Misfires, cylinder 4, average of ten drives", "unit": "", "record": "0B24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
         { "key": "misfires_cyl4_last", "name": "Misfires, cylinder 4, this or the last drive", "unit": "", "record": "0C24", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 65535 },
@@ -595,31 +596,35 @@
       ]
     },
     {
-      "header": "7E0", "command": "0601", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "header": "7E0", "command": "0601", "tier": "once", "status": "tried",
+      "source": "SAE J1979, on-board monitor results. This car answers it: catalog/CLAUDE.md.",
       "signals": [
         { "key": "raw_7e0_0601", "name": "Self-test: Air-fuel sensor before the catalyst", "raw": true }
       ]
     },
     {
-      "header": "7E0", "command": "0602", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "header": "7E0", "command": "0602", "tier": "once", "status": "tried",
+      "source": "SAE J1979, on-board monitor results. This car answers it: catalog/CLAUDE.md.",
       "signals": [
         { "key": "raw_7e0_0602", "name": "Self-test: Oxygen sensor after the catalyst", "raw": true }
       ]
     },
     {
-      "header": "7E0", "command": "0621", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "header": "7E0", "command": "0621", "tier": "once", "status": "tried",
+      "source": "SAE J1979, on-board monitor results. This car answers it: catalog/CLAUDE.md.",
       "signals": [
-        { "key": "raw_7e0_0621", "name": "Self-test: Catalyst", "raw": true }
+        { "key": "raw_7e0_0621", "name": "Self-test: Catalyst", "raw": true },
+        { "key": "catalyst_storage", "name": "Catalyst, oxygen storage in the last self-test", "unit": "", "record": "A986", "bit_offset": 0, "bit_length": 16, "signed": true, "mul": 305, "div": 1000000, "add": 0, "null_raw": 0, "stored": false },
+        { "key": "catalyst_storage_min", "name": "Catalyst, least oxygen storage that passes", "unit": "", "record": "A986", "bit_offset": 16, "bit_length": 16, "signed": true, "mul": 305, "div": 1000000, "add": 0, "null_raw": 0, "stored": false }
       ]
     },
     {
-      "header": "7E0", "command": "0631", "tier": "once", "status": "candidate",
-      "source": "SAE J1979, on-board monitor results. Whether this car has it is open: 0600 and the lists after it say so.",
+      "header": "7E0", "command": "0631", "tier": "once", "status": "tried",
+      "source": "SAE J1979, on-board monitor results. This car answers it: catalog/CLAUDE.md.",
       "signals": [
-        { "key": "raw_7e0_0631", "name": "Self-test: Exhaust gas recirculation", "raw": true }
+        { "key": "raw_7e0_0631", "name": "Self-test: Exhaust gas recirculation", "raw": true },
+        { "key": "egr_flow_kpa", "name": "Exhaust gas recirculation, flow in the last self-test", "unit": "kPa", "record": "BD17", "bit_offset": 0, "bit_length": 16, "signed": false, "mul": 1, "div": 100, "add": 0, "null_raw": 0, "stored": false },
+        { "key": "egr_flow_min_kpa", "name": "Exhaust gas recirculation, least flow that passes", "unit": "kPa", "record": "BD17", "bit_offset": 16, "bit_length": 16, "signed": false, "mul": 1, "div": 100, "add": 0, "null_raw": 0, "stored": false }
       ]
     },
     {
@@ -858,9 +863,11 @@
     },
     {
       "header": "7E2", "command": "2175", "tier": "once", "status": "candidate",
-      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Prohibit DC/DC converter signal, A/C gate status, Water pump running, Inverter water pump revolution, Inverter coolant temperature.",
+      "source": "OBDb. Replies from the 2012 Prius v and the 2018 Auris hybrid. In it: Prohibit DC/DC converter signal, A/C gate status, Water pump running, Inverter water pump revolution, Inverter coolant temperature. This car answers, and both values are plausible.",
       "signals": [
-        { "key": "raw_7e2_2175", "name": "Inverter coolant and pump, undecoded", "raw": true }
+        { "key": "raw_7e2_2175", "name": "Inverter coolant and pump, whole answer", "raw": true },
+        { "key": "inverter_pump_rpm", "name": "Inverter water pump", "unit": "rpm", "bit_offset": 8, "bit_length": 16, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 20000, "stored": false },
+        { "key": "inverter_coolant_c", "name": "Inverter coolant temperature", "unit": "°C", "bit_offset": 24, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": -40, "min": -39, "max": 150, "stored": false }
       ]
     },
     {

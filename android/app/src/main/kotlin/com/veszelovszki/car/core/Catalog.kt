@@ -56,6 +56,9 @@ data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals
     /** The airbag computer is left alone on the road, however harmless the question. [Poller] waits until the car stands. */
     val onlyStandingStill = ask is Ask.Query && ask.header == AIRBAGS
 
+    /** Reads the result of one of the car's own tests. [Poller] waits for a warm engine, since most of them run only then. */
+    val isSelfTest = ask is Ask.Query && ask.command.startsWith("06")
+
     /** Also its name in the database, so it has to stay the same. */
     override fun toString() = when (ask) {
         is Ask.Query -> ask.header + (ask.subAddress?.let { "/$it" } ?: "") + " " + ask.command
