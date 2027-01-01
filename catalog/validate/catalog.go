@@ -27,25 +27,29 @@ type Request struct {
 	Status     string `json:"status"`
 	Source     string `json:"source"`
 	// Personal keeps the answer out of the phone's logs and the debug server's output: it could identify the car or its keys.
-	Personal bool     `json:"personal"`
-	Signals  []Signal `json:"signals"`
+	Personal bool `json:"personal"`
+	// OnlyWatched keeps it for the moments when the open screen shows it.
+	OnlyWatched bool     `json:"only_watched"`
+	Signals     []Signal `json:"signals"`
 }
 
 // Signal uses pointers so that a missing field is an error, never a silent zero.
 type Signal struct {
-	Key       string            `json:"key"`
-	Name      string            `json:"name"`
-	Unit      *string           `json:"unit"`
-	BitOffset *int              `json:"bit_offset"`
-	BitLength *int              `json:"bit_length"`
-	Signed    *bool             `json:"signed"`
-	Mul       *float64          `json:"mul"`
-	Div       *float64          `json:"div"`
-	Add       *float64          `json:"add"`
-	Min       *float64          `json:"min"`
-	Max       *float64          `json:"max"`
-	Map       map[string]string `json:"map"`
-	NullRaw   *int64            `json:"null_raw"`
+	Key       string  `json:"key"`
+	Name      string  `json:"name"`
+	Unit      *string `json:"unit"`
+	BitOffset *int    `json:"bit_offset"`
+	BitLength *int    `json:"bit_length"`
+	// Bits says which bits make one value when they don't stand next to each other, the highest first. It stands in for BitOffset and BitLength.
+	Bits    []int             `json:"bits"`
+	Signed  *bool             `json:"signed"`
+	Mul     *float64          `json:"mul"`
+	Div     *float64          `json:"div"`
+	Add     *float64          `json:"add"`
+	Min     *float64          `json:"min"`
+	Max     *float64          `json:"max"`
+	Map     map[string]string `json:"map"`
+	NullRaw *int64            `json:"null_raw"`
 	// Raw keeps the whole answer as hex text, for a request whose decoding isn't certain. Then there's nothing else to set.
 	Raw bool `json:"raw"`
 	// Record picks one record of a service 06 answer by its test ID and its unit's ID. The bits count from its value.
@@ -93,11 +97,16 @@ var (
 	statuses = []string{"standard", "verified", "tried", "candidate"}
 
 	openClosed = []string{"open", "closed"}
+	onOff      = []string{"on", "off"}
+	lockWords  = []string{"locked", "unlocked"}
 	// What the UI expects from the text signals.
 	textValues = map[string][]string{
 		"mil": {"on", "off"}, "gear": {"P", "R", "N", "D", "B", "P/N"}, "parking_brake": {"on", "off"},
 		"door_fl": openClosed, "door_fr": openClosed, "door_rl": openClosed, "door_rr": openClosed,
 		"tailgate": openClosed, "hood": openClosed,
+		"locks": lockWords, "locks_more": lockWords,
+		"lights": {"off", "position", "low", "high"}, "fog_front": onOff, "fog_rear": onOff, "brake_lights": onOff,
+		"turn": {"off", "left", "right", "hazard"}, "belt_driver": onOff, "belt_passenger": onOff,
 	}
 
 	// Data bytes in the answer to each service 01 PID the catalog uses, from SAE J1979.
@@ -204,6 +213,9 @@ func Validate(c *Catalog) []string {
 		if len(r.Signals) == 0 {
 			report(where, "no signals")
 		}
+		if r.OnlyWatched && (r.Status == "candidate" || !slices.ContainsFunc(r.Signals, func(s Signal) bool { return !s.Raw })) {
+			report(where, "only_watched is for what works and what a screen can show")
+		}
 		for i, s := range r.Signals {
 			at := where + " " + s.Key
 			if !keyPattern.MatchString(s.Key) || len(s.Key) > maxKeyLength {
@@ -266,7 +278,7 @@ func signalProblems(r Request, s Signal) []string {
 		if s.Name == "" {
 			return []string{"a required field is missing"}
 		}
-		if s.Unit != nil || s.BitOffset != nil || s.BitLength != nil || s.Signed != nil || s.Mul != nil || s.Div != nil ||
+		if s.Unit != nil || s.BitOffset != nil || s.BitLength != nil || s.Bits != nil || s.Signed != nil || s.Mul != nil || s.Div != nil ||
 			s.Add != nil || s.Min != nil || s.Max != nil || s.Map != nil || s.NullRaw != nil || s.Record != "" || s.Split != nil || s.Stored != nil {
 			return []string{"a raw signal is the whole answer, so it takes only a key and a name"}
 		}
@@ -275,13 +287,23 @@ func signalProblems(r Request, s Signal) []string {
 		}
 		return nil
 	}
-	if s.Name == "" || s.Unit == nil || s.BitOffset == nil || s.BitLength == nil || s.Signed == nil ||
-		s.Mul == nil || s.Div == nil || s.Add == nil {
+	if s.Name == "" || s.Unit == nil || s.Signed == nil || s.Mul == nil || s.Div == nil || s.Add == nil {
 		return []string{"a required field is missing"}
 	}
-	if *s.BitLength < 1 || *s.BitLength > 32 {
+	if s.Bits != nil {
+		if s.BitOffset != nil || s.BitLength != nil {
+			return []string{"bits stand in for bit_offset and bit_length"}
+		}
+		sorted := slices.Sorted(slices.Values(s.Bits))
+		if len(s.Bits) < 2 || len(s.Bits) > 32 || sorted[0] < 0 || len(slices.Compact(sorted)) != len(s.Bits) {
+			return []string{"bits are 2 to 32 different ones"}
+		}
+	} else if s.BitOffset == nil || s.BitLength == nil {
+		return []string{"a required field is missing"}
+	} else if *s.BitLength < 1 || *s.BitLength > 32 {
 		return []string{"bit_length is outside 1 to 32"}
 	}
+	bits := bitsOf(s)
 	if *s.Div == 0 || *s.Mul == 0 {
 		return []string{"mul and div can't be zero"}
 	}
@@ -292,7 +314,7 @@ func signalProblems(r Request, s Signal) []string {
 	}
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
-	if *s.BitOffset < 0 {
+	if s.BitOffset != nil && *s.BitOffset < 0 {
 		add("bit_offset is negative")
 	}
 	// An ISO-TP message holds at most 4,095 bytes, echo included.
@@ -308,13 +330,13 @@ func signalProblems(r Request, s Signal) []string {
 	} else if s.Record != "" {
 		add("record is for service 06")
 	}
-	if *s.BitOffset+*s.BitLength > limit*8 {
-		add("ends at bit %d, past the %d-byte answer", *s.BitOffset+*s.BitLength, limit)
+	if last := slices.Max(bits); last >= limit*8 {
+		add("ends at bit %d, past the %d-byte answer", last+1, limit)
 	}
 
 	rawMin, rawMax := rawRange(s)
 	if s.NullRaw != nil && (*s.NullRaw < rawMin || *s.NullRaw > rawMax) {
-		add("null_raw %d can't occur in %d bits", *s.NullRaw, *s.BitLength)
+		add("null_raw %d can't occur in %d bits", *s.NullRaw, len(bits))
 	}
 	if s.Min != nil && s.Max != nil && *s.Min >= *s.Max {
 		add("min isn't below max")
@@ -373,24 +395,35 @@ func splitProblems(c *Catalog, s Signal) []string {
 	return append(problems, fmt.Sprintf("split: no signal %s that can say %q", split.By, split.Says))
 }
 
-func rawRange(s Signal) (int64, int64) {
-	if *s.Signed {
-		return -(int64(1) << (*s.BitLength - 1)), int64(1)<<(*s.BitLength-1) - 1
+// bitsOf lists the bits of the raw value, the highest first. Nil if the catalog doesn't say.
+func bitsOf(s Signal) []int {
+	if s.Bits != nil || s.BitOffset == nil || s.BitLength == nil {
+		return s.Bits
 	}
-	return 0, int64(1)<<*s.BitLength - 1
+	bits := make([]int, max(0, *s.BitLength))
+	for i := range bits {
+		bits[i] = *s.BitOffset + i
+	}
+	return bits
+}
+
+func rawRange(s Signal) (int64, int64) {
+	length := len(bitsOf(s))
+	if *s.Signed {
+		return -(int64(1) << (length - 1)), int64(1)<<(length-1) - 1
+	}
+	return 0, int64(1)<<length - 1
 }
 
 func scale(s Signal, raw int64) float64 { return float64(raw)**s.Mul / *s.Div + *s.Add }
 
 // partlyOverlaps allows two signals on exactly the same bits: one raw value in two units.
 func partlyOverlaps(a, b Signal) bool {
-	if a.BitOffset == nil || a.BitLength == nil || b.BitOffset == nil || b.BitLength == nil {
+	first, second := bitsOf(a), bitsOf(b)
+	if a.Record != b.Record || slices.Equal(first, second) {
 		return false
 	}
-	if a.Record != b.Record || *a.BitOffset == *b.BitOffset && *a.BitLength == *b.BitLength {
-		return false
-	}
-	return *a.BitOffset < *b.BitOffset+*b.BitLength && *b.BitOffset < *a.BitOffset+*a.BitLength
+	return slices.ContainsFunc(first, func(bit int) bool { return slices.Contains(second, bit) })
 }
 
 // Value is one decoded signal. Dropped says why there's no value to store.
@@ -430,15 +463,16 @@ func Decode(r Request, s Signal, answer string) (Value, error) {
 			return Value{Dropped: "no record"}, nil
 		}
 	}
-	if *s.BitOffset+*s.BitLength > len(data)*8 {
+	bits := bitsOf(s)
+	if slices.Max(bits) >= len(data)*8 {
 		return Value{}, errors.New("answer is too short")
 	}
 	var raw int64
-	for bit := *s.BitOffset; bit < *s.BitOffset+*s.BitLength; bit++ {
+	for _, bit := range bits {
 		raw = raw<<1 | int64(data[bit/8]>>(7-bit%8)&1)
 	}
-	if *s.Signed && raw>>(*s.BitLength-1) == 1 {
-		raw -= int64(1) << *s.BitLength
+	if *s.Signed && raw>>(len(bits)-1) == 1 {
+		raw -= int64(1) << len(bits)
 	}
 	if s.NullRaw != nil && raw == *s.NullRaw {
 		return Value{Dropped: "null"}, nil

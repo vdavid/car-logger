@@ -51,8 +51,8 @@ class ReplayTest {
     private val clock = FakeClock()
     private val record = Record()
     private val log = mutableListOf<String>()
-    private val catalog = Catalog.parse(File("../../catalog/signals.json").readText(), PaceTest.madeUp())
-    private val answers = catalog.requests.associateBy { "$it" }
+    private var catalog = Catalog.parse(File("../../catalog/signals.json").readText(), PaceTest.madeUp())
+    private var answers = catalog.requests.associateBy { "$it" }
     private val arrived = mutableMapOf<String, MutableList<Long>>()
     private val live = mutableListOf<Boolean>()
     private var kmh = 0
@@ -64,6 +64,28 @@ class ReplayTest {
     private var splits = Splits(catalog)
     private var isAmbiguous = false
     private lateinit var elm: FakeElm
+
+    /** The real private catalog, for whoever has it: what the screens show from there takes the most setup. */
+    private fun usePrivate(json: String) {
+        catalog = Catalog.parse(File("../../catalog/signals.json").readText(), json)
+        answers = catalog.requests.associateBy { "$it" }
+        splits = Splits(catalog)
+    }
+
+    /** With something in it for every signal that isn't raw, or nobody would go on asking. */
+    private fun sensible(request: Request): String {
+        val data = ByteArray(24) { (0x20 + it).toByte() }
+        for (signal in request.signals) if (!signal.raw) {
+            val bits = signal.bits ?: (signal.bitOffset until signal.bitOffset + signal.bitLength).toList()
+            val value = signal.map.entries.firstOrNull { it.value != signal.split?.text }?.key
+                ?: (((signal.min ?: continue) + (signal.max ?: continue)) / 2 - signal.add).let { (it * signal.div / signal.mul).toLong() }
+            for ((i, bit) in bits.withIndex()) {
+                val mask = 0x80 shr bit % 8
+                data[bit / 8] = (if (value shr (bits.size - 1 - i) and 1 == 1L) data[bit / 8].toInt() or mask else data[bit / 8].toInt() and mask.inv()).toByte()
+            }
+        }
+        return data.joinToString("") { "%02X".format(it) }
+    }
 
     private fun car(ecu: String, command: String): String? {
         val request = answers["$ecu $command"] ?: return "%02X00".format(command.toInt(16) + 0x40)
@@ -81,7 +103,7 @@ class ReplayTest {
             // Speeds and torques of the motors and the engine. Their zero is in the middle, so other bytes would be out of range, and dropped.
             command in setOf("2161", "2162", "2167", "2168", "2149") -> "80".repeat(8)
             command == "2181" -> "5200".repeat(9)
-            else -> (0 until 24).joinToString("") { "%02X".format(0x20 + it) }
+            else -> sensible(request)
         }
     }
 
@@ -141,32 +163,55 @@ class ReplayTest {
     }
 
     /** Runs a screen from several places in the record, and returns the ages of what it shows, as far as the catalog has it. */
-    private fun replay(keys: Map<String, Long>, kmh: Int): Map<String, Ages> {
+    private fun replay(keys: Map<String, Long>, kmh: Int, firstMs: Long = 20_000): Map<String, Ages> {
         this.kmh = kmh
         val all = keys.keys.filter { key -> catalog.requests.any { request -> request.signals.any { it.key == key } } }.associateWith { mutableListOf<Ages>() }
         for (from in listOf(0, 7, 19)) {
             val start = clock.mono()
             drive(300, from, keys)
             assertEquals("$log", listOf(false, true), live)
-            for ((key, ages) in all) ages += ages(arrived[key].orEmpty(), start + 20_000, start + 295_000)
+            for ((key, ages) in all) ages += ages(arrived[key].orEmpty(), start + firstMs, start + 295_000)
         }
         return all.mapValues { (_, ages) -> Ages(ages.map { it.median }.average().toLong(), ages.maxOf { it.most }, ages.maxOf { it.worst }) }
     }
 
     /** 19 of 20 moments within what the page wants, and the worst one of a quarter of an hour at most [roomMs] over it. */
-    private fun check(name: String, keys: Map<String, Long>, ages: Map<String, Ages>, roomMs: Long) {
+    private fun check(name: String, keys: Map<String, Long>, ages: Map<String, Ages>, roomMs: Long, most: Double = 1.0) {
         for ((key, age) in ages) println("REPLAY $name, $key: $age")
-        val late = ages.filter { (key, age) -> age.most > keys.getValue(key) || age.worst > keys.getValue(key) + roomMs }
+        val late = ages.filter { (key, age) -> age.most > keys.getValue(key) * most || age.worst > keys.getValue(key) + roomMs }
         assertEquals("$name: ${late.mapValues { "${it.value}" }}", emptySet<String>(), late.keys)
     }
 
-    @Test fun `every value on the open screen is fresh, at the pace of the record`() {
-        for ((screen, keys) in SCREENS.filterValues { it.isNotEmpty() }) for (kmh in listOf(0, 47)) {
-            check("$screen at $kmh km/h", keys, replay(keys, kmh), roomMs = 1_200)
+    @Test fun `every value on the open screen is fresh, at the pace of the record`() = checkScreens(SCREENS)
+
+    @Test fun `also with everything that the private catalog can show`() {
+        usePrivate(privateCatalog ?: return)
+        val screens = SCREENS.mapValues { (_, keys) -> keys.mapKeys { (key, _) -> if (key == MADE_UP_GEAR) "gear" else key } }
+        // The Car screen wants more than the adapter can do, so everything is a little late there.
+        checkScreens(screens, roomMs = 4_000, most = 1.25, firstMs = 60_000, leastTried = 5)
+    }
+
+    private fun checkScreens(screens: Map<String, Map<String, Long>>, roomMs: Long = 1_200, most: Double = 1.0, firstMs: Long = 20_000, leastTried: Int = 15) {
+        val late = mutableListOf<String>()
+        for ((screen, keys) in screens.filterValues { it.isNotEmpty() }) for (kmh in listOf(0, 47)) {
+            try { check("$screen at $kmh km/h", keys, replay(keys, kmh, firstMs), roomMs, most) } catch (e: AssertionError) { late += "${e.message}" }
             val tried = elm.asked.toSet().count { asked -> answers[asked]?.isCandidate == true }
             println("REPLAY $screen at $kmh km/h: $tried different candidates in five minutes")
-            assertTrue("$screen: candidates go on, $tried", tried >= 15)
+            if (tried < leastTried) late += "$screen at $kmh km/h: only $tried candidates"
         }
+        assertEquals(emptyList<String>(), late)
+    }
+
+    @Test fun `what's only watched goes out while a screen shows it, and never otherwise`() {
+        usePrivate(
+            """{"version": 1, "requests": [{"header": "7D5", "command": "21F3", "tier": "once", "status": "tried", "only_watched": true, "source": "made up", "signals": [
+                {"key": "teapot", "name": "Made up", "unit": "", "bit_offset": 0, "bit_length": 8, "signed": false, "mul": 1, "div": 1, "add": 0, "min": 0, "max": 255}]}]}""",
+        )
+        drive(700, 0, SCREENS.getValue("drive"))
+        assertEquals(0, elm.asked.count { it == "7D5 21F3" })
+        val start = clock.mono()
+        drive(300, 0, SCREENS.getValue("drive") + ("teapot" to 10_000))
+        assertTrue("${ages(arrived.getValue("teapot"), start + 20_000, start + 295_000)}", ages(arrived.getValue("teapot"), start + 20_000, start + 295_000).worst <= 11_200)
     }
 
     @Test fun `each answer of a batch has the time when it came`() {

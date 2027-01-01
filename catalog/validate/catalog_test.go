@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"math"
 	"os"
@@ -281,6 +284,67 @@ func TestDecodeSigned(t *testing.T) {
 	}
 }
 
+func TestDecodeBits(t *testing.T) {
+	c, err := Parse([]byte(one(`"bit_offset": 0, "bit_length": 8`, `"bits": [3, 8, 23]`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := Validate(c); len(problems) > 0 {
+		t.Error(problems)
+	}
+	for answer, want := range map[string]float64{"61 28 EF 7F FE": 0, "61 28 10 00 00": 4, "61 28 10 00 01": 5, "61 28 00 80 01": 3} {
+		if got, err := Decode(c.Requests[0], c.Requests[0].Signals[0], answer); err != nil || got.Num != want {
+			t.Errorf("%s: got %+v, %v, want %v", answer, got, err, want)
+		}
+	}
+	if got, err := Decode(c.Requests[0], c.Requests[0].Signals[0], "61 28 10 00"); err == nil {
+		t.Errorf("an answer that's too short decoded to %+v", got)
+	}
+}
+
+// Made-up answers for what only the private catalog knows, in a file next to it. Every decoded signal there needs one that gives a value.
+func TestPrivateGoldenDecodes(t *testing.T) {
+	data, err := os.ReadFile("../private/signals.json")
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Skip("no private catalog here")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Key, Answer, Text, Dropped string
+		Num                        float64
+	}
+	if data, err = os.ReadFile("../private/golden.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	proven := map[string]bool{}
+	for _, r := range c.Requests {
+		for _, s := range r.Signals {
+			for _, want := range cases {
+				if want.Key != s.Key {
+					continue
+				}
+				got, err := Decode(r, s, want.Answer)
+				if err != nil || got.Text != want.Text || got.Dropped != want.Dropped || want.Dropped == "" && math.Abs(got.Num-want.Num) > 0.05 {
+					t.Errorf("%s: %s gave %+v, %v, want %+v", s.Key, want.Answer, got, err, want)
+				}
+				proven[s.Key] = proven[s.Key] || want.Dropped == ""
+			}
+			if !s.Raw && !proven[s.Key] {
+				t.Errorf("%s has no golden decode", s.Key)
+			}
+		}
+	}
+}
+
 const valid = `{"version": 1, "requests": [{"header": "7E0", "command": "2128", "tier": "slow", "status": "candidate",
 "source": "s", "signals": [{"key": "a_km", "name": "A", "unit": "km", "bit_offset": 0, "bit_length": 8, "signed": false,
 "mul": 1, "div": 1, "add": 0}]}]}`
@@ -304,46 +368,50 @@ func TestValidateCatches(t *testing.T) {
 	signal := valid[strings.Index(valid, `{"key"`):strings.Index(valid, `]}]}`)]
 	request := valid[strings.Index(valid, `{"header"`):strings.LastIndex(valid, `]}`)]
 	cases := map[string]string{
-		"allowed read-only":     one(`"2128"`, `"04"`),
-		"read-only request":     one(`"2128"`, `"3BA700"`),
-		"isn't an allowed":      one(`"2128"`, `"30610040"`),
-		"allowed":               one(`"2128"`, `"2128\r04"`),
-		"it could be 04,":       one(`"2128"`, `"0142"`),
-		"it could be 2F19,":     strings.NewReplacer(`"7E0"`, `"750", "sub_address": "40"`, `2128`, `22F190`).Replace(valid),
-		"7xx address":           one(`"7E0"`, `"7e0"`),
-		"unknown tier":          one(`"slow"`, `"often"`),
-		"unknown status":        one(`"candidate"`, `"probably"`),
-		"doesn't fit":           one(`"candidate"`, `"standard"`),
-		"no source":             one(`"source": "s"`, `"source": " "`),
-		"required field":        one(`"signed": false,`, ``),
-		"snake_case":            one(`"a_km"`, `"aKm"`),
-		"key appears twice":     one(signal, signal+","+signal),
-		"request appears twice": one(request, request+","+request),
-		"partly overlaps":       one(signal, signal+","+strings.NewReplacer(`a_km`, `b_km`, `"bit_offset": 0`, `"bit_offset": 4`).Replace(signal)),
-		"outside 1 to 32":       one(`"bit_length": 8`, `"bit_length": 33`),
-		"negative":              one(`"bit_offset": 0`, `"bit_offset": -1`),
-		"can't be zero":         one(`"div": 1`, `"div": 0`),
-		"can't occur":           one(`"add": 0`, `"add": 0, "null_raw": 256`),
-		"below max":             one(`"add": 0`, `"add": 0, "min": 5, "max": 5`),
-		"no raw value lands":    one(`"add": 0`, `"add": 0, "min": 300`),
-		"raw value in range":    one(`"add": 0`, `"add": 0, "map": {"256": "x"}`),
-		"one the UI knows":      strings.Replace(one(`"add": 0`, `"add": 0, "map": {"1": "ajar"}`), "a_km", "door_fl", 1),
-		"expects text":          one("a_km", "door_fl"),
-		"is for header 750":     one(`"7E0"`, `"7E0", "sub_address": "2A"`),
-		"takes only 21xx here":  strings.NewReplacer(`"7E0"`, `"750", "sub_address": "C3"`, `2128`, `22A0AA`).Replace(valid),
-		"22xxxx here":           strings.NewReplacer(`"7E0"`, `"750", "sub_address": "40"`, `2128`, `0104`).Replace(valid),
-		"only for it":           strings.Replace(valid, `candidate`, `standard`, 1),
-		"until this car":        strings.NewReplacer(`2128`, `010D`, `candidate`, `verified`).Replace(valid),
-		"answer length of 01FF": one(`"2128"`, `"01FF"`),
-		"at most 64":            one(`a_km`, `a_km`+strings.Repeat("m", 61)),
-		"needs a record":        one(`"2128"`, `"06A2"`),
-		"record is for":         one(`"add": 0`, `"add": 0, "record": "0B24"`),
-		"past the 6-byte":       strings.NewReplacer(`2128`, `06A2`, `"add": 0`, `"add": 0, "record": "0B24"`, `"bit_offset": 0`, `"bit_offset": 41`).Replace(valid),
-		"computer takes only":   strings.NewReplacer(`"7E0"`, `"780"`, `2128`, `0101`).Replace(valid),
-		"computer is raw":       one(`"7E0"`, `"780"`),
-		"needs a sub_add":       one(`"7E0"`, `"750"`),
-		"needs the raw answer":  one(`"add": 0`, `"add": 0, "stored": false`),
-		"whole answer":          one(`"add": 0`, `"add": 0, "raw": true`),
+		"allowed read-only":      one(`"2128"`, `"04"`),
+		"read-only request":      one(`"2128"`, `"3BA700"`),
+		"isn't an allowed":       one(`"2128"`, `"30610040"`),
+		"allowed":                one(`"2128"`, `"2128\r04"`),
+		"it could be 04,":        one(`"2128"`, `"0142"`),
+		"it could be 2F19,":      strings.NewReplacer(`"7E0"`, `"750", "sub_address": "40"`, `2128`, `22F190`).Replace(valid),
+		"7xx address":            one(`"7E0"`, `"7e0"`),
+		"unknown tier":           one(`"slow"`, `"often"`),
+		"unknown status":         one(`"candidate"`, `"probably"`),
+		"doesn't fit":            one(`"candidate"`, `"standard"`),
+		"no source":              one(`"source": "s"`, `"source": " "`),
+		"required field":         one(`"signed": false,`, ``),
+		"snake_case":             one(`"a_km"`, `"aKm"`),
+		"key appears twice":      one(signal, signal+","+signal),
+		"request appears twice":  one(request, request+","+request),
+		"partly overlaps":        one(signal, signal+","+strings.NewReplacer(`a_km`, `b_km`, `"bit_offset": 0`, `"bit_offset": 4`).Replace(signal)),
+		"outside 1 to 32":        one(`"bit_length": 8`, `"bit_length": 33`),
+		"what a screen can show": one(`"source"`, `"only_watched": true, "source"`),
+		"different ones":         one(`"bit_offset": 0, "bit_length": 8`, `"bits": [3, 3]`),
+		"bits stand in for":      one(`"bit_length": 8`, `"bit_length": 8, "bits": [3, 5]`),
+		"overlaps a_km":          one(signal, signal+","+strings.NewReplacer(`a_km`, `b_km`, `"bit_offset": 0, "bit_length": 8`, `"bits": [7, 12]`).Replace(signal)),
+		"negative":               one(`"bit_offset": 0`, `"bit_offset": -1`),
+		"can't be zero":          one(`"div": 1`, `"div": 0`),
+		"can't occur":            one(`"add": 0`, `"add": 0, "null_raw": 256`),
+		"below max":              one(`"add": 0`, `"add": 0, "min": 5, "max": 5`),
+		"no raw value lands":     one(`"add": 0`, `"add": 0, "min": 300`),
+		"raw value in range":     one(`"add": 0`, `"add": 0, "map": {"256": "x"}`),
+		"one the UI knows":       strings.Replace(one(`"add": 0`, `"add": 0, "map": {"1": "ajar"}`), "a_km", "door_fl", 1),
+		"expects text":           one("a_km", "door_fl"),
+		"is for header 750":      one(`"7E0"`, `"7E0", "sub_address": "2A"`),
+		"takes only 21xx here":   strings.NewReplacer(`"7E0"`, `"750", "sub_address": "C3"`, `2128`, `22A0AA`).Replace(valid),
+		"22xxxx here":            strings.NewReplacer(`"7E0"`, `"750", "sub_address": "40"`, `2128`, `0104`).Replace(valid),
+		"only for it":            strings.Replace(valid, `candidate`, `standard`, 1),
+		"until this car":         strings.NewReplacer(`2128`, `010D`, `candidate`, `verified`).Replace(valid),
+		"answer length of 01FF":  one(`"2128"`, `"01FF"`),
+		"at most 64":             one(`a_km`, `a_km`+strings.Repeat("m", 61)),
+		"needs a record":         one(`"2128"`, `"06A2"`),
+		"record is for":          one(`"add": 0`, `"add": 0, "record": "0B24"`),
+		"past the 6-byte":        strings.NewReplacer(`2128`, `06A2`, `"add": 0`, `"add": 0, "record": "0B24"`, `"bit_offset": 0`, `"bit_offset": 41`).Replace(valid),
+		"computer takes only":    strings.NewReplacer(`"7E0"`, `"780"`, `2128`, `0101`).Replace(valid),
+		"computer is raw":        one(`"7E0"`, `"780"`),
+		"needs a sub_add":        one(`"7E0"`, `"750"`),
+		"needs the raw answer":   one(`"add": 0`, `"add": 0, "stored": false`),
+		"whole answer":           one(`"add": 0`, `"add": 0, "raw": true`),
 		"past the 1-byte answer": strings.NewReplacer(`2128`, `010D`, `candidate`, `standard`,
 			`"bit_length": 8`, `"bit_length": 16`).Replace(valid),
 	}

@@ -35,6 +35,8 @@ data class Signal(
     val split: Split? = null,
     /** False for a value that's only shown: the raw answer next to it has it already, and that one is kept. */
     val isStored: Boolean = true,
+    /** For one value whose bits don't stand next to each other: which ones, the highest first. [bitOffset] and [bitLength] say nothing then. */
+    val bits: List<Int>? = null,
     /** For people, on the page's All readings. */
     val name: String = key,
     val unit: String? = null,
@@ -46,8 +48,13 @@ sealed interface Ask {
     data class Listen(val canId: String) : Ask
 }
 
-/** The answer to one that [isPersonal] could identify the car or its keys. It's stored, and stays out of every log. */
-data class Request(val ask: Ask, val tier: Tier, val status: Status, val signals: List<Signal>, val isPersonal: Boolean = false) {
+/**
+ * The answer to one that [isPersonal] could identify the car or its keys. It's stored, and stays out of every log. One that [isOnlyWatched] gets asked only while the open
+ * screen shows it: it takes long, and nobody needs it later.
+ */
+data class Request(
+    val ask: Ask, val tier: Tier, val status: Status, val signals: List<Signal>, val isPersonal: Boolean = false, val isOnlyWatched: Boolean = false,
+) {
     val isSpeed get() = ask == SPEED
 
     /** Not known to work on this car, so [Candidates] keeps the books on it. */
@@ -145,7 +152,9 @@ data class Catalog(val requests: List<Request>) {
             require(signals.all { it.isStored } || signals.any { it.raw }) { "$ask: a value that isn't stored needs the raw answer next to it" }
             val isSelfTest = ask is Ask.Query && ask.command.startsWith("06")
             require(signals.all { it.raw || (it.record != null) == isSelfTest }) { "$ask: service 06, and only that, needs a record" }
-            return Request(ask, Tier.valueOf(json.getString("tier")), status, signals, isPersonal = json.optBoolean("personal"))
+            val isOnlyWatched = json.optBoolean("only_watched")
+            require(!isOnlyWatched || status != Status.candidate && signals.any { !it.raw }) { "$ask: only what a screen can show waits for one" }
+            return Request(ask, Tier.valueOf(json.getString("tier")), status, signals, isPersonal = json.optBoolean("personal"), isOnlyWatched)
         }
 
         private fun signal(json: JSONObject): Signal {
@@ -154,10 +163,14 @@ data class Catalog(val requests: List<Request>) {
                 return Signal(name, 0, 1, signed = false, mul = 1.0, div = 1.0, add = 0.0, raw = true, name = json.optString("name", name))
             }
             val map = json.optJSONObject("map")
+            val bits = json.optJSONArray("bits")?.let { bits -> List(bits.length()) { bits.getInt(it) } }
+            require(bits == null || bits.size in 2..32 && bits.toSet().size == bits.size && bits.all { it >= 0 }) { "bad bits $bits" }
+            require(bits == null || !json.has("bit_offset") && !json.has("bit_length")) { "bits stand in for bit_offset and bit_length" }
             return Signal(
                 key = json.getString("key").also { require(key.matches(it)) { "bad key $it" } },
-                bitOffset = json.getInt("bit_offset").also { require(it >= 0) },
-                bitLength = json.getInt("bit_length").also { require(it in 1..32) },
+                bitOffset = bits?.min() ?: json.getInt("bit_offset").also { require(it >= 0) },
+                bitLength = bits?.size ?: json.getInt("bit_length").also { require(it in 1..32) },
+                bits = bits,
                 signed = json.getBoolean("signed"),
                 mul = json.getDouble("mul"),
                 div = json.getDouble("div").also { require(it != 0.0) },

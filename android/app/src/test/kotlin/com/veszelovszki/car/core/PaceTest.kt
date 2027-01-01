@@ -301,7 +301,8 @@ class PaceTest {
             limit("driving off, first rpm", 2_500.0),
         )
         assertEquals("$rates", emptyList<String>(), late.filterNotNull())
-        for (state in listOf("moving", "standing")) assertTrue("a speed later than 2.1 s: $rates", rates.getValue("$state, no late speed") >= seeds - 1)
+        // Over 28 seeds, a standing car had none in 26 drives with the private catalog of 0.17.0, and in 24 with the one of 0.18.0. Six seeds can have both unlucky ones.
+        for (state in listOf("moving", "standing")) assertTrue("a speed later than 2.1 s: $rates", rates.getValue("$state, no late speed") >= seeds * 2 / 3)
         assertTrue("$rates", rates.getValue("standing, percent of gears told") >= 60) // 74 in 0.12.0.
     }
 

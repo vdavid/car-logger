@@ -137,10 +137,10 @@ object Decoder {
             if (data.size > MAX_RAW_BYTES) return Decoded.Dropped("too long")
             return Decoded.Value(Reading(signal.key, text = data.joinToString("") { "%02X".format(it) }, isRaw = true))
         }
-        val end = signal.bitOffset + signal.bitLength
-        if (end > data.size * 8) return Decoded.Dropped("the answer is too short")
+        val bits = signal.bits ?: (signal.bitOffset until signal.bitOffset + signal.bitLength).toList()
+        if (bits.max() >= data.size * 8) return Decoded.Dropped("the answer is too short")
         var raw = 0L
-        for (bit in signal.bitOffset until end) {
+        for (bit in bits) {
             raw = (raw shl 1) or ((data[bit / 8].toInt() shr (7 - bit % 8)) and 1).toLong()
         }
         if (signal.signed && (raw shr (signal.bitLength - 1)) == 1L) raw -= 1L shl signal.bitLength

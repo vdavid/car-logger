@@ -1,6 +1,7 @@
 package com.veszelovszki.car.core
 
 import com.veszelovszki.car.elm.HeardLine
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,6 +50,37 @@ class DecoderTest {
                 }
             }
         }
+    }
+
+    /** Made-up answers for what only the private catalog knows, in a file next to it. */
+    @Test fun `reads what the private catalog has worked out`() {
+        val cases = JSONArray(File("../../catalog/private/golden.json").takeIf { it.exists() }?.readText() ?: return)
+        val requests = Catalog.parse(File("../../catalog/signals.json").readText(), privateCatalog).requests
+        for (case in List(cases.length()) { cases.getJSONObject(it) }) {
+            val request = requests.first { r -> r.signals.any { it.key == case.getString("key") } }
+            val query = request.ask as Ask.Query
+            val bytes = (Decoder.answer(query, frames(query.header, case.getString("answer").replace(" ", ""), query.subAddress.orEmpty())) as Answer.Data).bytes
+            when (val got = Decoder.value(request.signals.first { it.key == case.getString("key") }, bytes)) {
+                is Decoded.Dropped -> assertTrue("$case: ${got.why}", case.has("dropped"))
+                is Decoded.Value -> if (case.has("text")) assertEquals("$case", case.getString("text"), got.reading.text) else assertEquals("$case", case.getDouble("num"), got.reading.num!!, 0.05)
+            }
+        }
+    }
+
+    @Test fun `joins bits that stand apart, the highest first`() {
+        fun signal(bits: String, more: String = "") = Catalog.parse(
+            File("../../catalog/signals.json").readText(),
+            """{"version": 1, "requests": [{"header": "7D5", "command": "21F1", "tier": "slow", "status": "tried", "source": "made up", "signals": [
+                {"key": "kettle", "name": "Made up", "unit": "", $bits, "signed": false, "mul": 1, "div": 1, "add": 0 $more}]}]}""",
+        ).requests.flatMap { it.signals }.first { it.key == "kettle" }
+        val kettle = signal("\"bits\": [3, 8, 23]", """, "map": {"0": "cold", "4": "warm", "5": "hot"}""")
+        fun read(vararg data: Int) = Decoder.value(kettle, ByteArray(data.size) { data[it].toByte() })
+        fun text(vararg data: Int) = (read(*data) as Decoded.Value).reading.text
+        assertEquals(listOf("cold", "warm", "hot"), listOf(text(0xEF, 0x7F, 0xFE), text(0x10, 0, 0), text(0x10, 0, 1)))
+        assertTrue("unmapped", read(0, 0x80, 0) is Decoded.Dropped)
+        assertTrue("too short", read(0x10, 0) is Decoded.Dropped)
+        for (bad in listOf("[3]", "[3, 3]", "[-1, 3]")) assertThrows(bad, IllegalArgumentException::class.java) { signal("\"bits\": $bad") }
+        assertThrows(IllegalArgumentException::class.java) { signal("\"bits\": [3, 8], \"bit_offset\": 3") }
     }
 
     @Test fun `reads single frames, padded or exact`() {

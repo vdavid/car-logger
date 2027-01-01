@@ -157,7 +157,7 @@ class Poller(
     private var toldAirFlow: Boolean? = null
 
     /** Worth another look when the car stops, since it may be off soon. Candidates are too many for that. */
-    private val lastLook = everyday.filter { it.tier == Tier.once && it !in FaultCodes.requests && !it.onlyStandingStill }
+    private val lastLook = everyday.filter { it.tier == Tier.once && it !in FaultCodes.requests && !it.onlyStandingStill && !it.isOnlyWatched }
     private val schedules = (catalog.requests + FaultCodes.requests)
         .associateWith { Schedule(if ((it.ask as? Ask.Query)?.subAddress != null) FIRST_COST_BEHIND_750_MS else FIRST_COST_MS) }
 
@@ -471,7 +471,11 @@ class Poller(
 
     private fun tierOf(request: Request) = splits.tierOf(request) ?: request.tier
 
-    private fun everyday() = if (countsAir()) everyday + airFlow!! else everyday
+    /** With [airFlow] while it counts, and without what no screen shows now. */
+    private fun everyday(): List<Request> {
+        val wanted = everyday.filter { !it.isOnlyWatched || it in shown }
+        return if (countsAir()) wanted + airFlow!! else wanted
+    }
 
     private fun next(): Request? {
         val now = clock.mono()
@@ -604,8 +608,10 @@ class Poller(
         val all = mutableListOf(first)
         for (request in more) {
             if (all.size == ElmSession.MAX_BATCH) break
-            // What's due soon anyway saves time here, however little of it there is.
-            if (request !in steady && guess(all + request) * batchPace > room) break
+            val takes = guess(all + request) * batchPace
+            // What's due soon anyway saves time here, however little of it there is. But another sub-address takes long, and the speed waits for all of it.
+            val isTooLong = if (request in steady) takes > MOST_BATCH_MS && all.none { subAddress(it) == subAddress(request) } else takes > room
+            if (isTooLong) break
             all += request
         }
         return all.sortedWith(compareBy({ isOpen(it) }, { subAddress(it) }))
@@ -1094,6 +1100,9 @@ class Poller(
         const val SETTING_MS = 25.0
         const val QUESTION_MS = 220.0
         const val LEAST_PACE = 1.2
+
+        /** A batch takes in no further sub-address for the open screen that would make it longer than this. */
+        const val MOST_BATCH_MS = 1_100
 
         const val SPEED_LIMIT_MS = 1_700L
 
