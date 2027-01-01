@@ -176,10 +176,10 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
 
     /**
      * Stores what changed, and what wasn't stored in the last minute. All or nothing. Returns the readings to believe:
-     * an odometer that broke its rule is stored as `odometer_km_rejected` and left out.
+     * an odometer that broke its rule is stored as `odometer_km_rejected` and left out. [shown] has what the screens show of them ([Steady]), for the last values.
      */
     @Synchronized
-    fun record(ts: Long, readings: List<Reading>): List<Reading> {
+    fun record(ts: Long, readings: List<Reading>, shown: List<Reading> = readings): List<Reading> {
         answered(ts)
         val current = trip!!
         val believed = readings.filter { it.key != ODOMETER || odometerFits(ts, it.num!!) }
@@ -220,7 +220,8 @@ class Store private constructor(private val db: SQLiteDatabase, private val base
                     ts, current.id, reading.key, reading.num, reading.text,
                 )
                 if (reading.key in LAST_VALUES) {
-                    write("INSERT OR REPLACE INTO last_values VALUES (?, ?, ?, ?)", reading.key, ts, reading.num, reading.text)
+                    val last = shown.find { it.key == reading.key } ?: reading
+                    write("INSERT OR REPLACE INTO last_values VALUES (?, ?, ?, ?)", last.key, ts, last.num, last.text)
                 }
             }
             write("UPDATE state SET last_answer = ?", ts)

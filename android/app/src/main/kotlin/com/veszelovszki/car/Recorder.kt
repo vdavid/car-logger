@@ -4,11 +4,12 @@ import android.database.SQLException
 import com.veszelovszki.car.core.Parking
 import com.veszelovszki.car.core.PollerEvents
 import com.veszelovszki.car.core.Reading
+import com.veszelovszki.car.core.Steady
 import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
 
 /** Takes the poller's readings to the store first, then to the parking and the screen. */
-class Recorder(private val store: Store, private val parking: Parking) : PollerEvents {
+class Recorder(private val store: Store, private val parking: Parking, private val steady: Steady = Steady()) : PollerEvents {
     @Volatile var isLive = false
         private set
 
@@ -49,12 +50,14 @@ class Recorder(private val store: Store, private val parking: Parking) : PollerE
 
     override fun readings(ts: Long, tier: Tier, readings: List<Reading>) {
         var believed = readings.filter { it.key != Store.ODOMETER }
-        guarded { believed = store.record(ts, readings) }
+        val shown = steady.of(ts, readings)
+        guarded { believed = store.record(ts, readings, shown) }
         for (reading in believed) when (reading.key) {
             "speed_kmh" -> reading.num?.let(parking::speed)
             Store.ODOMETER -> reading.num?.let(parking::odometer)
         }
-        AppState.show(ts, tier, believed)
+        val keys = believed.mapTo(HashSet()) { it.key }
+        AppState.show(ts, tier, shown.filter { it.key in keys })
     }
 
     override fun measured(ts: Long, tier: Tier, readings: List<Reading>) {

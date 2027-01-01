@@ -270,7 +270,7 @@ class CarService : Service() {
 
     private fun runSession(car: Car, onReady: () -> Unit): Poller.End {
         if (AppState.link.phase != Phase.CONNECTING) AppState.setLink(Phase.CONNECTING)
-        val recorder = Recorder(car.store, car.parking).also { recorder = it }
+        val recorder = Recorder(car.store, car.parking, car.steady).also { recorder = it }
         var wasLost = true
         try {
             val socket = connector.connect()

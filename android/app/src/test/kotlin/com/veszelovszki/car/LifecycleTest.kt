@@ -543,6 +543,21 @@ class LifecycleTest {
         assertEquals("", signals.getJSONObject("fault_codes").getString("text"))
     }
 
+    @Test fun `the fuel shows steady, also after the car is off, and every reading is stored`() {
+        val store = Store.open(File.createTempFile("samples", ".db").also { it.delete(); it.deleteOnExit() }) {}
+        val nowhere = object : Locator {
+            override fun listen(forMs: Long, onFix: (Fix) -> Unit) {}
+            override fun stop() {}
+        }
+        val recorder = Recorder(store, Parking(PhoneClock, nowhere, store.parking(), 0, null, store::save))
+        val readings = listOf(30.0, 30.5, 22.0)
+        for ((i, liters) in readings.withIndex()) recorder.readings(1_000L + i * 60_000, Tier.slow, listOf(Reading("fuel_l", num = liters)))
+        assertEquals(readings, store.unconfirmed(10).filter { it.key == "fuel_l" }.map { it.num })
+        assertEquals(30.0, JSONObject(AppState.toJson(121_000)).getJSONObject("signals").getJSONObject("fuel_l").getDouble("num"), 0.0)
+        assertEquals(listOf(121_000L to Reading("fuel_l", num = 30.0)), store.lastValues())
+        store.close()
+    }
+
     @Test fun `the end of a session parks a standing car, and never one that was lost on the road`() {
         val store = Store.open(File.createTempFile("samples", ".db").also { it.delete(); it.deleteOnExit() }) {}
         val nowhere = object : Locator {

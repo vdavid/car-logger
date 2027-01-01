@@ -19,6 +19,7 @@ import com.veszelovszki.car.core.ParkingRecord
 import com.veszelovszki.car.core.PhoneClock
 import com.veszelovszki.car.core.Reading
 import com.veszelovszki.car.core.Splits
+import com.veszelovszki.car.core.Steady
 import com.veszelovszki.car.core.Store
 import com.veszelovszki.car.core.Tier
 import com.veszelovszki.car.core.Tuner
@@ -44,6 +45,9 @@ class Car private constructor(context: Context) {
     /** What works with the adapter that [met] saw last. */
     val tuner = File(context.filesDir, "adapter-tuning.json").let { Tuner(read(it), AppState::log, save = write(it)) }
     val splits = File(context.filesDir, "splits.json").let { Splits(catalog, read(it), AppState::log, save = write(it)) }
+
+    /** Across reconnects, or each one would show a single jumping value. */
+    val steady = Steady()
     internal val lastAdapter = context.getSharedPreferences("adapter", Context.MODE_PRIVATE)
 
     /** Whether that adapter's own voltmeter is safe to use. Kept at once: a crash in the middle of it is an answer too. */
