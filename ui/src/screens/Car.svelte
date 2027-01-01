@@ -5,11 +5,10 @@
 	import type { Live } from '../live.svelte';
 	import { beltLine } from '../logic/belts';
 	import { carLine } from '../logic/carLine';
-	import { openness } from '../logic/doors';
+	import { locksOf, openness } from '../logic/doors';
 	import { ago } from '../logic/format';
 	import { frontSeats } from '../logic/inside';
 	import { openNotes, seatNotes, tireNotes, tires } from '../logic/places';
-	import { liveText } from '../logic/reading';
 	import { windowsOpen } from '../logic/windows';
 	import Notes from '../ui/Notes.svelte';
 	import Parked from '../ui/Parked.svelte';
@@ -48,7 +47,7 @@
 			? undefined
 			: within
 				? belts
-				: carLine(doors, windows, liveText(live.get('locks')))
+				: carLine(doors, windows, locksOf(live.car, live.now))
 	);
 
 	const pressures = $derived(Object.fromEntries(tires.map(({ key }) => [key, live.get(key)])));

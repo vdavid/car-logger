@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { DiscoveryItem } from '../bridge';
-import { command, found, freeTask, nextTask, status, tasks, whyOff } from './discovery';
+import { command, found, freeTask, mark, nextTask, status, tasks, whyOff } from './discovery';
 
 const item: DiscoveryItem = {
 	id: 'hood',
@@ -22,7 +22,7 @@ test('every item has an id of its own, and a step to do', () => {
 	for (const { steps } of tasks) expect(steps.length).toBeLessThanOrEqual(12);
 });
 
-test('the ones that were seen once come first', () => {
+test('the front doors and the driver’s belt come first', () => {
 	expect(tasks.slice(0, 3).map(({ id }) => id)).toEqual([
 		'door-driver',
 		'belt-driver',
@@ -49,6 +49,20 @@ test('the next one is the first without a tick, also from the top', () => {
 	expect(nextTask('hood', Object.fromEntries(tasks.map(({ id }) => [id, 'changed'])))).toBe(
 		undefined
 	);
+});
+
+test('a tick says found only if that settled it', () => {
+	const words = (id: string, tick?: 'changed' | 'nothing' | 'skipped') =>
+		mark(
+			tasks.find((task) => task.id === id)!,
+			tick
+		)?.words;
+	expect(words('window-rl', 'changed')).toBe('Found');
+	expect(words('hood', 'nothing')).toBe('Nothing changed');
+	expect(words('mode-ev', 'changed')).toMatch(/^Still open\. /);
+	expect(words('hazard', 'nothing')).toMatch(/^Still open\. /);
+	expect(words('hazard', 'skipped')).toBe('Skipped');
+	expect(words('hazard')).toBeUndefined();
 });
 
 test('what it says while it works', () => {

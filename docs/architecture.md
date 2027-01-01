@@ -23,6 +23,8 @@ The Android foreground service is the core. It works with the screen off, with n
   remembers how each candidate did (android/CLAUDE.md).
 - `Signal`: `key` (snake_case with its unit, `odometer_km`), `name`, `unit`, `bit_offset`, `bit_length`, `signed`, `mul`, `div`, `add`,
   optional `min`/`max` (outside them the sample is dropped and logged), optional `map` (raw number to text), optional `null_raw`.
+- `"bits": [3, 8, 23]` stands in for `bit_offset` and `bit_length` when the bits of one value don't stand next to each other. The first one is the highest.
+- `only_watched` (true) on a request: it's asked only while the open screen shows one of its signals, at the pace that the screen wants. That's for what takes long and nobody needs later. Not for candidates.
 - A `Signal` with `"raw": true` has only `key` and `name` besides: the whole answer as hex text (`A5A3A6A700`), for one we can't surely read yet.
   Its values can stand next to it with `"stored": false`: the page gets them, and nobody keeps them twice.
   At most 500 bytes, and longer ones are dropped. They're stored and uploaded, and reach the page only while All readings is open.
@@ -56,10 +58,14 @@ filter, like 7B0. An adapter that loses nothing gets its header only for another
 `ReplayTest` proves it with the times of a real record (`adapter-pace.tsv`: 243 questions, 747 settings, and 10 listens in 91 seconds of version 0.13.0, parked). How old a value is at any moment, as median and worst, in seconds:
 
 - In the record itself: speed 0.5 and 1.4, rpm 4.5 and 22, current 3.6 and 21. The charge wasn't asked for at all.
-- Now, on every screen: speed 0.6 and 1.9, and rpm, current, charge, gear, and what Service shows 1.2 and up to 4.1. 19 of 20 moments are under 2.5. Exceptions are what the page wants less often: temperatures and the fuel (5 s, at worst 6), whole kilometers, the outside temperature, the parking
+- Now, on every screen: speed 0.6 and 1.9, and rpm, current, charge, gear, and what Service shows 1.2 and up to 4.1. 19 of 20 moments are under 2.5. Exceptions are what the page wants less often: temperatures (5 s, at worst 6), the lights, and on Car the cabin, the outside temperature, and the fuel (20 s), whole kilometers, the parking
   brake, and the steering wheel (10 s), and the coolant where it only matters for its warning (20 s).
 - Energy's drivetrain asks for the torque of both motors every 3 s and the engine's every 5 s, all from the catalog, and leaves out the temperatures for that. The motors' own speeds only check the others, every 10 s.
 - A standing car's gear may take two questions, and then the Car screen is no worse than that.
+- **The Car screen wants more than the adapter can do** once the private catalog is there too, so the speed, the gear, and the charge go first. The doors and the locks are 2.6 s old at the median and up to 9, the turn signal the same, the lights 7.5 and 22, and the
+  windows 12 and 30. Before the windows and the lights, the doors were 1.5 and 5. The speed (0.7 and 2.6), the gear (1.4 and 6), and the charge (1.5 and 6) are as they were. `ReplayTest` checks that where the private catalog is.
+- On Drive, the turn signal is 2.1 and up to 5.7 s old, and the lights 7.6 and 19. They cost the others a tenth of a second. The windows aren't asked for there.
+- A batch takes in another sub-address for the screen only up to 1.1 s in all, since the speed waits for the whole batch.
 
 `PaceTest` measures the rest, while nobody looks. On a copy of the V-LINK, 912 candidates have had their first try after 41 minutes of driving, the speed goes out every 1.06 s, and rpm and current every 1.26 s. On a copy of David's first adapter, which
 loses 6% of the answers, it's 47 minutes, 1.1 s for the speed, and 1.6 s for rpm and current. While the engine runs, the air flow (`7E0 0110`) goes out every 12 s or so, since the fuel counter needs it, and the engine load only every 40 s to make room.
@@ -335,6 +341,11 @@ Drive shows a limit from 10 to 130 in tens, and no overtaking, once heard twice 
 adapter, signs are heard every 10 s on average (`BroadcastsTest`), so a new sign takes about 20 s to show. Drive's road view draws lanes and the car ahead,
 but they get far fewer listens than the signs. Collision warnings are in All readings only: a phone is too late to warn (docs/research/signals-and-controls.md).
 
+## The fuel level
+
+It sloshes, and jumps by liters within seconds on the road. `Steady.kt` shows the median of the last five minutes for `fuel_l` and `fuel_pct`, in the state and as the last value for a parked car. Every reading is stored as it came. After two and a half
+minutes without one, like at a refuel, it starts over.
+
 ## Signal keys the UI knows
 
 `speed_kmh`, `rpm`, `coolant_c`, `fuel_trim_long_pct`, `outside_c`, `engine_load_pct`, `battery_12v`, `odometer_km`, `fuel_pct`, `gear` (`P R N D B`, or `P/N` from a source that may be unable to tell these two apart),
@@ -382,11 +393,12 @@ interface TripSummary {
 
 `fault_codes` is a text signal: the codes, comma-separated (`P0A80,P0420`), empty text for none. `fault_codes_pending` has those of them that the car isn't sure about yet.
 
-More optional keys, none of them confirmed on the car yet. The 3D car shows most of them (`ui/src/logic/living.ts`), and only while they're live:
+More optional keys. This car tells the front doors, the windows, the locks, the driver's belt, `lights` (`off`, `low`, and `high`), `fog_front`, and `turn` (`left`, `right`, and `off`), and the rest isn't found yet. The 3D car shows most of them (`ui/src/logic/living.ts`), and only while they're live:
 
 - `tire_fl_bar`, `tire_fr_bar`, `tire_rl_bar`, `tire_rr_bar`.
-- `window_fl_pct`, `window_fr_pct`, `window_rl_pct`, `window_rr_pct`: 0 is closed, 100 is open. The words are in quarters.
-- `locks`: `locked`, `unlocked`.
+- `window_fl_pct`, `window_fr_pct`, `window_rl_pct`, `window_rr_pct`: 0 is closed, 100 is open. The words say the percentage.
+- `locks`, `locks_more`: `locked`, `unlocked`. Two answers tell about different doors, so it's locked only if both say so.
+- `turn` counts for 9 s, and `lights`, `fog_front`, and the windows for 45 s, whatever their tier (`reading.ts`): they're asked only while a screen shows them.
 - `belt_driver`, `belt_passenger`, `belt_2l`, `belt_2c`, `belt_2r`, `belt_3l`, `belt_3r`: `on`, `off`. Left and right are the car's own.
 - `seat_passenger`: `occupied`, `empty`. No other seat is known to have a sensor. A belt warns only for someone who's there: the passenger by this key, the driver
   while the page takes the car as driving, so at a red light too.

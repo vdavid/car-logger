@@ -1,4 +1,4 @@
-/** The four windows that open. The car most likely tells quarters only, so words never say a percentage. */
+/** The four windows that open. The car tells how far, in percent. */
 
 import type { CarState } from '../bridge';
 import { liveNum, read } from './reading';
@@ -16,6 +16,7 @@ export type WindowsOpen = Partial<Record<WindowPlace, number>>;
 
 /** A sensor that isn't quite at its end still means closed. */
 const closedBelow = 3;
+const openAbove = 97;
 
 export function windowsOpen(car: CarState | null, now: number): WindowsOpen {
 	const known = windows.flatMap(({ key, place }) => {
@@ -29,9 +30,6 @@ export function windowsOpen(car: CarState | null, now: number): WindowsOpen {
 /** Undefined for a closed one. */
 export function howOpen(percent: number): string | undefined {
 	if (percent < closedBelow) return undefined;
-	if (percent < 12.5) return 'a crack open';
-	if (percent < 37.5) return 'a quarter open';
-	if (percent < 62.5) return 'half open';
-	if (percent < 87.5) return 'three quarters open';
-	return 'open';
+	if (percent > openAbove) return 'open';
+	return `${Math.round(percent)}% open`;
 }

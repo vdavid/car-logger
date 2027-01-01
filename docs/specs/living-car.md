@@ -16,11 +16,11 @@ David's wish (2026-12-29): whatever the car tells is visible on the model, live:
 
 All optional. Text values unless noted.
 
-- Windows: `window_fl_pct`, `window_fr_pct`, `window_rl_pct`, `window_rr_pct`: number, 0 is closed and 100 is open. A value may come in coarse steps, so words say "a quarter open", never "23%".
+- Windows: `window_fl_pct`, `window_fr_pct`, `window_rl_pct`, `window_rr_pct`: number, 0 is closed and 100 is open. This car tells it finely, so words say "35% open".
 - Belts: `belt_driver`, `belt_passenger`, `belt_2l`, `belt_2c`, `belt_2r`, `belt_3l`, `belt_3r`: `on`, `off`. Left and right are the car's own. This is a left-hand-drive car with seven seats.
 - People: `seat_passenger`: `occupied`, `empty`. No other seat is known to have a sensor. Someone buckled in is there, and on the road the driver is.
 - Lamps: `lights` (`off`, `position`, `low`, `high`), `fog_front`, `fog_rear`, `brake_lights`, `cabin_light` (`on`, `off`), `turn` (`off`, `left`, `right`, `hazard`). The reverse light follows `gear` = `R`.
-- Locks: `locks`: `locked`, `unlocked`.
+- Locks: `locks`, `locks_more`: `locked`, `unlocked`. Locked only if both say so.
 - Wipers: `wiper_front`, `wiper_rear`: `on`, `off`.
 - Climate: `set_c`, `seat_heat_fl_c`, `seat_heat_fr_c`, next to the existing `cabin_c`, `outside_c`, `ac_fan_level`, `ac_w`.
 - `steering_deg` (exists): turns the front wheels.
@@ -56,7 +56,7 @@ interface LivingCar {
 
 **Drive.** The 3D car from behind shows brake lights, turn signals, and headlights, as Tesla's does. Above the speed, one row of telltales, only what's on: turn arrows at the edges, lights, high beam, fog, parking brake. Belts: a coral line "Passenger’s belt is off" with the seat drawn, while it nags; it can't be dismissed and needs no tap. Gear as `P R N D B` with the current one lit, once `gear` is known. The battery's power is a bar of light from the middle, with its last half minute sinking away under it (ui/CLAUDE.md, "Drive's power display").
 
-**Car.** The model with labels at the places they're about: pressure at each wheel, "Open" at doors, "Half open" at windows. Under it a segmented switch, _Outside_ and _Inside_ (Tesla's top view, for a phone): Inside is the cabin view with seats, belts, cabin and set temperature, seat heating, fan. Opens on Outside. One status line sums it up, the most urgent thing first: "Passenger window half open", "Rear left door open", "Locked, all closed".
+**Car.** The model with labels at the places they're about: pressure at each wheel, "Open" at doors, "50% open" at windows. Under it a segmented switch, _Outside_ and _Inside_ (Tesla's top view, for a phone): Inside is the cabin view with seats, belts, cabin and set temperature, seat heating, fan. Opens on Outside. One status line sums it up, the most urgent thing first: "Passenger window 50% open", "Rear left door open", "Locked, all closed".
 
 **Energy.** Stays. The parts get their temperatures at their labels when known: motor, inverter, battery.
 

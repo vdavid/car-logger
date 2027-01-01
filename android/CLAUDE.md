@@ -45,6 +45,8 @@ The core: reads the car, stores every sample, uploads, and hosts the UI. Contrac
 - When the adapter had to be brought back in step, or restarted by itself, its filter and header may be gone (`upsets`). A question whose setup is from before that doesn't go out: `withSetup` sets it up once more, and a batch ends.
 - A request that brings no value four times in a row, while the speed answers, is failing (`isFailing`): nothing keeps time free for it, and its silence says nothing about the adapter.
 - **Self-tests** (`Request.isSelfTest`, unless they're candidates) are neither everyday ones nor candidates: `Poller.selfTests` go out in the candidates' share, first in line there, and only on a warm engine. Their silence tells `Tuner` nothing.
+- `Request.isOnlyWatched` (`only_watched` in the catalog) is asked only while the page shows it. In the background, a few such requests were enough to keep the candidates waiting for minutes on an adapter that loses answers (`PaceTest`).
+- `Steady` (one per process, in `Car`) is between the poller and the screen: the store gets the readings as they came, and the screen and `last_values` the steady ones.
 - After a silent candidate, the next one waits for an answer to something else. Three silent ones in a row count for nothing, since that may be the adapter.
 - While an answer could be the last question's just as well (`maybeOf`), it still counts as heard for `room`. Otherwise only speed and rpm would go out by turns, and nothing would ever settle whose answer it is.
 - When the speed goes missing, everything asked since the last good one is a suspect. If that's several, the connection goes on one by one until it shows which did it, so nobody gets blamed for another.

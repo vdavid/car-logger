@@ -1,5 +1,15 @@
 [
 	{
+		"version": "0.18.0",
+		"notes": [
+			"The windows on the 3D car stand where the real ones do, and the app says how far each is open. It looks every half minute, and only while the Car screen is open.",
+			"The low beam, the high beam, the front fog lights, and the turn signals light up on the 3D car and above the speed. The app sees them a few seconds late.",
+			"The Car screen says whether the car is locked.",
+			"The fuel level holds still: it shows the middle of the last five minutes, since the fuel sloshes while you drive. Every single reading is still kept.",
+			"Discovery mode marks what’s still open after the first round, like the hazard lights, EV, ECO, and PWR."
+		]
+	},
+	{
 		"version": "0.17.0",
 		"notes": [
 			"The 3D car is a much more detailed one now, with its real parts: seats, dashboard, engine bay, brakes, and what’s under the floor. Doors, windows, lamps, wipers, and people work on it as before.",

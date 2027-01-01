@@ -13,6 +13,18 @@ export const liveFor: Record<Tier, number> = {
 	once: 11 * minute
 };
 
+/**
+ * The phone asks for these often only while a screen shows them (`showing.ts`), so their tier says nothing about how soon they're old. A turn signal is over in seconds.
+ */
+const watched: Record<string, number> = {
+	turn: 9 * second,
+	...Object.fromEntries(
+		['lights', 'fog_front', 'window_fl_pct', 'window_fr_pct', 'window_rl_pct', 'window_rr_pct'].map(
+			(key) => [key, 45 * second]
+		)
+	)
+};
+
 /** After this, the last value says nothing about now, so it's gone. The odometer's tier keeps its last value. */
 export const shownFor: Record<Tier, number> = {
 	fast: 2 * minute,
@@ -37,7 +49,8 @@ export function read(state: CarState | null, key: string, now: number, forever =
 	if (signal.num !== undefined && !Number.isFinite(signal.num)) return { kind: 'missing' };
 	const age = Math.max(0, now - signal.ts);
 	if (!forever && age > shownFor[signal.tier]) return { kind: 'missing' };
-	const live = state.link.phase === 'live' && age <= liveFor[signal.tier];
+	const live =
+		state.link.phase === 'live' && age <= Math.min(liveFor[signal.tier], watched[key] ?? Infinity);
 	return { kind: live ? 'live' : 'old', num: signal.num, text: signal.text, age };
 }
 

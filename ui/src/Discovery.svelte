@@ -5,6 +5,7 @@
 		found,
 		freeTask,
 		groups,
+		mark,
 		nextTask,
 		status,
 		tasks,
@@ -35,8 +36,6 @@
 		other = null;
 		send('choose', command(task, wide));
 	}
-	const words = { changed: 'Found', nothing: 'Nothing changed', skipped: 'Skipped' };
-	const icons = { changed: 'square-check', nothing: 'help-circle', skipped: 'x' } as const;
 </script>
 
 <Sheet title="Discovery mode" back {onclose}>
@@ -172,12 +171,12 @@
 				<section class="group">
 					<h3>{group.title}</h3>
 					{#each group.tasks as task (task.id)}
-						{const tick = $derived(mode?.ticks[task.id])}
+						{const tick = $derived(mark(task, mode?.ticks[task.id]))}
 						<button class="row marked" disabled={!mode?.on} onclick={() => choose(task)}>
-							<Icon name={tick ? icons[tick] : 'square'} />
+							<Icon name={tick?.icon ?? 'square'} />
 							<span class="title">
 								{task.title}
-								{#if tick}<small>{words[tick]}</small>
+								{#if tick}<small>{tick.words}</small>
 								{:else if mode?.on && !mode.known.includes(task.id)}<small>
 										Searches widely, so it takes longer
 									</small>{/if}

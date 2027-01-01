@@ -24,6 +24,16 @@ export function openness(state: CarState | null, now: number): Record<OpeningNod
 	return Object.fromEntries(openings.map(entry)) as Record<OpeningNode, Openness>;
 }
 
+/** Two answers tell about the locks. It's locked only if neither says otherwise. */
+export function locksOf(state: CarState | null, now: number): 'locked' | 'unlocked' | undefined {
+	const [locks, more] = ['locks', 'locks_more'].map((key) => read(state, key, now));
+	const words = [locks, more].map(liveText);
+	if (words.includes('unlocked')) return 'unlocked';
+	return words[0] === 'locked' && (more.kind === 'missing' || words[1] === 'locked')
+		? 'locked'
+		: undefined;
+}
+
 export function doorsLine(all: Record<OpeningNode, Openness>): { text: string; open: boolean } {
 	const named = (wanted: Openness) => openings.filter(({ node }) => all[node] === wanted);
 	const open = named('open');

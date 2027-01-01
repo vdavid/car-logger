@@ -52,6 +52,15 @@ test('old values and a lost link show nothing', () => {
 	expect(car(all, { phase: 'connecting' })).toEqual(nothing);
 });
 
+test('what is asked often only on its screen is old sooner than its tier says', () => {
+	const values = { turn: 'left', lights: 'low', window_fl_pct: 50, belt_2l: 'on' };
+	const after = (age: number) => car(values, { age, tier: 'once' });
+	expect(after(9000).turn).toBe('left');
+	expect(after(9001).turn).toBe('off');
+	expect(after(45_000)).toMatchObject({ windows: { fl: 0.5 }, lamps: { low: true } });
+	expect(after(45_001)).toMatchObject({ windows: {}, lamps: {}, seats: { '2l': { belt: 'on' } } });
+});
+
 test('windows go from 0 to 1 and stay in there, and nearly closed is closed', () => {
 	expect(
 		car({ window_fl_pct: 25, window_fr_pct: 0, window_rl_pct: 120, window_rr_pct: 2 }).windows

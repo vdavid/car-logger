@@ -33,6 +33,8 @@ even after the car answered it. The app takes it along when it's there (docs/arc
 - Each request's `source` says how to decode the answer, and the app stores the answer raw under `raw_<ecu>_<command>`. An answer shorter than the source says has bytes left out, so its bit positions shift.
 - `private/discovery.json` says which requests go with an item of Discovery mode's checklist: `{ "version": 1, "items": { "<id>": ["750/40 21F1"] }, "search": { "default": ["7C0"], "<id>": ["7C4"] } }`. The ids are in `ui/src/logic/discovery.ts`. `search` is for the wide one, and takes
   whole computers too. An item without an entry gets the wide search. At most six requests per item, or it gets slow. Two tests compare it with the catalog and the checklist. Requests marked `personal` are never asked there.
+- `private/golden.json` has made-up answers for every decoded signal of the private catalog, `{ key, answer, num | text | dropped }`. The Go and the Kotlin tests read it where it's there. So their own files never have to say what such an answer looks like.
+- What a round in Discovery mode showed goes into a file there too, `private/discovery-round-<day>.md`, with what was tried and didn't show. An item that isn't settled gets an `open` text in `ui/src/logic/discovery.ts`, since a tick only knows whether something changed.
 - A new worktree lacks the folder. Copy it over before a build for the phone.
 
 ## What this car answered (2026-12-28, parked, READY, engine off)
@@ -60,6 +62,12 @@ The adapter says `ELM327 v2.1`, connects over secure SPP, and found protocol 6 b
 
 - **ECUs behind 750 answer now**, with `ATTA` set: the tire pressure ECU at 2A, and the body at 40. What the body's answers mean isn't known, so no screen shows any of it. `7C0 2112` and `7C0 2129` answer too.
 - Every one of 243 questions in 91 seconds got an answer or a clear refusal, at 183 ms on average. That's slower than on the first evening (135 ms). `android/app/src/test/resources/adapter-pace.tsv` has the times, for the tests.
+
+## The first round in Discovery mode (2027-01-01, version 0.17.0)
+
+- **Found**: both front doors, all locks together, the driver's belt, the position of all four windows, low beam, high beam, front fog lights, and both turn signals. The requests and the evidence are in the private folder.
+- With the lights at AUTO, low beam is a conclusion from one evening, and nobody looked at the lamps. By day, nothing shows at AUTO until somebody saw what the car says then.
+- **Still open**: hazard lights, rear fog light, position lights, EV, ECO, PWR, the passenger's belt, the window lock, and the mirrors. The other doors, the tailgate, and the hood weren't tried.
 
 ## Self-tests and health (answers up to 2026-12-30)
 

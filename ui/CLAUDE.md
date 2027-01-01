@@ -41,7 +41,7 @@ pnpm shots <dir> [shot]   # still screenshots, both ways up, with `pnpm dev` run
 - **Comments are plain text**: a Markdown link shows its label. The notes in a guide have real links, and are text otherwise. Never `{@html}`.
 - **Violet (`--point`) is “this one”** in a guide's picture, and nothing else.
 - **A guide's step keeps the screen on**, whatever the setting says, and all of a guide counts as open for `settingsOpen`.
-- **Most of the living car's keys aren't confirmed on the car** (docs/architecture.md, "Screens and what they need"). The screens show them once they arrive. The `living-*`, `road-*`, and `live-*` scenes have them.
+- **Some of the living car's keys aren't found on the car yet** (docs/architecture.md, "Screens and what they need"). The screens show them once they arrive. The `living-*`, `road-*`, and `live-*` scenes have them.
 - **The living car** ([living-car.md](../docs/specs/living-car.md)): `logic/living.ts` turns the live signals into `LivingCar` (`live.life`), and `CarView` takes it as `state`. What isn't known is missing there and not drawn.
 - **`living.ts` alone decides who sits where and whose belt nags.** The figures, Drive's warning, and Inside's line (`belts.ts`, words only) all follow it. The driver is there while the mode is driving, so also at a red light, the passenger by the seat's sensor, and anyone who's buckled in. A belt that's off in a seat not known to be taken never warns and isn't drawn.
 - **Drive has two views** (`logic/road.ts`): close, for maneuvering, and the road view from higher up. Above 25 km/h it's the road, since David's parking lot is 20 and the street behind it 30. Below 12 for four seconds it's close again. An unknown speed changes nothing.

@@ -13,6 +13,8 @@ export interface Task {
 	seconds?: number;
 	/** Said ahead of the first step. */
 	hint?: string;
+	/** Tried once, and not settled by what came of it. This is said in place of the tick's own words, which only know whether anything changed. */
+	open?: string;
 }
 
 const onOff = (what: string): string[] => [`Switch ${what} on`, `Switch ${what} off`];
@@ -33,7 +35,7 @@ const held = 'Hold it until the phone buzzes.';
 
 export const groups: { title: string; tasks: Task[] }[] = [
 	{
-		title: 'Seen once, so prove these first',
+		title: 'The front doors and the driver’s belt',
 		tasks: [
 			{ id: 'door-driver', title: 'Driver’s door', steps: openClose('the driver’s door') },
 			{ id: 'belt-driver', title: 'Driver’s belt', steps: belt('the driver’s') },
@@ -54,12 +56,14 @@ export const groups: { title: string; tasks: Task[] }[] = [
 			{
 				id: 'window-lock',
 				title: 'Window lock button',
+				open: 'Tried once. Only counters changed, which move by themselves.',
 				steps: ['Press the window lock button', 'Press it again']
 			},
 			{ id: 'locks', title: 'Door locks', steps: ['Lock the doors', 'Unlock them'] },
 			{
 				id: 'mirrors',
 				title: 'Side mirrors',
+				open: 'Tried once. Only counters changed, which move by themselves.',
 				steps: ['Fold the mirrors in', 'Fold them out']
 			},
 			{
@@ -83,12 +87,18 @@ export const groups: { title: string; tasks: Task[] }[] = [
 			{
 				id: 'fog-rear',
 				title: 'Rear fog light',
+				open: 'Tried once. It showed for a moment and was gone, so the light itself isn’t found.',
 				steps: onOff('the rear fog light'),
 				hint: 'Switch the low beam on first.'
 			},
 			{ id: 'turn-left', title: 'Left turn signal', steps: onOff('the left turn signal') },
 			{ id: 'turn-right', title: 'Right turn signal', steps: onOff('the right turn signal') },
-			{ id: 'hazard', title: 'Hazard lights', steps: onOff('the hazard lights') },
+			{
+				id: 'hazard',
+				title: 'Hazard lights',
+				steps: onOff('the hazard lights'),
+				open: 'Nothing changed the first time. The app looks in one more place now, so try it again.'
+			},
 			{
 				id: 'brake-pedal',
 				title: 'Brake pedal',
@@ -164,9 +174,25 @@ export const groups: { title: string; tasks: Task[] }[] = [
 				title: 'Passenger’s seat heating',
 				steps: onOff('the passenger’s seat heating')
 			},
-			{ id: 'mode-ev', title: 'EV mode', steps: onOff('EV mode') },
-			{ id: 'mode-eco', title: 'ECO mode', steps: onOff('ECO mode') },
-			{ id: 'mode-power', title: 'PWR mode', steps: onOff('PWR mode') },
+			{
+				id: 'mode-ev',
+				title: 'EV mode',
+				steps: onOff('EV mode'),
+				hint: 'Look at the dashboard, whether the car takes it.',
+				open: 'Tried twice. Something showed while the button was pressed, and nothing about the mode.'
+			},
+			{
+				id: 'mode-eco',
+				title: 'ECO mode',
+				steps: onOff('ECO mode'),
+				open: 'Tried once. Something showed while the button was pressed, and nothing about the mode.'
+			},
+			{
+				id: 'mode-power',
+				title: 'PWR mode',
+				steps: onOff('PWR mode'),
+				open: 'Nothing changed the first time.'
+			},
 			{ id: 'cabin-lights', title: 'Cabin lights', steps: onOff('the cabin lights') }
 		]
 	},
@@ -178,7 +204,12 @@ export const groups: { title: string; tasks: Task[] }[] = [
 				title: 'Someone in the front passenger’s seat',
 				steps: ['Let someone sit down, or put something heavy there', 'Take it away again']
 			},
-			{ id: 'belt-passenger', title: 'Front passenger’s belt', steps: belt('the passenger’s') },
+			{
+				id: 'belt-passenger',
+				title: 'Front passenger’s belt',
+				steps: belt('the passenger’s'),
+				open: 'Nothing changed the first time.'
+			},
 			{ id: 'belts-rear', title: 'Rear belts', steps: belt('a rear') },
 			{ id: 'door-rl', title: 'Rear left door', steps: openClose('the rear left door') },
 			{ id: 'door-rr', title: 'Rear right door', steps: openClose('the rear right door') },
@@ -204,6 +235,16 @@ export const command = (task: Task, wide: boolean) =>
 		ms: (task.seconds ?? 3) * 1000,
 		wide
 	});
+
+/** How the list marks one. */
+export function mark(task: Task, tick: Discovery['ticks'][string] | undefined) {
+	if (!tick) return undefined;
+	if (tick === 'skipped') return { icon: 'x', words: 'Skipped' } as const;
+	if (task.open) return { icon: 'help-circle', words: `Still open. ${task.open}` } as const;
+	return tick === 'changed'
+		? ({ icon: 'square-check', words: 'Found' } as const)
+		: ({ icon: 'help-circle', words: 'Nothing changed' } as const);
+}
 
 /** The next one without a tick, after `id` and then from the top. */
 export function nextTask(id: string | undefined, ticks: Discovery['ticks']): Task | undefined {

@@ -3,7 +3,7 @@ import type { CarState, SignalInfo } from '../bridge';
 import type { Anchor } from '../car/labels';
 import { beltLine, beltWarning } from './belts';
 import { carLine } from './carLine';
-import { openness } from './doors';
+import { locksOf, openness } from './doors';
 import { partNotes } from './parts';
 import { livingCar } from './living';
 import { nextMode, parked } from './mode';
@@ -38,14 +38,14 @@ const panes = (value: number) =>
 	all(['window_fl_pct', 'window_fr_pct', 'window_rl_pct', 'window_rr_pct'], value);
 
 describe('windows', () => {
-	it('speaks in quarters, never in percent', () => {
+	it('says how far, and nothing about a closed one', () => {
 		expect([0, 2, 5, 23, 50, 77, 100].map(howOpen)).toEqual([
 			undefined,
 			undefined,
-			'a crack open',
-			'a quarter open',
-			'half open',
-			'three quarters open',
+			'5% open',
+			'23% open',
+			'50% open',
+			'77% open',
 			'open'
 		]);
 	});
@@ -58,18 +58,27 @@ describe('windows', () => {
 describe('the line under the car', () => {
 	const line = (values: Values, age = 0) => {
 		const state = car(values, age);
-		return carLine(openness(state, now), windowsOpen(state, now), values.locks as string)?.text;
+		return carLine(openness(state, now), windowsOpen(state, now), locksOf(state, now))?.text;
 	};
 	it('puts doors before windows, and windows before locks', () => {
 		const shut = { ...doors('closed'), ...panes(0), locks: 'locked' };
 		expect(line({ ...shut, door_rl: 'open' })).toBe('Rear left door open');
-		expect(line({ ...shut, window_fr_pct: 50 })).toBe('Passenger window half open');
+		expect(line({ ...shut, window_fr_pct: 50 })).toBe('Passenger window 50% open');
 		expect(line({ ...shut, door_rl: 'open', window_fr_pct: 50 })).toBe(
-			'Rear left door open, passenger window half open'
+			'Rear left door open, passenger window 50% open'
 		);
 		expect(line({ ...shut, window_fr_pct: 50, window_fl_pct: 100 })).toBe('Two windows open');
 		expect(line({ ...shut, ...panes(100) })).toBe('All windows open');
 		expect(line(shut)).toBe('Locked, all closed');
+	});
+	it('says locked only if no lock says otherwise', () => {
+		expect(line({ locks: 'locked', locks_more: 'locked' })).toBe('Locked');
+		expect(line({ locks: 'locked', locks_more: 'unlocked' })).toBe('Unlocked');
+		expect(line({ locks: 'unlocked', locks_more: 'locked' })).toBe('Unlocked');
+		expect(line({ locks_more: 'locked' })).toBeUndefined();
+		const state = car({ locks: 'locked', locks_more: 'locked' });
+		state.signals.locks_more.ts -= 60_000;
+		expect(locksOf(state, now)).toBeUndefined();
 	});
 	it('claims no more than the car said', () => {
 		expect(line({})).toBeUndefined();
@@ -186,7 +195,7 @@ describe('notes on the picture', () => {
 		];
 		const notes = openNotes(anchors, openness(state, now), windowsOpen(state, now), 440, 400);
 		expect(notes.map(({ place, text }) => [place, text])).toEqual([
-			['window-fl', 'Half open'],
+			['window-fl', '50% open'],
 			['door-rl', 'Open']
 		]);
 	});

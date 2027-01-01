@@ -16,12 +16,19 @@ const wish = (seconds: number, ...keys: string[]): Wishes =>
 const now = 3;
 /** Temperatures and the fuel, which take minutes to change. There are many, and they would make the power, the charge, and the gear late. */
 const calm = 5;
-/** Whole kilometers, the outside temperature, a lamp, and the wheels in the picture. */
+/** Whole kilometers, a lamp on the dashboard, and the wheels in the picture. */
 const soon = 10;
+/** What the Car screen has to wait for, since it shows more than the adapter can ask for in time: the speed, the gear, and the charge go first. */
+const patient = 20;
+/** Asking for all of these takes the adapter long. */
+const costly = 30;
 
 /** Any screen on the road warns of a hot engine, and the gear and the speed decide which screen opens. */
 const always = { ...wish(now, 'speed_kmh', 'gear'), ...wish(20, 'coolant_c') };
 const picture = wish(soon, 'parking_brake', 'steering_deg', 'odometer_km');
+const lamps = wish(patient, 'lights', 'fog_front', 'fog_rear');
+/** Behind the speed and the power on Drive, and with more around it on Car. */
+const turn = { drive: wish(5, 'turn'), car: wish(6, 'turn') };
 
 /** Of the pages over a screen, only those about the batteries have live values that somebody watches. */
 export type Page = 'blocks' | 'twelve' | 'other';
@@ -44,7 +51,13 @@ export function showing(
 		return { ...always, ...wish(now, 'battery_12v_c'), ...wish(calm, 'battery_12v') };
 	switch (screen) {
 		case 'drive':
-			return { ...always, ...picture, ...wish(now, 'rpm', 'hv_current_a', 'hv_soc_pct') };
+			return {
+				...always,
+				...picture,
+				...lamps,
+				...turn.drive,
+				...wish(now, 'rpm', 'hv_current_a', 'hv_soc_pct')
+			};
 		case 'car':
 			return {
 				...always,
@@ -60,10 +73,12 @@ export function showing(
 							'seat_heat_fr_c'
 						)
 					: {
-							...wish(now, 'hv_soc_pct', 'locks'),
-							...wish(calm, 'cabin_c', 'fuel_pct'),
-							...wish(soon, 'outside_c'),
-							...wish(now, ...openings.map(({ key }) => key), ...windows.map(({ key }) => key)),
+							...lamps,
+							...turn.car,
+							...wish(now, 'hv_soc_pct'),
+							...wish(patient, 'cabin_c', 'fuel_pct', 'outside_c'),
+							...wish(6, 'locks', 'locks_more', ...openings.map(({ key }) => key)),
+							...wish(costly, ...windows.map(({ key }) => key)),
 							...wish(soon, ...tires.map(({ key }) => key))
 						})
 			};

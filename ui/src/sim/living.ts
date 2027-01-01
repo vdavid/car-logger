@@ -26,7 +26,7 @@ export const liveScenes: Record<string, (t: number) => Values> = {
 	'windows-25': () => ({ ...parked, ...windows(25) }),
 	'windows-50': () => ({ ...parked, ...windows(50) }),
 	'windows-100': () => ({ ...parked, ...windows(100) }),
-	/** Up and down in quarters, one after the other, as the car most likely tells it. */
+	/** Up and down in quarters, one after the other. */
 	'windows-moving': (t) => ({
 		...parked,
 		...Object.fromEntries(
@@ -36,6 +36,32 @@ export const liveScenes: Record<string, (t: number) => Values> = {
 			])
 		)
 	}),
+	/** What the car is known to tell, parked. */
+	found: () => ({
+		...parked,
+		window_fl_pct: 34.6,
+		window_fr_pct: 0.1,
+		window_rl_pct: 0,
+		window_rr_pct: 99.9,
+		lights: 'low',
+		fog_front: 'on',
+		turn: 'left',
+		door_fl: 'closed',
+		door_fr: 'closed',
+		locks: 'unlocked',
+		locks_more: 'unlocked'
+	}),
+	'found-locked': () => ({
+		...parked,
+		...windows(0),
+		lights: 'off',
+		turn: 'off',
+		door_fl: 'closed',
+		door_fr: 'closed',
+		locks: 'locked',
+		locks_more: 'locked'
+	}),
+	'found-road': () => ({ ...rolling, lights: 'high', fog_front: 'off', turn: 'right' }),
 	'window-in-door': () => ({ ...parked, ...windows(50), door_fl: 'open', door_rl: 'open' }),
 	'lights-off': () => ({ ...parked, lights: 'off', brake_lights: 'off' }),
 	'lights-position': () => ({ ...parked, lights: 'position' }),
