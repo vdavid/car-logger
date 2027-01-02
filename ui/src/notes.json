@@ -1,5 +1,11 @@
 [
 	{
+		"version": "0.18.1",
+		"notes": [
+			"The 3D car’s body is smooth, like the real one, and no longer looks crumpled where the light falls on it."
+		]
+	},
+	{
 		"version": "0.18.0",
 		"notes": [
 			"The windows on the 3D car stand where the real ones do, and the app says how far each is open. It looks every half minute, and only while the Car screen is open.",
